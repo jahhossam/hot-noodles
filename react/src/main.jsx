@@ -4,6 +4,7 @@ import AppProviders from './app/providers.jsx'
 import AppRouter from './app/router.jsx'
 import './design-system.css'
 import './styles.css'
+import './shell.css'
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
