@@ -17,13 +17,15 @@ async function loadCommunityView(user, view, searchTerm = '', page = 0) {
       .neq('id', user.id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, to)
     const term = searchTerm.trim()
     if (term) peopleRequest = peopleRequest.or(`username.ilike.%${term}%,display_name.ilike.%${term}%`)
-    const [{ data: people, error: peopleError }, { data: links, error: linksError }] = await Promise.all([
-      peopleRequest,
-      supabase.from('follows').select('followed_id').eq('follower_id', user.id),
-    ])
+    const { data: people, error: peopleError } = await peopleRequest
     if (peopleError) throw peopleError
-    if (linksError) throw linksError
-    return { people: people || [], followingIds: (links || []).map(link => link.followed_id), posts: [], likedIds: [], savedIds: [], hasMore: (people || []).length === PAGE_SIZE }
+    let followingIds = []
+    if (page === 0) {
+      const { data: links, error: linksError } = await supabase.from('follows').select('followed_id').eq('follower_id', user.id)
+      if (linksError) throw linksError
+      followingIds = (links || []).map(link => link.followed_id)
+    }
+    return { people: people || [], followingIds, posts: [], likedIds: [], savedIds: [], hasMore: (people || []).length === PAGE_SIZE }
   }
 
   let posts = []
@@ -55,18 +57,19 @@ async function loadCommunityView(user, view, searchTerm = '', page = 0) {
     posts = data || []
   }
 
-  const [{ data: likes, error: likesError }, { data: marks, error: marksError }] = await Promise.all([
-    supabase.from('likes').select('post_id').eq('user_id', user.id),
-    supabase.from('bookmarks').select('post_id').eq('user_id', user.id),
-  ])
-  if (likesError) throw likesError
-  if (marksError) throw marksError
-  return {
-    posts, people: [], followingIds: [],
-    likedIds: (likes || []).map(row => row.post_id),
-    savedIds: (marks || []).map(row => row.post_id),
-    hasMore: posts.length === PAGE_SIZE,
+  let likedIds = []
+  let savedIds = []
+  if (page === 0) {
+    const [{ data: likes, error: likesError }, { data: marks, error: marksError }] = await Promise.all([
+      supabase.from('likes').select('post_id').eq('user_id', user.id),
+      supabase.from('bookmarks').select('post_id').eq('user_id', user.id),
+    ])
+    if (likesError) throw likesError
+    if (marksError) throw marksError
+    likedIds = (likes || []).map(row => row.post_id)
+    savedIds = (marks || []).map(row => row.post_id)
   }
+  return { posts, people: [], followingIds: [], likedIds, savedIds, hasMore: posts.length === PAGE_SIZE }
 }
 
 export function useCommunityData(user, view, searchTerm = '') {
