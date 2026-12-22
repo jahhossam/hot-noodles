@@ -119,11 +119,11 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onClose])
 
-  return <div className="member-profile-overlay" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
-    <section className="member-profile-dialog" role="dialog" aria-modal="true" aria-labelledby="member-profile-title">
+  return <section className="member-profile-page" aria-labelledby="member-profile-title">
+      <button className="button button-light member-profile-back" onClick={onClose}>← Back to community</button>
+      <div className="member-profile-page-card">
       <header className="member-profile-dialog-header">
-        <h2 id="member-profile-title">Member profile</h2>
-        <button className="button button-light" onClick={onClose}>Close</button>
+        <div><span className="eyebrow">HOT-NOODLES MEMBER</span><h1 id="member-profile-title">{data?.profile.display_name || data?.profile.username || 'Member profile'}</h1></div>
       </header>
       {isLoading && <p className="member-profile-message">Loading profile…</p>}
       {error && <p className="member-profile-message error-text">{error.message || 'Could not load this profile.'}</p>}
@@ -155,6 +155,6 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
         {momentsError && <p className="member-profile-message error-text">{momentsError}</p>}
         {hasMoreMoments && <button className="button button-light member-load-more" onClick={loadMoreMoments} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more moments'}</button>}
       </>}
+      </div>
     </section>
-  </div>
 }
