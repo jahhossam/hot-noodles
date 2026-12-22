@@ -210,3 +210,11 @@ Create the shared design-token layer and foundational CSS without changing featu
 - Added a short directional page-entry transition and respects reduced-motion preferences.
 - No Supabase, schema, RLS, storage, Edge Function, or post behavior changes.
 - Automated build verification is pending; physical-device gesture validation remains necessary before claiming Instagram-equivalent behavior.
+
+
+## Stage 8 — final audit corrections
+- Replaced native browser prompt/confirm dialogs for post caption editing, locked-moment boost target changes, and post deletion with a branded in-app management dialog.
+- Added dialog semantics, Escape-to-close, focus restoration, Tab focus containment, body-scroll locking, inline validation, pending state, and visible mutation errors.
+- Increased small mobile feed, profile, and discovery metadata/control typography for improved legibility.
+- Kept all mutations on the existing callbacks and Supabase paths; no schema, RLS, storage, Edge Function, or product behavior changes.
+- Automated build and source audit pending for this stage. Physical-device swipe and visual validation remain outstanding.
