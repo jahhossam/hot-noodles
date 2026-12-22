@@ -218,3 +218,17 @@ Create the shared design-token layer and foundational CSS without changing featu
 - Increased small mobile feed, profile, and discovery metadata/control typography for improved legibility.
 - Kept all mutations on the existing callbacks and Supabase paths; no schema, RLS, storage, Edge Function, or product behavior changes.
 - Automated build and source audit pending for this stage. Physical-device swipe and visual validation remain outstanding.
+
+
+## Stage 9 — full interaction and mobile compatibility audit
+- Added one shared modal accessibility controller and applied it to the post composer, profile editor, post-management dialog, and fullscreen photo viewer.
+- Dialogs now contain keyboard focus, close with Escape when safe, restore focus to the opener, and lock both document and body scrolling while open.
+- Fixed a boost-target validation defect so whole-number values are accepted and invalid decimal/text values are rejected.
+- Separated per-action pending state on post cards so overlapping likes, saves, boosts, comment submissions, and comment deletions cannot clear one another's loading state.
+- Added outside-click and Escape dismissal to the notification panel.
+- Hardened horizontal mobile paging against multi-touch gestures and gestures that start or end on interactive controls, comment panels, media, or overlays.
+- Corrected the 901–1024px shell grid so the main column can shrink instead of forcing horizontal overflow.
+- Raised 8–9px microcopy/control text in the active feed, profile, shell, and overlay styles to more legible sizes.
+- Added explicit button types and improved post action accessibility labels/pressed and expanded states.
+- Preserved the existing React Router, Supabase queries/mutations, storage contracts, and backend behavior.
+- Source checks and automated build validation are required for this stage. Real-device checks remain necessary for visual appearance, browser-specific safe-area behavior, swipe feel, file upload, downloads, and end-to-end Supabase actions.
