@@ -12,7 +12,7 @@
 </style>
 </head>
 <body>
-<div id="authScreen" class="auth-screen"><div class="auth-card"><div class="brand">hot-noodles<span> 🍜</span></div><h1>Your space, your moments.</h1><p>Jump straight in. This temporary test session uses no email, password, or inbox confirmation.</p><button class="btn accent" id="guestSignIn">Continue as guest</button><div class="status" id="authStatus">Demo access · temporary account</div><p style="font-size:11px;margin-top:16px">Testing mode. Guest accounts are temporary and may be cleaned up.</p></div></div>
+<div id="authScreen" class="auth-screen"><div class="auth-card"><div class="brand">hot-noodles<span> 🍜</span></div><h1>Your space, your moments.</h1><p>Sign in to the shared development account. No inbox or email confirmation is involved.</p><form id="loginForm"><div class="field"><label>USERNAME</label><input value="tester" readonly autocomplete="username"></div><div class="field"><label>TEST PASSWORD</label><input id="testPassword" type="password" required autocomplete="current-password" placeholder="Enter test account password"></div><button class="btn accent" id="loginBtn">Sign in</button></form><div class="status" id="authStatus">Persistent test account · username: tester</div></div></div>
 <div id="app" class="hidden">
 <header class="top"><div class="brand">hot-noodles<span> 🍜</span></div><div class="top-right"><button class="btn light" id="profileBtn">My profile</button><div class="avatar" id="topAvatar">H</div></div></header>
 <div class="shell">
@@ -36,7 +36,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 function msg(id,text){$(id).textContent=text}
 function initials(s){return (s||'H').trim().slice(0,1).toUpperCase()}
 function avatarHtml(url,name){return url?'<img src="'+esc(url)+'" alt="">':esc(initials(name))}
-$('guestSignIn').onclick=async()=>{const button=$('guestSignIn');button.disabled=true;msg('authStatus','Creating your guest session…');try{const {data,error}=await supabase.auth.signInAnonymously({options:{data:{display_name:'Guest'}}});if(error)throw error;user=data.user;await boot()}catch(error){console.error(error);msg('authStatus',error.message||'Could not start guest session.')}finally{button.disabled=false}};
+$('loginForm').onsubmit=async e=>{e.preventDefault();const button=$('loginBtn');button.disabled=true;msg('authStatus','Signing in…');try{const {data,error}=await supabase.auth.signInWithPassword({email:'noodles-tester@hot-noodles.invalid',password:$('testPassword').value});if(error)throw error;user=data.user;await boot()}catch(error){console.error(error);msg('authStatus',error.message||'Sign-in failed.')}finally{button.disabled=false}};
 async function boot(){const {data}=await supabase.auth.getSession();user=data.session?.user||null;if(!user){$('app').classList.add('hidden');$('authScreen').classList.remove('hidden');return}const {data:p,error}=await supabase.from('profiles').select('*').eq('id',user.id).maybeSingle();if(error){console.error(error);msg('authStatus','Could not load profile: '+error.message);return}profile=p;$('authScreen').classList.add('hidden');$('app').classList.remove('hidden');paintProfile();await loadFeed()}
 function paintProfile(){const name=profile?.display_name||user.user_metadata?.display_name||'Guest';$('topAvatar').innerHTML=avatarHtml(profile?.avatar_url,name);$('composerAvatar').innerHTML=avatarHtml(profile?.avatar_url,name)}
 $('logoutBtn').onclick=async()=>{await supabase.auth.signOut();await boot()};
