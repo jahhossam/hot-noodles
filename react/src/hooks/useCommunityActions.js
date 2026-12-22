@@ -88,5 +88,9 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
     }
   }
 
-  return { toggleLike, toggleSave, boostPost, toggleFollow }
+  function updateCommentCount(postId, count) {
+    updateCachedPosts(previous => previous.map(post => post.id === postId ? { ...post, comment_count: count } : post))
+  }
+
+  return { toggleLike, toggleSave, boostPost, toggleFollow, updateCommentCount }
 }
