@@ -122,7 +122,7 @@ async function loadDiscover(container){
    request,
    supabase.from('follows').select('followed_id').eq('follower_id',user.id)
   ]);
-  if(error||followError){container.querySelector('.empty').innerHTML='<strong>Could not load people</strong>'+esc((error||followError).message);return}
+  if(error||followError){container.querySelector('.people-results').innerHTML='<div class="empty"><strong>Could not load people</strong>'+esc((error||followError).message)+'</div>';return}
   const followed=new Set((following||[]).map(x=>x.followed_id));
   if(!people?.length){container.querySelector('.people-results').innerHTML='<div class="empty"><strong>No people found</strong>Try another name or username.</div>';return}
   container.querySelector('.people-results').innerHTML=people.map(person=>{
