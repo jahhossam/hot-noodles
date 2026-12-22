@@ -129,7 +129,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
         <Avatar url={post.avatar_url} name={ownerName} />
         <span className="post-owner">
           <strong>{ownerName}</strong>
-          <span>{post.username ? `@${post.username} · ` : ''}{post.published_at ? new Date(post.published_at).toLocaleDateString() : 'Shared moment'}</span>
+          <span>{post.username ? `@${post.username} · ` : ''}{post.published_at ? new Date(post.published_at).toLocaleDateString() : 'Shared moment'} · {Number(post.owner_boosts_received || 0).toLocaleString()} lifetime boosts</span>
         </span>
       </button>
       {post.owner_id === currentUserId && <>
