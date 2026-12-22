@@ -4,9 +4,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCommunityData, communityKeys } from './hooks/useCommunityData'
 import { useAuth } from './contexts/AuthContext'
 import { supabase } from './lib/supabase'
-import { PostCard, EmptyState } from './components/CommunityComponents'
 import AuthPage from './pages/AuthPage'
 import { AppHeader, SidebarNavigation, VIEWS } from './components/AppNavigation'
+import DiscoverPage from './pages/DiscoverPage'
+import CommunityFeedPage from './pages/CommunityFeedPage'
 
 export default function App() {
   const { user, profile, authReady, signOut } = useAuth()
@@ -155,22 +156,7 @@ export default function App() {
           <button className="button button-light" onClick={() => loadView()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
         </div>
         {error && <div className="error-banner" role="alert">{error}<button onClick={() => setError('')} aria-label="Dismiss">×</button></div>}
-        {view === 'discover' ? <section className="discover-section">
-          <input className="search-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name or username…" />
-          {people.filter(person => `${person.display_name || ''} ${person.username || ''}`.toLowerCase().includes(search.toLowerCase())).map(person => {
-            const name = person.display_name || person.username || 'Member'
-            const following = followingIds.has(person.id)
-            return <article className="person-card" key={person.id}>
-              <Avatar url={person.avatar_url} name={name} />
-              <div className="person-info"><strong>{name}</strong><span>{person.username ? `@${person.username}` : 'Hot-noodles member'}</span>{person.bio && <p>{person.bio}</p>}</div>
-              <button className={following ? 'button button-light' : 'button button-primary'} onClick={() => toggleFollow(person.id)}>{following ? 'Following' : 'Follow'}</button>
-            </article>
-          })}
-          {!loading && people.length === 0 && <EmptyState title="No members to show yet">New members will appear here.</EmptyState>}
-        </section> : <section className="post-list">
-          {posts.map(post => <PostCard key={post.id} post={post} currentUserId={user.id} liked={likedIds.has(post.id)} saved={savedIds.has(post.id)} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} />)}
-          {!loading && posts.length === 0 && <EmptyState title={view === 'saved' ? 'Nothing saved yet.' : view === 'following' ? 'Your network starts here.' : 'Your feed starts here.'}>{view === 'saved' ? 'Saved moments will appear here.' : view === 'following' ? 'Follow members to see their moments here.' : 'When members share moments, they will appear here.'}</EmptyState>}
-        </section>}
+        {view === 'discover' ? <DiscoverPage people={people} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} loading={loading} /> : <CommunityFeedPage view={view} posts={posts} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} loading={loading} />}
         {loading && <p className="loading-note">Loading {VIEWS.find(item => item.id === view)?.label.toLowerCase()}…</p>}
       </main>
     </div>
