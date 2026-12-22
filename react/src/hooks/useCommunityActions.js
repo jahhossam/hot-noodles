@@ -1,0 +1,144 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { communityKeys } from './useCommunityData'
+import { supabase } from '../lib/supabase'
+
+export function useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError }) {
+  const queryClient = useQueryClient()
+
+  function updateCachedCommunity(updater) {
+    if (!user) return
+    queryClient.setQueriesData({ queryKey: communityKeys.all(user.id) }, previous =>
+      previous ? updater(previous) : previous)
+  }
+
+  function updateCachedPosts(updater) {
+    updateCachedCommunity(previous => ({ ...previous, posts: updater(previous.posts || []) }))
+  }
+
+  async function toggleLike(postId) {
+    const wasLiked = likedIds.has(postId)
+    try {
+      const result = wasLiked
+        ? await supabase.from('likes').delete().eq('post_id', postId).eq('user_id', user.id)
+        : await supabase.from('likes').insert({ post_id: postId, user_id: user.id })
+      if (result.error) throw result.error
+      updateCachedCommunity(previous => ({
+        ...previous,
+        likedIds: wasLiked ? previous.likedIds.filter(id => id !== postId) : [...previous.likedIds, postId],
+        posts: previous.posts.map(post => post.id === postId
+          ? { ...post, like_count: Math.max(0, (Number(post.like_count) || 0) + (wasLiked ? -1 : 1)) }
+          : post),
+      }))
+    } catch (actionError) {
+      setError(actionError.message || 'Could not update like.')
+    }
+  }
+
+  async function toggleSave(postId) {
+    const wasSaved = savedIds.has(postId)
+    try {
+      const result = wasSaved
+        ? await supabase.from('bookmarks').delete().eq('post_id', postId).eq('user_id', user.id)
+        : await supabase.from('bookmarks').insert({ post_id: postId, user_id: user.id })
+      if (result.error) throw result.error
+      updateCachedCommunity(previous => ({
+        ...previous,
+        savedIds: wasSaved ? previous.savedIds.filter(id => id !== postId) : [...previous.savedIds, postId],
+        posts: wasSaved && view === 'saved' ? previous.posts.filter(post => post.id !== postId) : previous.posts,
+      }))
+      await queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'saved') })
+    } catch (actionError) {
+      setError(actionError.message || 'Could not update saved moments.')
+    }
+  }
+
+  async function boostPost(postId) {
+    try {
+      const { data, error: boostError } = await supabase.rpc('boost_post', {
+        p_post_id: postId,
+        p_idempotency_key: crypto.randomUUID(),
+      })
+      if (boostError) throw boostError
+      updateCachedPosts(previous => previous.map(post => post.id === postId
+        ? { ...post, boost_total: data.boost_total, boost_threshold: data.boost_threshold,
+            image_unlocked_at: data.image_unlocked_at, owner_boosts_received: data.owner_boosts_received }
+        : post))
+    } catch (actionError) {
+      setError(actionError.message || 'Could not boost this moment.')
+    }
+  }
+
+  async function toggleFollow(memberId) {
+    const wasFollowing = followingIds.has(memberId)
+    try {
+      if (wasFollowing) {
+        const { error: removeError } = await supabase.from('follows').delete().eq('follower_id', user.id).eq('followed_id', memberId)
+        if (removeError) throw removeError
+      } else {
+        const { error: addError } = await supabase.from('follows').insert({ follower_id: user.id, followed_id: memberId })
+        if (addError) throw addError
+      }
+      updateCachedCommunity(previous => ({
+        ...previous,
+        followingIds: wasFollowing ? previous.followingIds.filter(id => id !== memberId) : [...previous.followingIds, memberId],
+      }))
+      await queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'following') })
+    } catch (followError) {
+      setError(followError.message || 'Could not update follow.')
+    }
+  }
+
+  async function editCaption(postId, caption) {
+    const { data, error } = await supabase.from('posts').update({ caption: caption.trim() })
+      .eq('id', postId).eq('owner_id', user.id).select('id,caption').maybeSingle()
+    if (error) throw error
+    if (!data) throw new Error('Post not found or you do not own it.')
+    updateCachedPosts(previous => previous.map(post => post.id === postId ? { ...post, caption: data.caption } : post))
+  }
+
+  async function editBoostTarget(postId, target) {
+    const { data, error } = await supabase.from('posts').update({ boost_threshold: target })
+      .eq('id', postId).eq('owner_id', user.id)
+      .select('id,boost_threshold,boost_total,image_unlocked_at').maybeSingle()
+    if (error) throw error
+    if (!data) throw new Error('Post not found or you do not own it.')
+    updateCachedPosts(previous => previous.map(post => post.id === postId
+      ? { ...post, boost_threshold: Number(data.boost_threshold), boost_total: Number(data.boost_total), image_unlocked_at: data.image_unlocked_at }
+      : post))
+  }
+
+  async function deletePost(postId, mediaId) {
+    const { data: media, error: mediaError } = await supabase.from('media_objects')
+      .select('id,bucket_name,object_key,storage_provider,owner_id')
+      .eq('id', mediaId).eq('owner_id', user.id).maybeSingle()
+    if (mediaError) throw mediaError
+    if (!media) throw new Error('Could not verify ownership of this post’s media.')
+    const { count: referenceCount, error: referenceError } = await supabase.from('posts')
+      .select('id', { count: 'exact', head: true }).eq('media_id', mediaId)
+    if (referenceError) throw referenceError
+    const { data: deleted, error: deleteError } = await supabase.from('posts').delete()
+      .eq('id', postId).eq('owner_id', user.id).select('id').maybeSingle()
+    if (deleteError) throw deleteError
+    if (!deleted) throw new Error('Post not found or you do not own it.')
+    updateCachedCommunity(previous => ({ ...previous, posts: (previous.posts || []).filter(post => post.id !== postId) }))
+    await queryClient.invalidateQueries({ queryKey: communityKeys.all(user.id) })
+    if (referenceCount === 1 && media.storage_provider === 'supabase') {
+      const { error: storageError } = await supabase.storage.from(media.bucket_name).remove([media.object_key])
+      if (storageError) {
+        setError('Post deleted, but its unused media file still needs storage cleanup.')
+        return
+      }
+      const { error: recordError } = await supabase.from('media_objects').delete()
+        .eq('id', mediaId).eq('owner_id', user.id)
+      if (recordError) setError('Post deleted, but its media record still needs cleanup.')
+    } else if (referenceCount === 1) {
+      setError('Post deleted. Its external media provider still needs cleanup.')
+    }
+  }
+
+  function updateCommentCount(postId, count) {
+    updateCachedPosts(previous => previous.map(post => post.id === postId ? { ...post, comment_count: count } : post))
+  }
+
+  return { toggleLike, toggleSave, boostPost, toggleFollow, editCaption, editBoostTarget, deletePost, updateCommentCount }
+}
