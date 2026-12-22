@@ -8,7 +8,7 @@ export function AuthProvider({ children }) {
   const [profile, setProfile] = useState(null)
   const [authReady, setAuthReady] = useState(false)
 
-  const refreshProfile = useCallback(async (activeUser = user) => {
+  const refreshProfile = useCallback(async (activeUser) => {
     if (!activeUser) {
       setProfile(null)
       return null
@@ -21,7 +21,7 @@ export function AuthProvider({ children }) {
     if (error) throw error
     setProfile(data)
     return data
-  }, [user])
+  }, [])
 
   useEffect(() => {
     let alive = true
