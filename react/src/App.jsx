@@ -70,9 +70,15 @@ function AuthScreen({ onSignedIn }) {
   </main>
 }
 
-function PostCard({ post, currentUserId, liked, saved }) {
+function PostCard({ post, currentUserId, liked, saved, onToggleLike, onToggleSave, onBoost, onCommentCountChange }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
+  const [busy, setBusy] = useState('')
+  const [commentsOpen, setCommentsOpen] = useState(false)
+  const [comments, setComments] = useState([])
+  const [commentsLoading, setCommentsLoading] = useState(false)
+  const [commentBody, setCommentBody] = useState('')
+  const [commentStatus, setCommentStatus] = useState('')
   const ownerName = post.display_name || post.username || 'Hot-noodles member'
   const total = Number(post.boost_total) || 0
   const target = Math.max(1, Number(post.boost_threshold) || 1)
@@ -87,6 +93,66 @@ function PostCard({ post, currentUserId, liked, saved }) {
       .catch(error => { if (!cancelled) setImageError(error.message || 'Media is unavailable.') })
     return () => { cancelled = true }
   }, [post.id, post.media_id, locked])
+
+  async function loadComments() {
+    setCommentsLoading(true)
+    setCommentStatus('')
+    try {
+      const { data, error } = await supabase.from('comments')
+        .select('id,user_id,body,created_at')
+        .eq('post_id', post.id)
+        .order('created_at', { ascending: true })
+        .limit(100)
+      if (error) throw error
+      const rows = data || []
+      const ids = [...new Set(rows.map(row => row.user_id))]
+      let profiles = []
+      if (ids.length) {
+        const result = await supabase.from('profiles').select('id,display_name,username,avatar_url').in('id', ids)
+        if (result.error) throw result.error
+        profiles = result.data || []
+      }
+      const byId = new Map(profiles.map(person => [person.id, person]))
+      setComments(rows.map(row => ({ ...row, profile: byId.get(row.user_id) || {} })))
+      onCommentCountChange(post.id, rows.length)
+    } catch (error) {
+      setCommentStatus(error.message || 'Could not load comments.')
+    } finally {
+      setCommentsLoading(false)
+    }
+  }
+
+  async function submitComment(event) {
+    event.preventDefault()
+    const body = commentBody.trim()
+    if (!body) return
+    setBusy('comment')
+    setCommentStatus('Sending…')
+    try {
+      const { error } = await supabase.from('comments').insert({ post_id: post.id, user_id: currentUserId, body })
+      if (error) throw error
+      setCommentBody('')
+      await loadComments()
+      setCommentStatus('Comment posted.')
+    } catch (error) {
+      setCommentStatus(error.message || 'Could not post comment.')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function deleteComment(commentId) {
+    setBusy(commentId)
+    try {
+      const { error } = await supabase.from('comments').delete().eq('id', commentId).eq('user_id', currentUserId)
+      if (error) throw error
+      await loadComments()
+    } catch (error) {
+      setCommentStatus(error.message || 'Could not delete comment.')
+    } finally {
+      setBusy('')
+    }
+  }
 
   const progress = unlocked ? 100 : Math.min(100, Math.round((total / target) * 100))
 
@@ -116,15 +182,41 @@ function PostCard({ post, currentUserId, liked, saved }) {
       <div className="progress-track"><span style={{ width: `${progress}%` }} /></div>
       <p>{unlocked ? 'The image is unlocked for everyone.' : `${Math.max(0, target - total)} more boosts needed to unlock.`}</p>
     </div>}
-    <footer className="post-footer">
-      <span>{Number(post.like_count) || 0} likes</span>
-      <span>{Number(post.comment_count) || 0} comments</span>
-      <span>{liked ? '♥ Liked' : '♡ Not liked'}</span>
-      <span>{saved ? '✓ Saved' : '＋ Not saved'}</span>
-    </footer>
+    <div className="post-actions">
+      <button className="action-button boost-button" disabled={busy === 'boost'} onClick={async () => { setBusy('boost'); await onBoost(post.id); setBusy('') }}>
+        {busy === 'boost' ? 'Boosting…' : '⚡ Boost'} <span>{total}</span>
+      </button>
+      <button className={liked ? 'action-button liked' : 'action-button'} disabled={busy === 'like'} onClick={async () => { setBusy('like'); await onToggleLike(post.id); setBusy('') }}>
+        {liked ? '♥' : '♡'} {Number(post.like_count) || 0}
+      </button>
+      <button className="action-button" onClick={() => { const next = !commentsOpen; setCommentsOpen(next); if (next) loadComments() }}>
+        ◌ {Number(post.comment_count) || 0} comments
+      </button>
+      <button className="action-button" disabled={busy === 'save'} onClick={async () => { setBusy('save'); await onToggleSave(post.id); setBusy('') }}>
+        {saved ? '✓ Saved' : '＋ Save'}
+      </button>
+    </div>
+    {commentsOpen && <section className="comments-panel">
+      <div className="comment-list">
+        {commentsLoading && <p className="comment-status">Loading comments…</p>}
+        {!commentsLoading && comments.length === 0 && <p className="comment-status">No comments yet. Start the conversation.</p>}
+        {comments.map(comment => {
+          const name = comment.profile.display_name || comment.profile.username || 'Member'
+          return <div className="comment-row" key={comment.id}>
+            <Avatar url={comment.profile.avatar_url} name={name} />
+            <div className="comment-copy"><strong>{name}</strong><span>{new Date(comment.created_at).toLocaleString()}</span><p>{comment.body}</p></div>
+            {comment.user_id === currentUserId && <button className="comment-delete" disabled={busy === comment.id} onClick={() => deleteComment(comment.id)}>Delete</button>}
+          </div>
+        })}
+      </div>
+      <form className="comment-form" onSubmit={submitComment}>
+        <input value={commentBody} onChange={event => setCommentBody(event.target.value)} maxLength={2000} placeholder="Write a comment…" required />
+        <button className="button button-primary" disabled={busy === 'comment' || !commentBody.trim()}>{busy === 'comment' ? 'Sending…' : 'Send'}</button>
+      </form>
+      {commentStatus && <p className="comment-status">{commentStatus}</p>}
+    </section>}
   </article>
 }
-
 function EmptyState({ title, children }) {
   return <div className="empty-state"><strong>{title}</strong><p>{children}</p></div>
 }
@@ -246,6 +338,71 @@ export default function App() {
     if (signOutError) setError(signOutError.message)
   }
 
+  async function toggleLike(postId) {
+    const wasLiked = likedIds.has(postId)
+    try {
+      const result = wasLiked
+        ? await supabase.from('likes').delete().eq('post_id', postId).eq('user_id', user.id)
+        : await supabase.from('likes').insert({ post_id: postId, user_id: user.id })
+      if (result.error) throw result.error
+      setLikedIds(previous => {
+        const next = new Set(previous)
+        if (wasLiked) next.delete(postId)
+        else next.add(postId)
+        return next
+      })
+      setPosts(previous => previous.map(post => post.id === postId
+        ? { ...post, like_count: Math.max(0, (Number(post.like_count) || 0) + (wasLiked ? -1 : 1)) }
+        : post))
+    } catch (actionError) {
+      setError(actionError.message || 'Could not update like.')
+    }
+  }
+
+  async function toggleSave(postId) {
+    const wasSaved = savedIds.has(postId)
+    try {
+      const result = wasSaved
+        ? await supabase.from('bookmarks').delete().eq('post_id', postId).eq('user_id', user.id)
+        : await supabase.from('bookmarks').insert({ post_id: postId, user_id: user.id })
+      if (result.error) throw result.error
+      setSavedIds(previous => {
+        const next = new Set(previous)
+        if (wasSaved) next.delete(postId)
+        else next.add(postId)
+        return next
+      })
+      if (wasSaved && view === 'saved') setPosts(previous => previous.filter(post => post.id !== postId))
+    } catch (actionError) {
+      setError(actionError.message || 'Could not update saved moments.')
+    }
+  }
+
+  async function boostPost(postId) {
+    try {
+      const { data, error: boostError } = await supabase.rpc('boost_post', {
+        p_post_id: postId,
+        p_idempotency_key: crypto.randomUUID(),
+      })
+      if (boostError) throw boostError
+      setPosts(previous => previous.map(post => post.id === postId
+        ? {
+            ...post,
+            boost_total: data.boost_total,
+            boost_threshold: data.boost_threshold,
+            image_unlocked_at: data.image_unlocked_at,
+            owner_boosts_received: data.owner_boosts_received,
+          }
+        : post))
+    } catch (actionError) {
+      setError(actionError.message || 'Could not boost this moment.')
+    }
+  }
+
+  function updateCommentCount(postId, count) {
+    setPosts(previous => previous.map(post => post.id === postId ? { ...post, comment_count: count } : post))
+  }
+
   async function toggleFollow(memberId) {
     const wasFollowing = followingIds.has(memberId)
     try {
@@ -322,7 +479,7 @@ export default function App() {
           })}
           {!loading && people.length === 0 && <EmptyState title="No members to show yet">New members will appear here.</EmptyState>}
         </section> : <section className="post-list">
-          {posts.map(post => <PostCard key={post.id} post={post} currentUserId={user.id} liked={likedIds.has(post.id)} saved={savedIds.has(post.id)} />)}
+          {posts.map(post => <PostCard key={post.id} post={post} currentUserId={user.id} liked={likedIds.has(post.id)} saved={savedIds.has(post.id)} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} />)}
           {!loading && posts.length === 0 && <EmptyState title={view === 'saved' ? 'Nothing saved yet.' : view === 'following' ? 'Your network starts here.' : 'Your feed starts here.'}>{view === 'saved' ? 'Saved moments will appear here.' : view === 'following' ? 'Follow members to see their moments here.' : 'When members share moments, they will appear here.'}</EmptyState>}
         </section>}
         {loading && <p className="loading-note">Loading {VIEWS.find(item => item.id === view)?.label.toLowerCase()}…</p>}
