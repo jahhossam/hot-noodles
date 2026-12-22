@@ -31,3 +31,13 @@ Post creation, profile editing, post editing/deletion, boost-target editing, rea
 
 ## Deployment
 The Vite base path is currently set to `/hot-noodles/react/` so a future preview can coexist with the current root app. Change it only as part of the final production cutover.
+
+## Application architecture foundation
+- React Router uses `HashRouter` so nested routes work on GitHub Pages without server rewrite rules.
+- Current navigation routes are `#/feed`, `#/following`, `#/saved` and `#/discover`.
+- TanStack Query is installed and its shared `QueryClientProvider` is configured. Existing data fetching is being migrated to query hooks incrementally; it is not all using the query cache yet.
+- Supabase authentication and the current user's profile are managed by `AuthProvider` / `useAuth()`.
+- Tailwind CSS v4 is configured through the Vite plugin. Existing styles remain in place during the gradual UI migration.
+- The shared providers are mounted once at the application root in `src/main.jsx`.
+
+The architecture boundary is: Supabase remains the persistent source of truth; TanStack Query owns server-data caching; Auth Context owns session/profile state; components own short-lived interaction state.
