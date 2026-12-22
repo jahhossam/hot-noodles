@@ -131,8 +131,8 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
           <summary aria-label="More post options" title="More options"><span /><span /><span /></summary>
           <div className="post-owner-menu-popover">
             <button type="button" disabled={hasPendingAction} onClick={() => { setOwnerMenuOpen(false); openManagementDialog('caption') }}>Edit caption</button>
-            {post.visibility === 'locked' && <button type="button" disabled={Boolean(busy)} onClick={() => { setOwnerMenuOpen(false); openManagementDialog('target') }}>Edit unlock target</button>}
-            <button type="button" className="danger" disabled={Boolean(busy)} onClick={() => { setOwnerMenuOpen(false); openManagementDialog('delete') }}>{isBusy('delete') ? 'Deleting…' : 'Delete moment'}</button>
+            {post.visibility === 'locked' && <button type="button" disabled={hasPendingAction} onClick={() => { setOwnerMenuOpen(false); openManagementDialog('target') }}>Edit unlock target</button>}
+            <button type="button" className="danger" disabled={hasPendingAction} onClick={() => { setOwnerMenuOpen(false); openManagementDialog('delete') }}>{isBusy('delete') ? 'Deleting…' : 'Delete moment'}</button>
           </div>
         </details>
       </div>}
