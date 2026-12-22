@@ -3,11 +3,30 @@ import { Avatar } from './CommunityComponents'
 import { useNotifications } from '../hooks/useNotifications'
 
 export const VIEWS = [
-  { id: 'feed', label: 'Your feed', icon: '⌂' },
-  { id: 'following', label: 'Following', icon: '♡' },
-  { id: 'saved', label: 'Saved moments', icon: '▣' },
-  { id: 'discover', label: 'Discover', icon: '⌕' },
+  { id: 'feed', label: 'Home', icon: 'home' },
+  { id: 'following', label: 'Following', icon: 'heart' },
+  { id: 'saved', label: 'Saved', icon: 'bookmark' },
+  { id: 'discover', label: 'Discover', icon: 'search' },
 ]
+
+const ICON_PATHS = {
+  home: ['M3 10.8 12 3l9 7.8', 'M5.5 9.5V21h13V9.5', 'M9.5 21v-6.5h5V21'],
+  heart: ['M20.8 8.8c0 5.1-8.8 11-8.8 11s-8.8-5.9-8.8-11A4.8 4.8 0 0 1 12 6.5a4.8 4.8 0 0 1 8.8 2.3Z'],
+  bookmark: ['M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4V4.5Z'],
+  search: ['M10.8 18.2a7.4 7.4 0 1 0 0-14.8 7.4 7.4 0 0 0 0 14.8Z', 'm16.2 16.2 4.3 4.3'],
+  bell: ['M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9', 'M10 21h4'],
+  plus: ['M12 5v14', 'M5 12h14'],
+  edit: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z'],
+  logout: ['M10 17l5-5-5-5', 'M15 12H3', 'M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7'],
+  refresh: ['M20 7v5h-5', 'M4 17v-5h5', 'M5.6 9A7 7 0 0 1 18 6l2 6', 'M18.4 15A7 7 0 0 1 6 18l-2-6'],
+}
+
+function Icon({ name, size = 20, strokeWidth = 1.8 }) {
+  const paths = ICON_PATHS[name] || []
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+    {paths.map((path, index) => <path d={path} key={index} />)}
+  </svg>
+}
 
 function notificationMessage(item) {
   const actor = item.actor?.display_name || item.actor?.username || 'Someone'
@@ -43,8 +62,8 @@ function NotificationCenter({ userId, onOpenProfile }) {
   }
 
   return <div className="notification-center">
-    <button className="notification-bell" type="button" aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'} aria-expanded={open} onClick={() => setOpen(value => !value)}>
-      <span aria-hidden="true">♧</span>
+    <button className="notification-bell hn-icon-button" type="button" aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'} aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      <Icon name="bell" size={19} />
       {unreadCount > 0 && <span className="notification-count">{unreadCount > 99 ? '99+' : unreadCount}</span>}
     </button>
     {open && <section className="notification-panel" aria-label="Notifications">
@@ -59,7 +78,7 @@ function NotificationCenter({ userId, onOpenProfile }) {
           {items.map(item => {
             const name = item.actor?.display_name || item.actor?.username || 'Hot-noodles'
             return <button type="button" key={item.id} className={item.read_at ? 'notification-item' : 'notification-item unread'} onClick={() => openNotification(item)}>
-              {item.actor ? <Avatar url={item.actor.avatar_url} name={name} /> : <span className="notification-system-avatar">🍜</span>}
+              {item.actor ? <Avatar url={item.actor.avatar_url} name={name} /> : <span className="notification-system-avatar">H</span>}
               <span className="notification-copy"><span>{notificationMessage(item)}</span><small>{new Date(item.created_at).toLocaleString()}</small></span>
               {!item.read_at && <span className="notification-unread-dot" aria-label="Unread" />}
             </button>
@@ -70,57 +89,83 @@ function NotificationCenter({ userId, onOpenProfile }) {
 }
 
 export function AppHeader({ profile, displayName, userId, onSignOut, onCreatePost, onEditProfile, onOpenProfile }) {
-  return <header className="topbar">
-    <div className="brand">hot-noodles <span>🍜</span></div>
-    <div className="top-actions">
-      <NotificationCenter userId={userId} onOpenProfile={onOpenProfile} />
-      <button className="button button-light edit-profile-button" onClick={onEditProfile}>Edit profile</button>
-      <button className="button button-primary create-post-button" onClick={onCreatePost}>＋ Create moment</button>
-      <span className="top-name">{displayName}</span>
-      <button className="header-profile-button" type="button" onClick={() => onOpenProfile(userId)} aria-label="Open your profile"><Avatar url={profile?.avatar_url} name={displayName} /></button>
-      <button className="button button-quiet" onClick={onSignOut}>Sign out</button>
+  return <header className="hn-header">
+    <div className="hn-header-inner">
+      <button className="hn-brand" type="button" aria-label="Hot-noodles home" onClick={() => window.location.hash = '#/feed'}>
+        <span className="hn-brand-mark">h</span>
+        <span>hot-noodles</span>
+      </button>
+      <div className="hn-header-actions">
+        <button className="hn-create-button" type="button" onClick={onCreatePost}><Icon name="plus" size={18} /> <span>Create moment</span></button>
+        <NotificationCenter userId={userId} onOpenProfile={onOpenProfile} />
+        <span className="hn-header-divider" aria-hidden="true" />
+        <button className="hn-account-button" type="button" onClick={() => onOpenProfile(userId)} aria-label={`Open ${displayName}'s profile`}>
+          <Avatar url={profile?.avatar_url} name={displayName} />
+          <span>{displayName}</span>
+        </button>
+        <button className="hn-icon-button hn-edit-profile" type="button" onClick={onEditProfile} aria-label="Edit profile" title="Edit profile"><Icon name="edit" size={18} /></button>
+        <button className="hn-icon-button hn-signout" type="button" onClick={onSignOut} aria-label="Sign out" title="Sign out"><Icon name="logout" size={18} /></button>
+      </div>
     </div>
   </header>
 }
 
 export function SidebarNavigation({ profile, displayName, view, onNavigate, onOpenProfile }) {
-  return <aside className="sidebar">
-    <button className="side-profile" type="button" onClick={onOpenProfile} aria-label="Open your profile">
+  return <aside className="hn-sidebar">
+    <button className="hn-sidebar-profile" type="button" onClick={onOpenProfile} aria-label="Open your profile">
       <Avatar url={profile?.avatar_url} name={displayName} large />
-      <strong>{displayName}</strong>
-      <span>{profile?.username ? `@${profile.username}` : 'Hot-noodles member'}</span>
+      <span className="hn-sidebar-profile-copy"><strong>{displayName}</strong><small>{profile?.username ? `@${profile.username}` : 'Hot-noodles member'}</small></span>
+      <span className="hn-profile-arrow">↗</span>
     </button>
-    <nav className="nav-list" aria-label="Main navigation">
-      {VIEWS.map(item => <button key={item.id} className={view === item.id ? 'nav-item active' : 'nav-item'} onClick={() => onNavigate(item.id)}>
-        <span className="nav-icon">{item.icon}</span>{item.label}
+    <nav className="hn-sidebar-nav" aria-label="Main navigation">
+      <span className="hn-nav-label">YOUR SPACE</span>
+      {VIEWS.map(item => <button key={item.id} type="button" className={view === item.id ? 'hn-nav-item active' : 'hn-nav-item'} aria-current={view === item.id ? 'page' : undefined} onClick={() => onNavigate(item.id)}>
+        <Icon name={item.icon} size={19} /><span>{item.label}</span>
       </button>)}
     </nav>
-    <p className="sidebar-note">A more personal place for your moments.</p>
+    <div className="hn-sidebar-footer"><span className="hn-footer-mark">h</span><span>A more personal place for your moments.</span></div>
   </aside>
+}
+
+export function MobileNavigation({ view, onNavigate, onCreatePost }) {
+  const items = [
+    { id: 'feed', label: 'Home', icon: 'home' },
+    { id: 'following', label: 'Following', icon: 'heart' },
+    { id: 'create', label: 'Create', icon: 'plus' },
+    { id: 'saved', label: 'Saved', icon: 'bookmark' },
+    { id: 'discover', label: 'Discover', icon: 'search' },
+  ]
+
+  return <nav className="hn-mobile-nav" aria-label="Mobile navigation">
+    {items.map(item => item.id === 'create'
+      ? <button key={item.id} type="button" className="hn-mobile-create" onClick={onCreatePost} aria-label="Create a moment"><Icon name="plus" size={23} /></button>
+      : <button key={item.id} type="button" className={view === item.id ? 'hn-mobile-nav-item active' : 'hn-mobile-nav-item'} aria-current={view === item.id ? 'page' : undefined} onClick={() => onNavigate(item.id)}>
+          <Icon name={item.icon} size={21} /><span>{item.label}</span>
+        </button>)}
+  </nav>
 }
 
 export function CommunitySectionHeader({ view, loading, onRefresh }) {
   const current = VIEWS.find(item => item.id === view)
-  const heading = view === 'discover' ? 'Find your people.' : view === 'following' ? 'Your circle.' : view === 'saved' ? 'Keep the moments.' : 'A little more personal.'
+  const heading = view === 'discover' ? 'Discover' : view === 'following' ? 'Following' : view === 'saved' ? 'Saved moments' : 'Your feed'
   const description = view === 'following'
     ? 'Moments from people you follow'
     : view === 'saved'
-      ? 'Your bookmarked moments'
+      ? 'The moments you’ve kept close'
       : view === 'discover'
-        ? 'Search members and moments'
+        ? 'Find people and moments to explore'
         : 'Fresh moments from the community'
 
-  return <>
-    <section className="welcome">
-      <span className="eyebrow">HOT-NOODLES COMMUNITY</span>
+  return <div className="hn-page-heading">
+    <div className="hn-page-heading-copy">
+      <span className="hn-page-kicker">HOT-NOODLES</span>
       <h1>{heading}</h1>
-      <p>Share the moments that make life yours.</p>
-    </section>
-    <div className="section-heading">
-      <div><h2>{current?.label}</h2><p>{description}</p></div>
-      <button className="button button-light" onClick={onRefresh} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+      <p>{description}</p>
     </div>
-  </>
+    <button className="hn-refresh-button" type="button" onClick={onRefresh} disabled={loading} aria-label="Refresh feed">
+      <Icon name="refresh" size={17} /><span>{loading ? 'Refreshing' : 'Refresh'}</span>
+    </button>
+  </div>
 }
 
 export function ErrorBanner({ message, onDismiss }) {
