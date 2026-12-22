@@ -32,8 +32,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: react/package-lock.json
 
       # One-time bootstrap: generate and commit the lockfile on the first run.
       - name: Create and commit dependency lockfile if missing
