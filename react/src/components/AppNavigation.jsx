@@ -77,19 +77,19 @@ export function AppHeader({ profile, displayName, userId, onSignOut, onCreatePos
       <button className="button button-light edit-profile-button" onClick={onEditProfile}>Edit profile</button>
       <button className="button button-primary create-post-button" onClick={onCreatePost}>＋ Create moment</button>
       <span className="top-name">{displayName}</span>
-      <Avatar url={profile?.avatar_url} name={displayName} />
+      <button className="header-profile-button" type="button" onClick={() => onOpenProfile(userId)} aria-label="Open your profile"><Avatar url={profile?.avatar_url} name={displayName} /></button>
       <button className="button button-quiet" onClick={onSignOut}>Sign out</button>
     </div>
   </header>
 }
 
-export function SidebarNavigation({ profile, displayName, view, onNavigate }) {
+export function SidebarNavigation({ profile, displayName, view, onNavigate, onOpenProfile }) {
   return <aside className="sidebar">
-    <div className="side-profile">
+    <button className="side-profile" type="button" onClick={onOpenProfile} aria-label="Open your profile">
       <Avatar url={profile?.avatar_url} name={displayName} large />
       <strong>{displayName}</strong>
       <span>{profile?.username ? `@${profile.username}` : 'Hot-noodles member'}</span>
-    </div>
+    </button>
     <nav className="nav-list" aria-label="Main navigation">
       {VIEWS.map(item => <button key={item.id} className={view === item.id ? 'nav-item active' : 'nav-item'} onClick={() => onNavigate(item.id)}>
         <span className="nav-icon">{item.icon}</span>{item.label}
