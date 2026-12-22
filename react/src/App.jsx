@@ -20,13 +20,19 @@ export default function App() {
   const navigate = useNavigate()
   const routeView = location.pathname.slice(1).split('/')[0] || 'feed'
   const [view, setView] = useState(routeView)
-  const { data: communityData, isLoading: loading, error: queryError, refetch: loadView } = useCommunityData(user, view)
+  const { data: communityData, isLoading: loading, error: queryError, refetch: loadView } = useCommunityData(user, view, debouncedSearch)
   const posts = communityData?.posts || []
   const people = communityData?.people || []
   const likedIds = new Set(communityData?.likedIds || [])
   const savedIds = new Set(communityData?.savedIds || [])
   const followingIds = new Set(communityData?.followingIds || [])
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250)
+    return () => window.clearTimeout(timer)
+  }, [search])
   const [selectedProfileId, setSelectedProfileId] = useState(null)
   const [composerOpen, setComposerOpen] = useState(false)
   const [profileSettingsOpen, setProfileSettingsOpen] = useState(false)
