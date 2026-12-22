@@ -33,3 +33,32 @@ export function SidebarNavigation({ profile, displayName, view, onNavigate }) {
     <p className="sidebar-note">A more personal place for your moments.</p>
   </aside>
 }
+
+export function CommunitySectionHeader({ view, loading, onRefresh }) {
+  const current = VIEWS.find(item => item.id === view)
+  const heading = view === 'discover' ? 'Find your people.' : view === 'following' ? 'Your circle.' : view === 'saved' ? 'Keep the moments.' : 'A little more personal.'
+  const description = view === 'following'
+    ? 'Moments from people you follow'
+    : view === 'saved'
+      ? 'Your bookmarked moments'
+      : view === 'discover'
+        ? 'Search and follow members'
+        : 'Fresh moments from the community'
+
+  return <>
+    <section className="welcome">
+      <span className="eyebrow">HOT-NOODLES COMMUNITY</span>
+      <h1>{heading}</h1>
+      <p>Share the moments that make life yours.</p>
+    </section>
+    <div className="section-heading">
+      <div><h2>{current?.label}</h2><p>{description}</p></div>
+      <button className="button button-light" onClick={onRefresh} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+    </div>
+  </>
+}
+
+export function ErrorBanner({ message, onDismiss }) {
+  if (!message) return null
+  return <div className="error-banner" role="alert">{message}<button onClick={onDismiss} aria-label="Dismiss">×</button></div>
+}
