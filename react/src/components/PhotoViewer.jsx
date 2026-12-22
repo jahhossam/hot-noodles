@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import { supabase } from '../lib/supabase'
 
-export default function PhotoViewer({ imageUrl, postId, caption, onClose }) {
+export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClose }) {
   const [downloadState, setDownloadState] = useState('')
   useEffect(() => {
     function onKeyDown(event) {
@@ -14,7 +15,20 @@ export default function PhotoViewer({ imageUrl, postId, caption, onClose }) {
     if (!imageUrl || downloadState === 'downloading') return
     setDownloadState('downloading')
     try {
-      const response = await fetch(imageUrl)
+      let downloadUrl = imageUrl
+      if (mediaId) {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session?.access_token) throw new Error('Your session has expired.')
+        const signed = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/media-url`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify({ media_id: mediaId }),
+        })
+        const payload = await signed.json()
+        if (!signed.ok) throw new Error(payload.error || 'Could not refresh image access.')
+        downloadUrl = payload.signed_url
+      }
+      const response = await fetch(downloadUrl)
       if (!response.ok) throw new Error('Download failed.')
       const blob = await response.blob()
       const objectUrl = URL.createObjectURL(blob)
@@ -24,7 +38,7 @@ export default function PhotoViewer({ imageUrl, postId, caption, onClose }) {
       document.body.appendChild(anchor)
       anchor.click()
       anchor.remove()
-      URL.revokeObjectURL(objectUrl)
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30000)
       setDownloadState('complete')
       window.setTimeout(() => setDownloadState(''), 2200)
     } catch {
