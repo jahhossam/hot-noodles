@@ -52,6 +52,40 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
   const queryClient = useQueryClient()
   const { data, isLoading, error } = useMemberProfile(viewerId, memberId)
   const [actionError, setActionError] = useState('')
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [momentsError, setMomentsError] = useState('')
+  const [moments, setMoments] = useState([])
+  const [hasMoreMoments, setHasMoreMoments] = useState(false)
+
+  useEffect(() => {
+    setMoments(data?.moments || [])
+    setHasMoreMoments(Boolean(data && data.momentCount > (data.moments || []).length))
+  }, [data])
+
+  async function loadMoreMoments() {
+    if (!data || loadingMore || !hasMoreMoments) return
+    setLoadingMore(true)
+    setMomentsError('')
+    try {
+      const from = moments.length
+      const to = from + 11
+      const { data: next, error: nextError } = await supabase
+        .from('post_feed')
+        .select('id,media_id,caption,visibility,boost_total,boost_threshold,image_unlocked_at,published_at,created_at,owner_boosts_received')
+        .eq('owner_id', memberId)
+        .order('published_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+      if (nextError) throw nextError
+      setMoments(current => [...current, ...(next || [])])
+      setHasMoreMoments((next || []).length === 12 && from + (next || []).length < data.momentCount)
+    } catch (loadError) {
+      setMomentsError(loadError.message || 'Could not load more moments.')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
   const followMutation = useMutation({
     mutationFn: async isFollowing => {
       const result = isFollowing
@@ -114,10 +148,12 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
         {actionError && <p className="member-profile-message error-text">{actionError}</p>}
         <h3 className="member-moments-heading">Published moments</h3>
         <div className="member-moments">
-          {data.moments.length
-            ? data.moments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} />)
+          {moments.length
+            ? moments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} />)
             : <p className="member-profile-message">No published moments yet.</p>}
         </div>
+        {momentsError && <p className="member-profile-message error-text">{momentsError}</p>}
+        {hasMoreMoments && <button className="button button-light member-load-more" onClick={loadMoreMoments} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more moments'}</button>}
       </>}
     </section>
   </div>
