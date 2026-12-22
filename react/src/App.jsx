@@ -117,8 +117,8 @@ function PostCard({ post, currentUserId, liked, saved }) {
       <p>{unlocked ? 'The image is unlocked for everyone.' : `${Math.max(0, target - total)} more boosts needed to unlock.`}</p>
     </div>}
     <footer className="post-footer">
-      <span>{Number(post.likes_count) || 0} likes</span>
-      <span>{Number(post.comments_count) || 0} comments</span>
+      <span>{Number(post.like_count) || 0} likes</span>
+      <span>{Number(post.comment_count) || 0} comments</span>
       <span>{liked ? '♥ Liked' : '♡ Not liked'}</span>
       <span>{saved ? '✓ Saved' : '＋ Not saved'}</span>
     </footer>
