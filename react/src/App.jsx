@@ -8,6 +8,7 @@ import AuthPage from './pages/AuthPage'
 import { AppHeader, SidebarNavigation, CommunitySectionHeader, ErrorBanner, VIEWS } from './components/AppNavigation'
 import DiscoverPage from './pages/DiscoverPage'
 import CommunityFeedPage from './pages/CommunityFeedPage'
+import MemberProfileModal from './components/MemberProfileModal'
 
 export default function App() {
   const { user, profile, authReady, signOut } = useAuth()
@@ -22,6 +23,7 @@ export default function App() {
   const savedIds = new Set(communityData?.savedIds || [])
   const followingIds = new Set(communityData?.followingIds || [])
   const [search, setSearch] = useState('')
+  const [selectedProfileId, setSelectedProfileId] = useState(null)
   const [error, setError] = useState('')
   const { toggleLike, toggleSave, boostPost, toggleFollow, updateCommentCount } = useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError })
 
@@ -58,9 +60,10 @@ export default function App() {
       <main className="main-content">
         <CommunitySectionHeader view={view} loading={loading} onRefresh={() => loadView()} />
         <ErrorBanner message={error} onDismiss={() => setError('')} />
-        {view === 'discover' ? <DiscoverPage people={people} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} loading={loading} /> : <CommunityFeedPage view={view} posts={posts} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} loading={loading} />}
+        {view === 'discover' ? <DiscoverPage people={people} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} onOpenProfile={setSelectedProfileId} loading={loading} /> : <CommunityFeedPage view={view} posts={posts} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onOpenProfile={setSelectedProfileId} loading={loading} />}
         {loading && <p className="loading-note">Loading {VIEWS.find(item => item.id === view)?.label.toLowerCase()}…</p>}
       </main>
     </div>
+    {selectedProfileId && <MemberProfileModal memberId={selectedProfileId} viewerId={user.id} onClose={() => setSelectedProfileId(null)} />}
   </div>
 }
