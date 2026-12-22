@@ -193,3 +193,67 @@ button:disabled { cursor: not-allowed; }
   .auth-screen { padding: 14px; }
   .auth-card { padding: 24px 20px; border-radius: 22px; }
 }
+
+
+/* Branded post-management dialogs */
+.hn-management-overlay {
+  position: fixed;
+  z-index: 120;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: 20px;
+  background: rgb(19 20 19 / 52%);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+}
+.hn-management-dialog {
+  width: min(100%, 460px);
+  max-height: min(90dvh, 680px);
+  overflow-y: auto;
+  border: 1px solid rgb(255 255 255 / 75%);
+  border-radius: 24px;
+  padding: 25px;
+  background: var(--hn-surface);
+  box-shadow: 0 28px 90px rgb(0 0 0 / 24%);
+}
+.hn-management-heading { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 22px; }
+.hn-management-icon {
+  width: 42px; height: 42px; flex: 0 0 42px;
+  display: grid; place-items: center;
+  border: 1px solid var(--hn-brand-soft-strong); border-radius: 14px;
+  background: var(--hn-brand-soft); color: var(--hn-brand-hover);
+  font: 700 20px var(--hn-font-display);
+}
+.hn-management-icon.is-danger { border-color: #f4d8d4; background: #fff0ee; color: var(--hn-danger); }
+.hn-management-heading h2 { margin: 1px 0 6px; color: var(--hn-text-primary); font: 700 21px/1.2 var(--hn-font-display); letter-spacing: -.45px; }
+.hn-management-heading p { margin: 0; color: var(--hn-text-secondary); font-size: 13px; line-height: 1.6; }
+.hn-management-field { display: grid; gap: 9px; }
+.hn-management-field > span { color: var(--hn-text-muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+.hn-management-field input, .hn-management-field textarea {
+  width: 100%; min-width: 0; border: 1px solid var(--hn-border-strong); border-radius: 13px;
+  padding: 13px 14px; outline: none; background: #fff; color: var(--hn-text-primary);
+  font: 400 14px/1.55 var(--hn-font-body); resize: vertical;
+}
+.hn-management-field input { min-height: 48px; }
+.hn-management-field input:focus, .hn-management-field textarea:focus { border-color: var(--hn-focus); box-shadow: 0 0 0 4px rgb(241 91 69 / 10%); }
+.hn-management-field small { color: var(--hn-text-muted); font-size: 11px; }
+.hn-management-error { margin: 12px 0 0; color: var(--hn-danger); font-size: 12px; line-height: 1.5; }
+.hn-management-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 23px; }
+.hn-management-actions button, .hn-management-cancel-focus {
+  min-height: 43px; border-radius: 999px; padding: 0 18px; font: 700 12px var(--hn-font-body); cursor: pointer;
+}
+.hn-management-secondary, .hn-management-cancel-focus { border: 1px solid var(--hn-border); background: #fff; color: var(--hn-text-secondary); }
+.hn-management-primary { border: 1px solid var(--hn-brand); background: var(--hn-brand); color: #fff; }
+.hn-management-primary:hover { border-color: var(--hn-brand-hover); background: var(--hn-brand-hover); }
+.hn-management-primary.is-danger { border-color: var(--hn-danger); background: var(--hn-danger); }
+.hn-management-actions button:disabled { opacity: .55; cursor: wait; }
+.hn-management-cancel-focus { margin-top: 2px; }
+.hn-management-dialog button:focus-visible { outline: 3px solid rgb(230 106 83 / 38%); outline-offset: 2px; }
+@media (max-width: 520px) {
+  .hn-management-overlay { align-items: end; padding: 10px; }
+  .hn-management-dialog { width: 100%; max-height: min(86dvh, 680px); border-radius: 22px; padding: 21px 18px max(18px, env(safe-area-inset-bottom)); }
+  .hn-management-heading h2 { font-size: 19px; }
+  .hn-management-actions button { min-height: 46px; }
+}
