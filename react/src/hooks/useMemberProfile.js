@@ -9,6 +9,7 @@ async function loadMemberProfile(viewerId, memberId) {
     supabase.from('posts').select('id', { count: 'exact', head: true }).eq('owner_id', memberId).eq('status', 'published'),
     supabase.from('follows').select('follower_id', { count: 'exact', head: true }).eq('followed_id', memberId),
     supabase.from('follows').select('followed_id', { count: 'exact', head: true }).eq('follower_id', memberId),
+    supabase.from('profile_boost_totals').select('total_boosts').eq('owner_id', memberId).maybeSingle(),
     supabase.from('post_feed').select('id,media_id,caption,visibility,boost_total,boost_threshold,image_unlocked_at,published_at,created_at,owner_boosts_received').eq('owner_id', memberId).order('published_at', { ascending: false }).limit(12),
     supabase.from('follows').select('followed_id').eq('follower_id', viewerId).eq('followed_id', memberId).maybeSingle(),
   ])
@@ -19,8 +20,9 @@ async function loadMemberProfile(viewerId, memberId) {
     momentCount: results[1].count || 0,
     followerCount: results[2].count || 0,
     followingCount: results[3].count || 0,
-    moments: results[4].data || [],
-    isFollowing: Boolean(results[5].data),
+    totalBoosts: Number(results[4].data?.total_boosts || 0),
+    moments: results[5].data || [],
+    isFollowing: Boolean(results[6].data),
   }
 }
 
