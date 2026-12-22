@@ -56,6 +56,7 @@ export default function ProfileSettingsModal({ onClose }) {
       const oldAvatarPath = ownedAvatarPath(profile?.avatar_url, user.id)
       let nextAvatarUrl = removeAvatar ? null : profile?.avatar_url || null
       let uploadedPath = null
+      let profileUpdated = false
 
       try {
         if (avatarFile) {
@@ -82,13 +83,14 @@ export default function ProfileSettingsModal({ onClose }) {
         }).eq('id', user.id)
         if (error) throw error
 
+        profileUpdated = true
         if ((avatarFile || removeAvatar) && oldAvatarPath && oldAvatarPath !== uploadedPath) {
           await supabase.storage.from('profile-avatars').remove([oldAvatarPath])
         }
         await refreshProfile(user)
         await queryClient.invalidateQueries()
       } catch (error) {
-        if (uploadedPath) {
+        if (uploadedPath && !profileUpdated) {
           await supabase.storage.from('profile-avatars').remove([uploadedPath])
         }
         throw error
