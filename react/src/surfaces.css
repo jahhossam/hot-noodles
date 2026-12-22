@@ -155,3 +155,41 @@ button:disabled { cursor: not-allowed; }
 .composer-media-preview strong { color:#37342e; font-size:11px; }
 .composer-media-preview span { overflow:hidden; color:#8d877e; font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
 .composer-media-preview button { border:1px solid #eee3dc; border-radius:99px; padding:7px 11px; background:#fff8f5; color:#b85c46; font-size:9px; font-weight:700; }
+
+
+/* Stage 6 — responsive and overflow audit fixes */
+.composer-dialog {
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.notification-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.notification-list {
+  min-height: 0;
+  flex: 1 1 auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.notification-panel-header,
+.notification-item {
+  min-width: 0;
+}
+.photo-viewer-toolbar > div {
+  flex: 0 0 auto;
+}
+.photo-viewer-stage img {
+  max-width: min(100%, 100vw);
+}
+@media (max-width: 380px) {
+  .photo-viewer-toolbar { gap: 8px; }
+  .photo-viewer-toolbar > div { gap: 6px; }
+  .photo-viewer-download { padding: 0 10px; }
+  .auth-screen { padding: 14px; }
+  .auth-card { padding: 24px 20px; border-radius: 22px; }
+}
