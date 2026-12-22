@@ -14,7 +14,7 @@ export function useCommunityRealtime(user) {
         const postId = payload.new?.post_id || payload.old?.post_id
         if (!postId) return
         const { count, error } = await supabase.from('likes')
-          .select('id', { count: 'exact', head: true }).eq('post_id', postId)
+          .select('post_id', { count: 'exact', head: true }).eq('post_id', postId)
         if (error) return
         queryClient.setQueriesData({ queryKey: communityKeys.all(user.id) }, previous => {
           if (!previous?.posts?.some(post => post.id === postId)) return previous
