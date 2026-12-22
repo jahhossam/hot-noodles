@@ -75,7 +75,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
     const current = Math.max(1, Number(post.boost_threshold) || 1)
     const raw = window.prompt('How many boosts should unlock this image? Enter a number from 1 to 1,000,000:', String(current))
     if (raw === null) return
-    if (!/^\\d+$/.test(raw.trim())) { setCommentStatus('Enter a whole number between 1 and 1,000,000.'); return }
+    if (!/^\d+$/.test(raw.trim())) { setCommentStatus('Enter a whole number between 1 and 1,000,000.'); return }
     const target = Number(raw.trim())
     if (!Number.isSafeInteger(target) || target < 1 || target > 1000000) { setCommentStatus('The target must be between 1 and 1,000,000 boosts.'); return }
     if (target === current) return
