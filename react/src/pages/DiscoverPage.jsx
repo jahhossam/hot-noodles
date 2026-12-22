@@ -1,6 +1,18 @@
+import { useEffect, useRef } from 'react'
 import { Avatar, EmptyState } from '../components/CommunityComponents'
 
-export default function DiscoverPage({ people, followingIds, search, onSearchChange, onToggleFollow, onOpenProfile, loading }) {
+export default function DiscoverPage({ people, followingIds, search, onSearchChange, onToggleFollow, onOpenProfile, loading, hasNextPage, loadingMore, onLoadMore }) {
+  const loadMoreRef = useRef(null)
+  useEffect(() => {
+    const node = loadMoreRef.current
+    if (!node || !hasNextPage || loadingMore) return undefined
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) onLoadMore?.()
+    }, { rootMargin: '500px 0px' })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [hasNextPage, loadingMore, onLoadMore])
+
   const visiblePeople = people.filter(person =>
     `${person.display_name || ''} ${person.username || ''}`.toLowerCase().includes(search.toLowerCase())
   )
@@ -20,5 +32,6 @@ export default function DiscoverPage({ people, followingIds, search, onSearchCha
       </article>
     })}
     {!loading && visiblePeople.length === 0 && <EmptyState title={search ? 'No matching members.' : 'No members to show yet.'}>{search ? 'Try another name or username.' : 'New members will appear here.'}</EmptyState>}
+    {hasNextPage && <div ref={loadMoreRef} className="load-more-trigger">{loadingMore ? 'Loading more members…' : 'Scroll to load more'}</div>}
   </section>
 }
