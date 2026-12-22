@@ -43,7 +43,7 @@ function MemberMoment({ moment, ownerView }) {
     {unlocked && imageUrl
       ? <img src={imageUrl} alt="Open shared moment" loading="lazy" role="button" tabIndex={0} onClick={() => setViewerOpen(true)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewerOpen(true) } }} />
       : <div className="member-moment-cover">{unlocked ? (imageError ? '◌' : '…') : '⌑'}</div>}
-    {viewerOpen && imageUrl && <PhotoViewer imageUrl={imageUrl} postId={moment.id} caption={moment.caption} onClose={() => setViewerOpen(false)} />}
+    {viewerOpen && imageUrl && <PhotoViewer imageUrl={imageUrl} mediaId={moment.media_id} postId={moment.id} caption={moment.caption} onClose={() => setViewerOpen(false)} />}
     <div className="member-moment-copy">
       <p>{moment.caption || 'Photo moment'}</p>
       <small>{new Date(moment.published_at || moment.created_at).toLocaleDateString()} · {Number(moment.boost_total || 0)} boosts · {unlocked ? 'Unlocked' : 'Locked'}</small>
