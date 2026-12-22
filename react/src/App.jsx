@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useCommunityData } from './hooks/useCommunityData'
 import { useCommunityActions } from './hooks/useCommunityActions'
+import { useCommunityRealtime } from './hooks/useCommunityRealtime'
 import { useAuth } from './contexts/AuthContext'
 import { supabase } from './lib/supabase'
 import AuthPage from './pages/AuthPage'
@@ -14,6 +15,7 @@ import ProfileSettingsModal from './components/ProfileSettingsModal'
 
 export default function App() {
   const { user, profile, authReady, signOut } = useAuth()
+  useCommunityRealtime(user)
   const location = useLocation()
   const navigate = useNavigate()
   const routeView = location.pathname.slice(1).split('/')[0] || 'feed'
