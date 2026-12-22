@@ -66,3 +66,6 @@
 .composer-error{font-size:11px;color:#b34c31;margin:0}
 .composer-submit{padding:14px}
 @media(max-width:480px){.top-actions{gap:7px}.create-post-button{padding:9px 10px;font-size:10px}.composer-dialog{padding:16px;border-radius:17px}}
+
+.edit-profile-button{white-space:nowrap}
+@media(max-width:480px){.edit-profile-button{padding:9px 10px;font-size:10px}}
