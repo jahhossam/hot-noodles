@@ -55,9 +55,9 @@ export default function App() {
   }, [routeView, profileRouteId, navigate])
 
   function handlePageTouchStart(event) {
-    if (window.matchMedia('(min-width: 701px)').matches || profileRouteId || composerOpen || profileSettingsOpen) return
+    if (event.touches.length !== 1 || window.matchMedia('(min-width: 701px)').matches || profileRouteId || composerOpen || profileSettingsOpen) return
     const target = event.target
-    if (target.closest('button, a, input, textarea, select, [role="button"], [data-no-page-swipe], .post-media, .photo-viewer, .notification-panel')) return
+    if (target.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="dialog"], [data-no-page-swipe], .post-media, .comments-panel, .post-owner-menu, .photo-viewer, .notification-center, .notification-panel, .hn-mobile-nav, img')) return
     const touch = event.touches[0]
     touchStart.current = { x: touch.clientX, y: touch.clientY, time: Date.now() }
   }
@@ -66,6 +66,7 @@ export default function App() {
     if (!touchStart.current) return
     const start = touchStart.current
     touchStart.current = null
+    if (event.changedTouches.length !== 1) return
     if (window.matchMedia('(min-width: 701px)').matches || profileRouteId || composerOpen || profileSettingsOpen) return
     const touch = event.changedTouches[0]
     const deltaX = touch.clientX - start.x
