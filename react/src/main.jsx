@@ -5,6 +5,7 @@ import AppRouter from './app/router.jsx'
 import './design-system.css'
 import './styles.css'
 import './shell.css'
+import './feed.css'
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
