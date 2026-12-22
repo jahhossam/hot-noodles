@@ -191,3 +191,11 @@ Create the shared design-token layer and foundational CSS without changing featu
 - Refined photo-viewer and authentication spacing on very narrow screens.
 - Kept the existing React routes, feature behavior, and all Supabase/backend contracts unchanged.
 - Automated build validation is required; real-device visual verification remains a separate final check.
+
+
+### Final source-level UI audit
+- Audited the V2 component styles, global styles, navigation breakpoints, modal layouts, and responsive rules.
+- Found and fixed one additional narrow-laptop issue: the two-column shell could exceed the viewport between 901px and 1024px because the desktop columns retained fixed widths.
+- Confirmed stylesheet import order applies the V2 component styles after the legacy baseline styles, so the V2 overrides take precedence.
+- Confirmed the final changes are limited to React UI/CSS and documentation; no Supabase or backend contracts were changed.
+- Source review cannot certify visual appearance on an actual device; automated CI verifies the production build.
