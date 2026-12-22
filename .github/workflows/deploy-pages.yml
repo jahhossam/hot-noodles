@@ -1,4 +1,5 @@
 name: Deploy Hot-noodles to GitHub Pages
+# The React build is the sole production publishing source; root index.html remains a rollback copy.
 
 on:
   push:
