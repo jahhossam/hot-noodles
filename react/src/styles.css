@@ -139,3 +139,7 @@
  .member-profile-page .member-moment{padding:7px}
  .member-profile-page .member-moment-copy p{font-size:11px}
 }
+
+.header-profile-button{border:0;background:transparent;padding:0;border-radius:50%;display:grid;place-items:center}
+.header-profile-button:focus-visible,.side-profile:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.side-profile{width:100%;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
