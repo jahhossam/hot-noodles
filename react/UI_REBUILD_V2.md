@@ -182,3 +182,12 @@ Create the shared design-token layer and foundational CSS without changing featu
 - Added consistent keyboard focus-visible treatment, reduced-motion handling, and interaction feedback.
 - No backend, Supabase schema, RLS, storage policy, Edge Function, route, or notification data behavior changes.
 - Existing upload, publish, profile save, notification read and image download operations are preserved.
+
+
+### Stage 6 — Responsive and interaction consistency audit
+- Corrected the 701–900px tablet grid so the sidebar and content column shrink within the available viewport instead of exceeding the frame width.
+- Hardened composer/profile modal scrolling for short screens and mobile browser viewports.
+- Made the notification list the flexible scroll region inside its panel, preventing the header and list from competing for a fixed height.
+- Refined photo-viewer and authentication spacing on very narrow screens.
+- Kept the existing React routes, feature behavior, and all Supabase/backend contracts unchanged.
+- Automated build validation is required; real-device visual verification remains a separate final check.
