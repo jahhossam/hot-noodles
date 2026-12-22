@@ -4,6 +4,7 @@ import { Avatar } from './CommunityComponents'
 import { memberProfileKey, useMemberProfile } from '../hooks/useMemberProfile'
 import { communityKeys } from '../hooks/useCommunityData'
 import { supabase } from '../lib/supabase'
+import PhotoViewer from './PhotoViewer'
 
 async function requestSignedMedia(mediaId) {
   const { data: { session } } = await supabase.auth.getSession()
@@ -25,6 +26,7 @@ async function requestSignedMedia(mediaId) {
 function MemberMoment({ moment, ownerView }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
+  const [viewerOpen, setViewerOpen] = useState(false)
   const unlocked = ownerView || Boolean(moment.image_unlocked_at) || moment.visibility === 'public' ||
     Number(moment.boost_total) >= Number(moment.boost_threshold)
 
@@ -39,8 +41,9 @@ function MemberMoment({ moment, ownerView }) {
 
   return <article className="member-moment">
     {unlocked && imageUrl
-      ? <img src={imageUrl} alt="Shared moment" loading="lazy" />
+      ? <img src={imageUrl} alt="Open shared moment" loading="lazy" role="button" tabIndex={0} onClick={() => setViewerOpen(true)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewerOpen(true) } }} />
       : <div className="member-moment-cover">{unlocked ? (imageError ? '◌' : '…') : '⌑'}</div>}
+    {viewerOpen && imageUrl && <PhotoViewer imageUrl={imageUrl} postId={moment.id} caption={moment.caption} onClose={() => setViewerOpen(false)} />}
     <div className="member-moment-copy">
       <p>{moment.caption || 'Photo moment'}</p>
       <small>{new Date(moment.published_at || moment.created_at).toLocaleDateString()} · {Number(moment.boost_total || 0)} boosts · {unlocked ? 'Unlocked' : 'Locked'}</small>
