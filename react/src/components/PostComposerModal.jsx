@@ -36,23 +36,55 @@ async function getPersonalRoom(userId) {
 }
 
 async function publishMoment({ userId, file, caption, visibility, threshold }) {
-  const prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size })
-  const { error: uploadError } = await supabase.storage.from(prepared.bucket)
-    .uploadToSignedUrl(prepared.object_key, prepared.token, file, { contentType: file.type })
-  if (uploadError) throw uploadError
-  const finalized = await edge('media-finalize', { object_key: prepared.object_key, mime_type: file.type })
-  const roomId = await getPersonalRoom(userId)
-  const { error } = await supabase.from('posts').insert({
-    room_id: roomId,
-    owner_id: userId,
-    media_id: finalized.media.id,
-    caption: caption.trim(),
-    visibility,
-    boost_threshold: visibility === 'locked' ? Math.max(1, Number(threshold) || 10) : 0,
-    status: 'published',
-    published_at: new Date().toISOString(),
-  })
-  if (error) throw error
+  let prepared = null
+  let finalized = null
+
+  try {
+    prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size })
+    const { error: uploadError } = await supabase.storage.from(prepared.bucket)
+      .uploadToSignedUrl(prepared.object_key, prepared.token, file, { contentType: file.type })
+    if (uploadError) throw uploadError
+
+    finalized = await edge('media-finalize', { object_key: prepared.object_key, mime_type: file.type })
+    const roomId = await getPersonalRoom(userId)
+    const { error } = await supabase.from('posts').insert({
+      room_id: roomId,
+      owner_id: userId,
+      media_id: finalized.media.id,
+      caption: caption.trim(),
+      visibility,
+      boost_threshold: visibility === 'locked' ? Math.max(1, Number(threshold) || 10) : 0,
+      status: 'published',
+      published_at: new Date().toISOString(),
+    })
+    if (error) throw error
+  } catch (publishError) {
+    if (prepared?.bucket && prepared?.object_key) {
+      let canCleanUp = true
+      if (finalized?.media?.id) {
+        const { count, error: referenceError } = await supabase.from('posts')
+          .select('id', { count: 'exact', head: true })
+          .eq('media_id', finalized.media.id)
+        canCleanUp = !referenceError && count === 0
+      }
+
+      if (canCleanUp) {
+        const { error: storageError } = await supabase.storage.from(prepared.bucket).remove([prepared.object_key])
+        if (!storageError && finalized?.media?.id) {
+          const { error: recordError } = await supabase.from('media_objects').delete()
+            .eq('id', finalized.media.id).eq('owner_id', userId)
+          if (recordError) {
+            throw new Error(`${publishError.message || 'Could not publish this moment.'} The unused media file was removed, but its database record still needs cleanup.`)
+          }
+        } else if (storageError) {
+          throw new Error(`${publishError.message || 'Could not publish this moment.'} The uploaded media could not be cleaned up and may need manual review.`)
+        }
+      } else if (finalized?.media?.id) {
+        throw new Error(`${publishError.message || 'Could not publish this moment.'} Publication may have completed, so the media was preserved for safety. Refresh your feed before retrying.`)
+      }
+    }
+    throw publishError
+  }
 }
 
 export default function PostComposerModal({ userId, onClose }) {
