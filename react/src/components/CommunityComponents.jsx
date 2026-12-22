@@ -31,7 +31,10 @@ async function edge(name, body) {
 export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile, onEditCaption, onEditBoostTarget, onDeletePost }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
-  const [busy, setBusy] = useState('')
+  const [busyActions, setBusyActions] = useState({})
+  const setActionBusy = (key, value) => setBusyActions(current => ({ ...current, [key]: value }))
+  const isBusy = key => Boolean(busyActions[key])
+  const hasPendingAction = Object.values(busyActions).some(Boolean)
   const [commentsOpen, setCommentsOpen] = useState(false)
   const [ownerMenuOpen, setOwnerMenuOpen] = useState(false)
   const [viewerOpen, setViewerOpen] = useState(false)
@@ -86,7 +89,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
     event.preventDefault()
     const body = commentBody.trim()
     if (!body) return
-    setBusy('comment')
+    setActionBusy('comment', true)
     setCommentStatus('Sending…')
     try {
       await addComment.mutateAsync(body)
@@ -95,18 +98,19 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
     } catch (error) {
       setCommentStatus(error.message || 'Could not post comment.')
     } finally {
-      setBusy('')
+      setActionBusy('comment', false)
     }
   }
 
   async function deleteComment(commentId) {
-    setBusy(commentId)
+    const actionKey = `comment:${commentId}`
+    setActionBusy(actionKey, true)
     try {
       await removeComment.mutateAsync(commentId)
     } catch (error) {
       setCommentStatus(error.message || 'Could not delete comment.')
     } finally {
-      setBusy('')
+      setActionBusy(actionKey, false)
     }
   }
 
@@ -126,9 +130,9 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
         <details className="post-owner-menu" open={ownerMenuOpen} onToggle={event => setOwnerMenuOpen(event.currentTarget.open)}>
           <summary aria-label="More post options" title="More options"><span /><span /><span /></summary>
           <div className="post-owner-menu-popover">
-            <button type="button" disabled={Boolean(busy)} onClick={() => { setOwnerMenuOpen(false); openManagementDialog('caption') }}>Edit caption</button>
+            <button type="button" disabled={hasPendingAction} onClick={() => { setOwnerMenuOpen(false); openManagementDialog('caption') }}>Edit caption</button>
             {post.visibility === 'locked' && <button type="button" disabled={Boolean(busy)} onClick={() => { setOwnerMenuOpen(false); openManagementDialog('target') }}>Edit unlock target</button>}
-            <button type="button" className="danger" disabled={Boolean(busy)} onClick={() => { setOwnerMenuOpen(false); openManagementDialog('delete') }}>{busy === 'delete' ? 'Deleting…' : 'Delete moment'}</button>
+            <button type="button" className="danger" disabled={Boolean(busy)} onClick={() => { setOwnerMenuOpen(false); openManagementDialog('delete') }}>{isBusy('delete') ? 'Deleting…' : 'Delete moment'}</button>
           </div>
         </details>
       </div>}
@@ -159,16 +163,16 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
       <p>{unlocked ? 'The image is unlocked for everyone.' : `${Math.max(0, target - total)} more boosts needed to unlock.`}</p>
     </div>}
     <div className="post-actions">
-      {post.owner_id !== currentUserId && <button className="action-button boost-button" disabled={busy === 'boost'} onClick={async () => { setBusy('boost'); await onBoost(post.id); setBusy('') }}>
+      {post.owner_id !== currentUserId && <button className="action-button boost-button" disabled={isBusy('boost')} onClick={async () => { setActionBusy('boost', true); try { await onBoost(post.id) } finally { setActionBusy('boost', false) } }}>
         {busy === 'boost' ? 'Boosting…' : <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-9 12h7l-1 8 10-13h-7l1-7Z" /></svg> Boost</>} <span>{total.toLocaleString()}</span>
       </button>}
-      <button className={liked ? 'action-button liked' : 'action-button'} disabled={busy === 'like'} onClick={async () => { setBusy('like'); await onToggleLike(post.id); setBusy('') }}>
+      <button className={liked ? 'action-button liked' : 'action-button'} disabled={isBusy('like')} onClick={async () => { setActionBusy('like', true); try { await onToggleLike(post.id) } finally { setActionBusy('like', false) } }}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.1-8.8 11-8.8 11s-8.8-5.9-8.8-11A4.8 4.8 0 0 1 12 6.5a4.8 4.8 0 0 1 8.8 2.3Z" /></svg> {Number(post.like_count) || 0}
       </button>
       <button className="action-button" onClick={() => { setCommentsOpen(value => !value); setCommentStatus('') }}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-9.5A7.5 7.5 0 0 1 10.5 4h2A7.5 7.5 0 0 1 20 11.5Z" /></svg> {Number(post.comment_count) || 0}
       </button>
-      <button className="action-button" disabled={busy === 'save'} onClick={async () => { setBusy('save'); await onToggleSave(post.id); setBusy('') }}>
+      <button className="action-button" disabled={isBusy('save')} onClick={async () => { setActionBusy('save', true); try { await onToggleSave(post.id) } finally { setActionBusy('save', false) } }}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4V4.5Z" /></svg> {saved ? 'Saved' : 'Save'}
       </button>
     </div>
@@ -182,13 +186,13 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
           return <div className="comment-row" key={comment.id}>
             <Avatar url={comment.profile.avatar_url} name={name} />
             <div className="comment-copy"><strong>{name}</strong><span>{new Date(comment.created_at).toLocaleString()}</span><p>{comment.body}</p></div>
-            {comment.user_id === currentUserId && <button className="comment-delete" disabled={busy === comment.id} onClick={() => deleteComment(comment.id)}>Delete</button>}
+            {comment.user_id === currentUserId && <button className="comment-delete" disabled={isBusy(`comment:${comment.id}`)} onClick={() => deleteComment(comment.id)}>Delete</button>}
           </div>
         })}
       </div>
       <form className="comment-form" onSubmit={submitComment}>
         <input value={commentBody} onChange={event => setCommentBody(event.target.value)} maxLength={2000} placeholder="Write a comment…" required />
-        <button className="button button-primary" disabled={busy === 'comment' || !commentBody.trim()}>{busy === 'comment' ? 'Sending…' : 'Send'}</button>
+        <button className="button button-primary" disabled={isBusy('comment') || !commentBody.trim()}>{isBusy('comment') ? 'Sending…' : 'Send'}</button>
       </form>
       {commentStatus && <p className="comment-status">{commentStatus}</p>}
     </section>}
