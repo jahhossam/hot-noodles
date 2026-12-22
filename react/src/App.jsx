@@ -18,8 +18,10 @@ export default function App() {
   useCommunityRealtime(user)
   const location = useLocation()
   const navigate = useNavigate()
-  const routeView = location.pathname.slice(1).split('/')[0] || 'feed'
-  const [view, setView] = useState(routeView)
+  const routeParts = location.pathname.split('/').filter(Boolean)
+  const routeView = routeParts[0] || 'feed'
+  const profileRouteId = routeView === 'profile' ? routeParts[1] : null
+  const [view, setView] = useState(VIEWS.some(item => item.id === routeView) ? routeView : 'feed')
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
 
@@ -35,7 +37,6 @@ export default function App() {
   const likedIds = new Set(pages.flatMap(page => page.likedIds || []))
   const savedIds = new Set(pages.flatMap(page => page.savedIds || []))
   const followingIds = new Set(pages.flatMap(page => page.followingIds || []))
-  const [selectedProfileId, setSelectedProfileId] = useState(null)
   const [composerOpen, setComposerOpen] = useState(false)
   const [profileSettingsOpen, setProfileSettingsOpen] = useState(false)
   const [error, setError] = useState('')
@@ -44,10 +45,12 @@ export default function App() {
   useEffect(() => {
     if (VIEWS.some(item => item.id === routeView)) {
       setView(routeView)
+    } else if (routeView === 'profile' && profileRouteId) {
+      setView('feed')
     } else {
       navigate('/feed', { replace: true })
     }
-  }, [routeView, navigate])
+  }, [routeView, profileRouteId, navigate])
 
   useEffect(() => {
     if (queryError) setError(queryError.message || 'Could not load this section.')
@@ -68,17 +71,18 @@ export default function App() {
   const displayName = profile?.display_name || profile?.username || 'Member'
 
   return <div className="app">
-    <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={setSelectedProfileId} />
+    <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={id => navigate(`/profile/${id}`)} />
     <div className="app-layout">
       <SidebarNavigation profile={profile} displayName={displayName} view={view} onNavigate={id => navigate(`/${id}`)} />
       <main className="main-content">
+        {profileRouteId ? <MemberProfileModal memberId={profileRouteId} viewerId={user.id} onClose={() => navigate('/feed')} /> : <>
         <CommunitySectionHeader view={view} loading={loading} onRefresh={() => loadView()} />
         <ErrorBanner message={error} onDismiss={() => setError('')} />
         {view === 'discover' ? <DiscoverPage people={people} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} onOpenProfile={setSelectedProfileId} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={() => fetchNextPage()} /> : <CommunityFeedPage view={view} posts={posts} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onOpenProfile={setSelectedProfileId} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={() => fetchNextPage()} />}
         {loading && <p className="loading-note">Loading {VIEWS.find(item => item.id === view)?.label.toLowerCase()}…</p>}
+        </>}
       </main>
     </div>
-    {selectedProfileId && <MemberProfileModal memberId={selectedProfileId} viewerId={user.id} onClose={() => setSelectedProfileId(null)} />}
     {composerOpen && <PostComposerModal userId={user.id} onClose={() => setComposerOpen(false)} />}
     {profileSettingsOpen && <ProfileSettingsModal onClose={() => setProfileSettingsOpen(false)} />}
   </div>
