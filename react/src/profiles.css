@@ -490,3 +490,18 @@
 @media (prefers-reduced-motion: reduce) {
   .member-moment-loading, .discover-person-skeleton span, .discover-person-skeleton i, .discover-person-skeleton b { animation: none; }
 }
+
+
+/* Mobile readability pass for profile and discovery metadata. */
+@media (max-width: 700px) {
+  .member-profile-stat span, .member-moments-count { font-size: 11px; }
+  .member-profile-page .member-moment-copy p { font-size: 11px; }
+  .member-profile-page .member-moment-copy small { font-size: 10px; }
+  .member-moment-open-hint { font-size: 10px; }
+  .person-info span, .person-bio { font-size: 11px; }
+  .person-card > .button { font-size: 11px; }
+  .discover-results-heading > span { font-size: 11px; }
+}
+@media (max-width: 380px) {
+  .member-profile-page .member-moment-copy small { font-size: 9px; }
+}
