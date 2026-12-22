@@ -21,6 +21,14 @@ export default function CommunityFeedPage({ view, posts, userId, likedIds, saved
   }, [hasNextPage, loadingMore, onLoadMore])
 
   return <section className="post-list">
+    {loading && posts.length === 0 && <div className="hn-feed-skeletons" aria-label="Loading moments" aria-busy="true">
+      {[0, 1].map(item => <article className="hn-post-skeleton" key={item}>
+        <div className="hn-skeleton-author"><span /><div><i /><i /></div></div>
+        <div className="hn-skeleton-media" />
+        <div className="hn-skeleton-line" /><div className="hn-skeleton-line short" />
+        <div className="hn-skeleton-actions"><i /><i /><i /></div>
+      </article>)}
+    </div>}
     {posts.map(post => <PostCard
       key={post.id}
       post={post}
