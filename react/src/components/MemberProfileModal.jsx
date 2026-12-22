@@ -22,10 +22,10 @@ async function requestSignedMedia(mediaId) {
   return payload.signed_url
 }
 
-function MemberMoment({ moment }) {
+function MemberMoment({ moment, ownerView }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
-  const unlocked = Boolean(moment.image_unlocked_at) || moment.visibility === 'public' ||
+  const unlocked = ownerView || Boolean(moment.image_unlocked_at) || moment.visibility === 'public' ||
     Number(moment.boost_total) >= Number(moment.boost_threshold)
 
   useEffect(() => {
@@ -115,7 +115,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
         <h3 className="member-moments-heading">Published moments</h3>
         <div className="member-moments">
           {data.moments.length
-            ? data.moments.map(moment => <MemberMoment key={moment.id} moment={moment} />)
+            ? data.moments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} />)
             : <p className="member-profile-message">No published moments yet.</p>}
         </div>
       </>}

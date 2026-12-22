@@ -1,0 +1,121 @@
+import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { supabase } from '../lib/supabase'
+import { communityKeys } from '../hooks/useCommunityData'
+
+async function edge(name, body) {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
+  const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/${name}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: JSON.stringify(body),
+  })
+  const payload = await response.json()
+  if (!response.ok) throw new Error(payload.error || 'The request could not be completed.')
+  return payload
+}
+
+async function getPersonalRoom(userId) {
+  const { data, error } = await supabase.from('rooms').select('id')
+    .eq('owner_id', userId).eq('title', 'My moments').maybeSingle()
+  if (error) throw error
+  if (data) return data.id
+  const created = await supabase.from('rooms').insert({
+    owner_id: userId,
+    title: 'My moments',
+    description: 'A personal space for my moments.',
+    visibility: 'public',
+  }).select('id').single()
+  if (created.error) throw created.error
+  return created.data.id
+}
+
+async function publishMoment({ userId, file, caption, visibility, threshold }) {
+  const prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size })
+  const { error: uploadError } = await supabase.storage.from(prepared.bucket)
+    .uploadToSignedUrl(prepared.object_key, prepared.token, file, { contentType: file.type })
+  if (uploadError) throw uploadError
+  const finalized = await edge('media-finalize', { object_key: prepared.object_key, mime_type: file.type })
+  const roomId = await getPersonalRoom(userId)
+  const { error } = await supabase.from('posts').insert({
+    room_id: roomId,
+    owner_id: userId,
+    media_id: finalized.media.id,
+    caption: caption.trim(),
+    visibility,
+    boost_threshold: visibility === 'locked' ? Math.max(1, Number(threshold) || 10) : 0,
+    status: 'published',
+    published_at: new Date().toISOString(),
+  })
+  if (error) throw error
+}
+
+export default function PostComposerModal({ userId, onClose }) {
+  const queryClient = useQueryClient()
+  const [file, setFile] = useState(null)
+  const [caption, setCaption] = useState('')
+  const [visibility, setVisibility] = useState('public')
+  const [threshold, setThreshold] = useState(10)
+  const [fileError, setFileError] = useState('')
+  const mutation = useMutation({
+    mutationFn: () => publishMoment({ userId, file, caption, visibility, threshold }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: communityKeys.all(userId) })
+      onClose()
+    },
+  })
+
+  function selectFile(event) {
+    const selected = event.target.files?.[0] || null
+    setFileError('')
+    if (selected && !['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif'].includes(selected.type)) {
+      setFile(null)
+      setFileError('Choose a JPEG, PNG, WebP, AVIF, or GIF image.')
+      return
+    }
+    if (selected && selected.size > 50 * 1024 * 1024) {
+      setFile(null)
+      setFileError('The image must be 50 MB or smaller.')
+      return
+    }
+    setFile(selected)
+  }
+
+  return <div className="composer-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !mutation.isPending) onClose() }}>
+    <section className="composer-dialog" role="dialog" aria-modal="true" aria-labelledby="composer-title">
+      <header className="composer-header">
+        <div><span className="eyebrow">SHARE A MOMENT</span><h2 id="composer-title">Create a post</h2></div>
+        <button className="button button-light" type="button" onClick={onClose} disabled={mutation.isPending}>Close</button>
+      </header>
+      <form className="composer-form" onSubmit={event => { event.preventDefault(); mutation.mutate() }}>
+        <label className="upload-field">
+          <span>{file ? file.name : 'Choose a photo'}</span>
+          <small>JPEG, PNG, WebP, AVIF or GIF · up to 50 MB</small>
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" onChange={selectFile} />
+        </label>
+        {fileError && <p className="composer-error">{fileError}</p>}
+        <label className="composer-label">CAPTION
+          <textarea value={caption} onChange={event => setCaption(event.target.value)} maxLength={1200} rows={4} placeholder="What is happening in this moment?" />
+        </label>
+        <label className="composer-label">IMAGE ACCESS
+          <select value={visibility} onChange={event => setVisibility(event.target.value)}>
+            <option value="public">Unlock immediately — visible to everyone</option>
+            <option value="locked">Collective boosts — unlock together</option>
+          </select>
+        </label>
+        {visibility === 'locked' && <label className="composer-label">BOOSTS NEEDED TO UNLOCK
+          <input type="number" min="1" max="100000" value={threshold} onChange={event => setThreshold(event.target.value)} required />
+        </label>}
+        {mutation.isError && <p className="composer-error">{mutation.error.message || 'Could not publish this moment.'}</p>}
+        <button className="button button-primary composer-submit" type="submit" disabled={!file || mutation.isPending}>
+          {mutation.isPending ? 'Uploading and publishing…' : 'Publish moment'}
+        </button>
+      </form>
+    </section>
+  </div>
+}
