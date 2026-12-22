@@ -1,6 +1,6 @@
 import { PostCard, EmptyState } from '../components/CommunityComponents'
 
-export default function CommunityFeedPage({ view, posts, userId, likedIds, savedIds, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile, loading }) {
+export default function CommunityFeedPage({ view, posts, userId, likedIds, savedIds, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile, onEditCaption, onEditBoostTarget, onDeletePost, loading }) {
   const emptyTitle = view === 'saved' ? 'Nothing saved yet.' : view === 'following' ? 'Your network starts here.' : 'Your feed starts here.'
   const emptyCopy = view === 'saved'
     ? 'Saved moments will appear here.'
@@ -20,6 +20,9 @@ export default function CommunityFeedPage({ view, posts, userId, likedIds, saved
       onBoost={onBoost}
       onCommentCountChange={onCommentCountChange}
       onOpenProfile={onOpenProfile}
+      onEditCaption={onEditCaption}
+      onEditBoostTarget={onEditBoostTarget}
+      onDeletePost={onDeletePost}
     />)}
     {!loading && posts.length === 0 && <EmptyState title={emptyTitle}>{emptyCopy}</EmptyState>}
   </section>
