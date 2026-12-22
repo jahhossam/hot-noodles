@@ -297,8 +297,12 @@
 .hn-header .notification-panel { top: 48px; right: -6px; border-color: var(--hn-border); border-radius: 18px; box-shadow: var(--hn-shadow-lg); }
 
 @media (max-width: 900px) {
-  .hn-app-frame { grid-template-columns: 200px minmax(0, 620px); gap: 28px; }
-  .hn-header-inner, .hn-app-frame { width: min(100% - 32px, 820px); }
+  .hn-app-frame {
+    width: min(100% - 32px, 820px);
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: 20px;
+  }
+  .hn-header-inner { width: min(100% - 32px, 820px); }
 }
 
 @media (max-width: 700px) {
@@ -381,8 +385,8 @@
   .hn-mobile-nav { padding-right: 7px; padding-left: 7px; }
 }
 
-@media (min-width: 701px) and (max-width: 1024px) {
-  .hn-app-frame { grid-template-columns: 190px minmax(0, 620px); gap: 22px; }
+@media (min-width: 701px) and (max-width: 900px) {
+  .hn-app-frame { grid-template-columns: 180px minmax(0, 1fr); gap: 20px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
