@@ -8,7 +8,7 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
   function updateCachedCommunity(updater) {
     if (!user) return
     queryClient.setQueriesData({ queryKey: communityKeys.all(user.id) }, previous =>
-      previous ? updater(previous) : previous)
+      previous?.pages ? { ...previous, pages: previous.pages.map(page => updater(page)) } : previous ? updater(previous) : previous)
   }
 
   function updateCachedPosts(updater) {
