@@ -38,7 +38,7 @@ export default function DiscoverPage({
           <button className={following ? 'button button-light' : 'button button-primary'} onClick={() => onToggleFollow(person.id)}>{following ? 'Following' : 'Follow'}</button>
         </article>
       })}
-      {!loading && people.length === 0 && <p className="discover-no-results">{searching ? 'No matching members.' : 'No members to show yet.'}</p>}
+      {!loading && people.length === 0 && (!searching || posts.length > 0) && <p className="discover-no-results">{searching ? 'No matching members.' : 'No members to show yet.'}</p>}
     </section>
 
     {searching && <section className="discover-results-group discover-post-results">
@@ -61,7 +61,7 @@ export default function DiscoverPage({
         onEditBoostTarget={onEditBoostTarget}
         onDeletePost={onDeletePost}
       />)}
-      {!loading && posts.length === 0 && <p className="discover-no-results">No moments match that search.</p>}
+      {!loading && posts.length === 0 && people.length > 0 && <p className="discover-no-results">No moments match that search.</p>}
     </section>}
 
     {!loading && searching && people.length === 0 && posts.length === 0 && <EmptyState title="No results found.">Try a different name, username or caption keyword.</EmptyState>}
