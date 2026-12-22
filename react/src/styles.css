@@ -69,3 +69,10 @@
 
 .edit-profile-button{white-space:nowrap}
 @media(max-width:480px){.edit-profile-button{padding:9px 10px;font-size:10px}}
+
+/* Post owner controls */
+.post-owner-actions{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+.owner-action-button{border:1px solid var(--line);background:#faf8f5;color:#625f59;border-radius:8px;padding:6px 8px;font-size:10px;font-weight:700;white-space:nowrap}
+.owner-action-button:disabled{opacity:.5;cursor:wait}
+.owner-action-button.danger{color:#b34c31;background:#fff5f1;border-color:#f5ded5}
+@media(max-width:480px){.post-header{flex-wrap:wrap}.post-owner-actions{margin-left:auto}.post-profile-trigger{min-width:180px}}
