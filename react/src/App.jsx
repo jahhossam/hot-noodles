@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useCommunityData } from './hooks/useCommunityData'
 import { useCommunityActions } from './hooks/useCommunityActions'
@@ -24,6 +24,8 @@ export default function App() {
   const [view, setView] = useState(VIEWS.some(item => item.id === routeView) ? routeView : 'feed')
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const touchStart = useRef(null)
+  const [swipeDirection, setSwipeDirection] = useState('')
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250)
@@ -52,6 +54,36 @@ export default function App() {
     }
   }, [routeView, profileRouteId, navigate])
 
+  function handlePageTouchStart(event) {
+    if (window.matchMedia('(min-width: 701px)').matches || profileRouteId || composerOpen || profileSettingsOpen) return
+    const target = event.target
+    if (target.closest('button, a, input, textarea, select, [role="button"], [data-no-page-swipe], .post-media, .photo-viewer, .notification-panel')) return
+    const touch = event.touches[0]
+    touchStart.current = { x: touch.clientX, y: touch.clientY, time: Date.now() }
+  }
+
+  function handlePageTouchEnd(event) {
+    if (!touchStart.current) return
+    const start = touchStart.current
+    touchStart.current = null
+    if (window.matchMedia('(min-width: 701px)').matches || profileRouteId || composerOpen || profileSettingsOpen) return
+    const touch = event.changedTouches[0]
+    const deltaX = touch.clientX - start.x
+    const deltaY = touch.clientY - start.y
+    if (Math.abs(deltaX) < 72 || Math.abs(deltaX) < Math.abs(deltaY) * 1.35 || Date.now() - start.time > 800) return
+    const currentIndex = VIEWS.findIndex(item => item.id === view)
+    const nextIndex = Math.max(0, Math.min(VIEWS.length - 1, currentIndex + (deltaX < 0 ? 1 : -1)))
+    if (nextIndex === currentIndex) return
+    setSwipeDirection(deltaX < 0 ? 'next' : 'previous')
+    navigate(`/${VIEWS[nextIndex].id}`)
+  }
+
+  useEffect(() => {
+    if (!swipeDirection) return
+    const timer = window.setTimeout(() => setSwipeDirection(''), 220)
+    return () => window.clearTimeout(timer)
+  }, [view])
+
   useEffect(() => {
     if (queryError) setError(queryError.message || 'Could not load this section.')
     else setError('')
@@ -74,7 +106,7 @@ export default function App() {
     <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={id => navigate(`/profile/${id}`)} />
     <div className="hn-app-frame">
       <SidebarNavigation profile={profile} displayName={displayName} view={view} onNavigate={id => navigate(`/${id}`)} onOpenProfile={() => navigate(`/profile/${user.id}`)} />
-      <main className="hn-main-content">
+      <main className={`hn-main-content hn-swipe-page hn-swipe-${swipeDirection}`} onTouchStart={handlePageTouchStart} onTouchEnd={handlePageTouchEnd} onTouchCancel={() => { touchStart.current = null }}>
         {profileRouteId ? <MemberProfileModal memberId={profileRouteId} viewerId={user.id} onClose={() => navigate('/feed')} /> : <>
         <CommunitySectionHeader view={view} loading={loading} onRefresh={() => loadView()} />
         <ErrorBanner message={error} onDismiss={() => setError('')} />
