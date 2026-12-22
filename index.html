@@ -114,8 +114,6 @@ async function loadComments(postId,panel,force=false){
 }
 
 async function loadDiscover(container){
- container.innerHTML='<div class="field"><input id="peopleSearch" placeholder="Search people by name or username…"></div><div class="empty">Finding people…</div>';
- const search=container.querySelector('#peopleSearch');
  async function render(query=''){
   const term=query.trim();
   let request=supabase.from('profiles').select('id,username,display_name,bio,avatar_url,created_at').neq('id',user.id).order('created_at',{ascending:false}).limit(60);
@@ -142,6 +140,7 @@ async function loadDiscover(container){
   });
  }
  container.innerHTML='<div class="field"><input id="peopleSearch" placeholder="Search people by name or username…"></div><div class="people-results"><div class="empty">Loading people…</div></div>';
+ const search=container.querySelector('#peopleSearch');
  let timer;
  search.value='';
  search.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>render(search.value),250)};
