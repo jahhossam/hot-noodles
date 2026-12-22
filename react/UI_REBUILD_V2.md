@@ -1,6 +1,6 @@
 # Hot-noodles — Premium UI Rebuild V2
 
-Status: Stages 0–2 implemented and build-verified; Stage 3 feed redesign implemented, build verification in progress.
+Status: Stages 0–4 implemented and build-verified; profile and discovery surfaces are now on the V2 branch.
 Working branch: `ui-rebuild-v2`
 
 ## Rebuild objective
@@ -161,3 +161,13 @@ Create the shared design-token layer and foundational CSS without changing featu
 - Added feed skeleton cards for the initial loading state.
 - Added responsive mobile spacing and reduced-motion handling.
 - No Supabase or feature data logic was changed.
+
+
+### Stage 4 — Profiles and discovery
+- Reworked member profiles into a clear identity hero, bio, follow action, compact statistics and a dedicated moments gallery.
+- Changed profile moments into a responsive visual grid with deliberate locked/loading/error states and a clear image-view action.
+- Rebuilt discovery search with an integrated search icon and clear action.
+- Improved people and moment result hierarchy, profile cards, follow controls, and first-load skeletons.
+- Preserved existing profile routing, follow mutations, signed-media access, pagination, and search data behavior.
+- No Supabase schema, RLS, storage, or Edge Function changes.
+- Latest React build check passed.
