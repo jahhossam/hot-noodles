@@ -4,15 +4,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCommunityData, communityKeys } from './hooks/useCommunityData'
 import { useAuth } from './contexts/AuthContext'
 import { supabase } from './lib/supabase'
-import { Avatar, PostCard, EmptyState } from './components/CommunityComponents'
+import { PostCard, EmptyState } from './components/CommunityComponents'
 import AuthPage from './pages/AuthPage'
-
-const VIEWS = [
-  { id: 'feed', label: 'Your feed', icon: '⌂' },
-  { id: 'following', label: 'Following', icon: '♡' },
-  { id: 'saved', label: 'Saved moments', icon: '▣' },
-  { id: 'discover', label: 'Discover', icon: '⌕' },
-]
+import { AppHeader, SidebarNavigation, VIEWS } from './components/AppNavigation'
 
 export default function App() {
   const { user, profile, authReady, signOut } = useAuth()
@@ -144,28 +138,9 @@ export default function App() {
   const displayName = profile?.display_name || profile?.username || 'Member'
 
   return <div className="app">
-    <header className="topbar">
-      <div className="brand">hot-noodles <span>🍜</span></div>
-      <div className="top-actions">
-        <span className="top-name">{displayName}</span>
-        <Avatar url={profile?.avatar_url} name={displayName} />
-        <button className="button button-quiet" onClick={handleSignOut}>Sign out</button>
-      </div>
-    </header>
+    <AppHeader profile={profile} displayName={displayName} onSignOut={handleSignOut} />
     <div className="app-layout">
-      <aside className="sidebar">
-        <div className="side-profile">
-          <Avatar url={profile?.avatar_url} name={displayName} large />
-          <strong>{displayName}</strong>
-          <span>{profile?.username ? `@${profile.username}` : 'Hot-noodles member'}</span>
-        </div>
-        <nav className="nav-list" aria-label="Main navigation">
-          {VIEWS.map(item => <button key={item.id} className={view === item.id ? 'nav-item active' : 'nav-item'} onClick={() => navigate(`/${item.id}`)}>
-            <span className="nav-icon">{item.icon}</span>{item.label}
-          </button>)}
-        </nav>
-        <p className="sidebar-note">A more personal place for your moments.</p>
-      </aside>
+      <SidebarNavigation profile={profile} displayName={displayName} view={view} onNavigate={id => navigate(`/${id}`)} />
       <main className="main-content">
         <section className="welcome">
           <span className="eyebrow">HOT-NOODLES COMMUNITY</span>
