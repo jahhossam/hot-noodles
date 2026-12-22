@@ -159,9 +159,9 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
       <p>{unlocked ? 'The image is unlocked for everyone.' : `${Math.max(0, target - total)} more boosts needed to unlock.`}</p>
     </div>}
     <div className="post-actions">
-      <button className="action-button boost-button" disabled={busy === 'boost'} onClick={async () => { setBusy('boost'); await onBoost(post.id); setBusy('') }}>
+      {post.owner_id !== currentUserId && <button className="action-button boost-button" disabled={busy === 'boost'} onClick={async () => { setBusy('boost'); await onBoost(post.id); setBusy('') }}>
         {busy === 'boost' ? 'Boosting…' : '⚡ Boost'} <span>{total}</span>
-      </button>
+      </button>}
       <button className={liked ? 'action-button liked' : 'action-button'} disabled={busy === 'like'} onClick={async () => { setBusy('like'); await onToggleLike(post.id); setBusy('') }}>
         {liked ? '♥' : '♡'} {Number(post.like_count) || 0}
       </button>
