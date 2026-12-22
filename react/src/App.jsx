@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { useCommunityData, communityKeys } from './hooks/useCommunityData'
 import { useAuth } from './contexts/AuthContext'
 import { supabase } from './lib/supabase'
 
@@ -224,17 +226,18 @@ function EmptyState({ title, children }) {
 
 export default function App() {
   const { user, profile, authReady, signOut } = useAuth()
+  const queryClient = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
   const routeView = location.pathname.slice(1).split('/')[0] || 'feed'
   const [view, setView] = useState(routeView)
-  const [posts, setPosts] = useState([])
-  const [likedIds, setLikedIds] = useState(new Set())
-  const [savedIds, setSavedIds] = useState(new Set())
-  const [people, setPeople] = useState([])
-  const [followingIds, setFollowingIds] = useState(new Set())
+  const { data: communityData, isLoading: loading, error: queryError, refetch: loadView } = useCommunityData(user, view)
+  const posts = communityData?.posts || []
+  const people = communityData?.people || []
+  const likedIds = new Set(communityData?.likedIds || [])
+  const savedIds = new Set(communityData?.savedIds || [])
+  const followingIds = new Set(communityData?.followingIds || [])
   const [search, setSearch] = useState('')
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -245,67 +248,20 @@ export default function App() {
     }
   }, [routeView, navigate])
 
-  const loadView = useCallback(async () => {
-    if (!user) return
-    setLoading(true)
-    setError('')
-    try {
-      if (view === 'discover') {
-        const [{ data: members, error: peopleError }, { data: links, error: linksError }] = await Promise.all([
-          supabase.from('profiles').select('id,username,display_name,bio,avatar_url').neq('id', user.id).order('created_at', { ascending: false }).limit(60),
-          supabase.from('follows').select('followed_id').eq('follower_id', user.id),
-        ])
-        if (peopleError) throw peopleError
-        if (linksError) throw linksError
-        setPeople(members || [])
-        setFollowingIds(new Set((links || []).map(link => link.followed_id)))
-        setPosts([])
-      } else {
-        let rows = []
-        if (view === 'saved') {
-          const { data: marks, error: marksError } = await supabase.from('bookmarks').select('post_id,created_at').eq('user_id', user.id).order('created_at', { ascending: false })
-          if (marksError) throw marksError
-          const ids = (marks || []).map(mark => mark.post_id)
-          if (ids.length) {
-            const { data, error: feedError } = await supabase.from('post_feed').select('*').in('id', ids)
-            if (feedError) throw feedError
-            const byId = new Map((data || []).map(post => [post.id, post]))
-            rows = ids.map(id => byId.get(id)).filter(Boolean)
-          }
-        } else if (view === 'following') {
-          const { data: links, error: linksError } = await supabase.from('follows').select('followed_id').eq('follower_id', user.id)
-          if (linksError) throw linksError
-          const ids = (links || []).map(link => link.followed_id)
-          if (ids.length) {
-            const { data, error: feedError } = await supabase.from('post_feed').select('*').in('owner_id', ids).order('published_at', { ascending: false }).limit(30)
-            if (feedError) throw feedError
-            rows = data || []
-          }
-        } else {
-          const { data, error: feedError } = await supabase.from('post_feed').select('*').order('published_at', { ascending: false }).limit(30)
-          if (feedError) throw feedError
-          rows = data || []
-        }
-        setPosts(rows)
-        const [{ data: likes, error: likesError }, { data: marks, error: marksError }] = await Promise.all([
-          supabase.from('likes').select('post_id').eq('user_id', user.id),
-          supabase.from('bookmarks').select('post_id').eq('user_id', user.id),
-        ])
-        if (likesError) throw likesError
-        if (marksError) throw marksError
-        setLikedIds(new Set((likes || []).map(row => row.post_id)))
-        setSavedIds(new Set((marks || []).map(row => row.post_id)))
-      }
-    } catch (loadError) {
-      setError(loadError.message || 'Could not load this section.')
-    } finally {
-      setLoading(false)
-    }
-  }, [user, view])
-
   useEffect(() => {
-    if (user) loadView()
-  }, [user, loadView])
+    if (queryError) setError(queryError.message || 'Could not load this section.')
+    else setError('')
+  }, [queryError])
+
+  function updateCachedCommunity(updater) {
+    if (!user) return
+    queryClient.setQueriesData({ queryKey: communityKeys.all(user.id) }, previous =>
+      previous ? updater(previous) : previous)
+  }
+
+  function updateCachedPosts(updater) {
+    updateCachedCommunity(previous => ({ ...previous, posts: updater(previous.posts || []) }))
+  }
 
   async function handleSignOut() {
     try {
@@ -322,15 +278,13 @@ export default function App() {
         ? await supabase.from('likes').delete().eq('post_id', postId).eq('user_id', user.id)
         : await supabase.from('likes').insert({ post_id: postId, user_id: user.id })
       if (result.error) throw result.error
-      setLikedIds(previous => {
-        const next = new Set(previous)
-        if (wasLiked) next.delete(postId)
-        else next.add(postId)
-        return next
-      })
-      setPosts(previous => previous.map(post => post.id === postId
-        ? { ...post, like_count: Math.max(0, (Number(post.like_count) || 0) + (wasLiked ? -1 : 1)) }
-        : post))
+      updateCachedCommunity(previous => ({
+        ...previous,
+        likedIds: wasLiked ? previous.likedIds.filter(id => id !== postId) : [...previous.likedIds, postId],
+        posts: previous.posts.map(post => post.id === postId
+          ? { ...post, like_count: Math.max(0, (Number(post.like_count) || 0) + (wasLiked ? -1 : 1)) }
+          : post),
+      }))
     } catch (actionError) {
       setError(actionError.message || 'Could not update like.')
     }
@@ -343,13 +297,11 @@ export default function App() {
         ? await supabase.from('bookmarks').delete().eq('post_id', postId).eq('user_id', user.id)
         : await supabase.from('bookmarks').insert({ post_id: postId, user_id: user.id })
       if (result.error) throw result.error
-      setSavedIds(previous => {
-        const next = new Set(previous)
-        if (wasSaved) next.delete(postId)
-        else next.add(postId)
-        return next
-      })
-      if (wasSaved && view === 'saved') setPosts(previous => previous.filter(post => post.id !== postId))
+      updateCachedCommunity(previous => ({
+        ...previous,
+        savedIds: wasSaved ? previous.savedIds.filter(id => id !== postId) : [...previous.savedIds, postId],
+        posts: wasSaved && view === 'saved' ? previous.posts.filter(post => post.id !== postId) : previous.posts,
+      }))
     } catch (actionError) {
       setError(actionError.message || 'Could not update saved moments.')
     }
@@ -362,14 +314,9 @@ export default function App() {
         p_idempotency_key: crypto.randomUUID(),
       })
       if (boostError) throw boostError
-      setPosts(previous => previous.map(post => post.id === postId
-        ? {
-            ...post,
-            boost_total: data.boost_total,
-            boost_threshold: data.boost_threshold,
-            image_unlocked_at: data.image_unlocked_at,
-            owner_boosts_received: data.owner_boosts_received,
-          }
+      updateCachedPosts(previous => previous.map(post => post.id === postId
+        ? { ...post, boost_total: data.boost_total, boost_threshold: data.boost_threshold,
+            image_unlocked_at: data.image_unlocked_at, owner_boosts_received: data.owner_boosts_received }
         : post))
     } catch (actionError) {
       setError(actionError.message || 'Could not boost this moment.')
@@ -377,7 +324,7 @@ export default function App() {
   }
 
   function updateCommentCount(postId, count) {
-    setPosts(previous => previous.map(post => post.id === postId ? { ...post, comment_count: count } : post))
+    updateCachedPosts(previous => previous.map(post => post.id === postId ? { ...post, comment_count: count } : post))
   }
 
   async function toggleFollow(memberId) {
@@ -390,12 +337,10 @@ export default function App() {
         const { error: addError } = await supabase.from('follows').insert({ follower_id: user.id, followed_id: memberId })
         if (addError) throw addError
       }
-      setFollowingIds(previous => {
-        const next = new Set(previous)
-        if (wasFollowing) next.delete(memberId)
-        else next.add(memberId)
-        return next
-      })
+      updateCachedCommunity(previous => ({
+        ...previous,
+        followingIds: wasFollowing ? previous.followingIds.filter(id => id !== memberId) : [...previous.followingIds, memberId],
+      }))
     } catch (followError) {
       setError(followError.message || 'Could not update follow.')
     }
@@ -440,7 +385,7 @@ export default function App() {
             <h2>{VIEWS.find(item => item.id === view)?.label}</h2>
             <p>{view === 'following' ? 'Moments from people you follow' : view === 'saved' ? 'Your bookmarked moments' : view === 'discover' ? 'Search and follow members' : 'Fresh moments from the community'}</p>
           </div>
-          <button className="button button-light" onClick={loadView} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+          <button className="button button-light" onClick={() => loadView()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
         </div>
         {error && <div className="error-banner" role="alert">{error}<button onClick={() => setError('')} aria-label="Dismiss">×</button></div>}
         {view === 'discover' ? <section className="discover-section">
