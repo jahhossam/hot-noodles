@@ -13,6 +13,7 @@ button:active:not(:disabled) { transform: translateY(1px); }
 
 /* Authentication */
 .auth-screen {
+  min-height: 100dvh;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -28,6 +29,7 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .auth-screen::before { top: -145px; right: -75px; box-shadow: 0 0 0 28px rgb(30 30 25 / 2%), 0 0 0 58px rgb(30 30 25 / 1.5%); }
 .auth-screen::after { bottom: -185px; left: -105px; width: 340px; height: 340px; }
 .auth-card {
+  min-width: 0;
   width: min(100%, 440px); padding: clamp(25px, 6vw, 42px);
   border: 1px solid rgb(231 228 221 / 90%); border-radius: 27px;
   box-shadow: 0 24px 80px rgb(36 29 19 / 8%), 0 3px 12px rgb(36 29 19 / 3%);
