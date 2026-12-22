@@ -134,7 +134,7 @@ async function loadDiscover(container){
    try{
     if(wasFollowing){const {error}=await supabase.from('follows').delete().eq('follower_id',user.id).eq('followed_id',target);if(error)throw error;followed.delete(target)}
     else{const {error}=await supabase.from('follows').insert({follower_id:user.id,followed_id:target});if(error)throw error;followed.add(target)}
-    button.textContent=followed.has(target)?'Following':'Follow';button.classList.toggle('light',followed.has(target));button.classList.toggle('accent',!followed.has(target));
+    button.textContent=followed.has(target)?'Following':'Follow';button.classList.toggle('light',followed.has(target));button.classList.toggle('accent',!followed.has(target));viewLoaded.following=false;
    }catch(err){alert(err.message||'Could not update follow.')}
    finally{button.disabled=false}
   });
