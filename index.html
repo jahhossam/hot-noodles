@@ -60,7 +60,7 @@ async function loadFeed(){const view=currentView;const feed=$(view==='saved'?'sa
  const raw=prompt('How many free boosts should unlock this image? Enter a number from 1 to 1,000,000:',String(current));
  if(raw===null)return;
  const value=raw.trim();
- if(!/^\\d+$/.test(value)){alert('Enter a whole number between 1 and 1,000,000.');return}
+ if(!/^\d+$/.test(value)){alert('Enter a whole number between 1 and 1,000,000.');return}
  const target=Number(value);
  if(!Number.isSafeInteger(target)||target<1||target>1000000){alert('The target must be between 1 and 1,000,000 boosts.');return}
  if(target===current)return;
