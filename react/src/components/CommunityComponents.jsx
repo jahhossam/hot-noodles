@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { usePostComments, useAddPostComment, useDeletePostComment } from '../hooks/usePostComments'
 
 export function Avatar({ url, name = 'Member', large = false }) {
   return <div className={large ? 'avatar avatar-large' : 'avatar'}>
@@ -30,8 +31,6 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
   const [imageError, setImageError] = useState('')
   const [busy, setBusy] = useState('')
   const [commentsOpen, setCommentsOpen] = useState(false)
-  const [comments, setComments] = useState([])
-  const [commentsLoading, setCommentsLoading] = useState(false)
   const [commentBody, setCommentBody] = useState('')
   const [commentStatus, setCommentStatus] = useState('')
   const ownerName = post.display_name || post.username || 'Hot-noodles member'
@@ -49,33 +48,15 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
     return () => { cancelled = true }
   }, [post.id, post.media_id, locked])
 
-  async function loadComments() {
-    setCommentsLoading(true)
-    setCommentStatus('')
-    try {
-      const { data, error } = await supabase.from('comments')
-        .select('id,user_id,body,created_at')
-        .eq('post_id', post.id)
-        .order('created_at', { ascending: true })
-        .limit(100)
-      if (error) throw error
-      const rows = data || []
-      const ids = [...new Set(rows.map(row => row.user_id))]
-      let profiles = []
-      if (ids.length) {
-        const result = await supabase.from('profiles').select('id,display_name,username,avatar_url').in('id', ids)
-        if (result.error) throw result.error
-        profiles = result.data || []
-      }
-      const byId = new Map(profiles.map(person => [person.id, person]))
-      setComments(rows.map(row => ({ ...row, profile: byId.get(row.user_id) || {} })))
-      onCommentCountChange(post.id, rows.length)
-    } catch (error) {
-      setCommentStatus(error.message || 'Could not load comments.')
-    } finally {
-      setCommentsLoading(false)
-    }
-  }
+  const commentsQuery = usePostComments(post.id, commentsOpen)
+  const comments = commentsQuery.data || []
+  const commentsLoading = commentsQuery.isLoading
+  const addComment = useAddPostComment(post.id, currentUserId)
+  const removeComment = useDeletePostComment(post.id, currentUserId)
+
+  useEffect(() => {
+    if (commentsQuery.data) onCommentCountChange(post.id, commentsQuery.data.length)
+  }, [commentsQuery.data, post.id, onCommentCountChange])
 
   async function submitComment(event) {
     event.preventDefault()
@@ -84,10 +65,8 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
     setBusy('comment')
     setCommentStatus('Sending…')
     try {
-      const { error } = await supabase.from('comments').insert({ post_id: post.id, user_id: currentUserId, body })
-      if (error) throw error
+      await addComment.mutateAsync(body)
       setCommentBody('')
-      await loadComments()
       setCommentStatus('Comment posted.')
     } catch (error) {
       setCommentStatus(error.message || 'Could not post comment.')
@@ -99,9 +78,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
   async function deleteComment(commentId) {
     setBusy(commentId)
     try {
-      const { error } = await supabase.from('comments').delete().eq('id', commentId).eq('user_id', currentUserId)
-      if (error) throw error
-      await loadComments()
+      await removeComment.mutateAsync(commentId)
     } catch (error) {
       setCommentStatus(error.message || 'Could not delete comment.')
     } finally {
@@ -144,7 +121,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
       <button className={liked ? 'action-button liked' : 'action-button'} disabled={busy === 'like'} onClick={async () => { setBusy('like'); await onToggleLike(post.id); setBusy('') }}>
         {liked ? '♥' : '♡'} {Number(post.like_count) || 0}
       </button>
-      <button className="action-button" onClick={() => { const next = !commentsOpen; setCommentsOpen(next); if (next) loadComments() }}>
+      <button className="action-button" onClick={() => { setCommentsOpen(value => !value); setCommentStatus('') }}>
         ◌ {Number(post.comment_count) || 0} comments
       </button>
       <button className="action-button" disabled={busy === 'save'} onClick={async () => { setBusy('save'); await onToggleSave(post.id); setBusy('') }}>
