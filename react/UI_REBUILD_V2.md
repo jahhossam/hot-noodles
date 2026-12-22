@@ -1,0 +1,133 @@
+# Hot-noodles — Premium UI Rebuild V2
+
+Status: Stage 0 audit complete; design-system implementation is next.
+Working branch: `ui-rebuild-v2`
+
+## Rebuild objective
+
+Replace the existing presentation layer with a cohesive, premium, mobile-first social product inspired by the visual clarity and interaction quality of Instagram. This is a visual and interaction redesign, not a feature clone.
+
+The current React application is the functional baseline. The existing interface is a reference for behavior only, not a design to preserve.
+
+## Non-negotiable preservation boundaries
+
+- Keep the React + Vite frontend as the only active production frontend.
+- Keep the current Supabase project, schema, records, RLS policies, storage buckets, and Edge Functions unchanged during the UI rebuild.
+- Preserve existing authentication, profile, feed, following, saved, discovery, post, media, comment, like, bookmark, boost/unlock, and notification behavior.
+- Do not introduce groups, shared rooms, multi-account rooms, or chatrooms.
+- Do not revive the old root HTML implementation as a production baseline.
+- Keep GitHub Pages deployment compatibility and the existing `/hot-noodles/` Vite base path.
+- Any required backend change must be identified separately and approved before implementation.
+
+## Confirmed frontend architecture
+
+- React 19 + Vite 8.
+- React Router 7 using HashRouter for GitHub Pages.
+- TanStack Query 5 for server state and cache invalidation.
+- Auth Context for session/profile state.
+- Tailwind CSS 4 is installed.
+- Supabase JS client is already integrated.
+- Existing feature logic is organized into hooks, contexts, components, and pages.
+
+No additional styling framework or state-management dependency is required for the rebuild.
+
+## Current screen and component inventory
+
+| Area | Existing implementation | Rebuild intent |
+|---|---|---|
+| Application shell | `App.jsx`, `AppNavigation.jsx` | Replace header, desktop layout, mobile navigation, content frame |
+| Authentication | `AuthPage.jsx` | Premium sign-in experience; preserve password auth |
+| Feed | `CommunityFeedPage.jsx` | Content-first feed, polished loading/empty/error states |
+| Post card | `PostCard` in `CommunityComponents.jsx` | Rework author row, media, caption, actions, owner menu, comments |
+| Discovery | `DiscoverPage.jsx` | Search-first discovery and polished member/post results |
+| Member profile | `MemberProfileModal.jsx` | Dedicated, responsive profile page and moment collection |
+| Create moment | `PostComposerModal.jsx` | Guided media-first composer with upload preview and validation |
+| Edit profile | `ProfileSettingsModal.jsx` | Structured account form and avatar workflow |
+| Photo viewer | `PhotoViewer.jsx` | Immersive viewer with responsive controls |
+| Notifications | `NotificationCenter` in `AppNavigation.jsx` | Refined activity panel and mobile presentation |
+| Shared primitives | `CommunityComponents.jsx` | Avatar, post, action, comment, empty-state and media primitives |
+| Global styling | `styles.css` | Consolidate into tokens, foundations, component styles and responsive rules |
+
+The current app has one authenticated application shell with feed, following, saved and discover views, plus a dedicated profile route. Composer, profile settings, notifications and photo viewing are overlays/panels rather than separate router pages. Rebuild the actual experience without inventing new product features.
+
+## Audit findings
+
+### Visual-system debt
+
+- Global styling is a large, accumulated stylesheet with many one-off selectors and repeated media-query overrides.
+- Existing components use mixed visual conventions: multiple radii, borders, shadows, button treatments and text scales.
+- Typography is currently DM Sans + Space Grotesk, but hierarchy and sizing are mostly manually assigned per component.
+- Several controls use emoji or Unicode glyphs as icons; adopt one consistent icon system.
+- Repeated welcome/marketing banner is shown above feed views, competing with actual content.
+- Several labels and controls are unusually small, especially metadata, captions and action buttons.
+- The desktop sidebar becomes a horizontally scrolling tab strip on mobile instead of a purpose-designed mobile navigation.
+- Header actions become crowded at narrow widths and some actions disappear at the smallest breakpoint.
+- Post owner actions can crowd the author row.
+- Empty states use generic dashed boxes; loading and error states are mostly text-only.
+- Native browser prompts/confirms are used for post caption editing, boost-target editing and deletion.
+- Modal styles are shared, but the composer and profile editor need stronger task-specific layouts and mobile sheet behavior.
+
+### Media presentation
+
+- Feed media currently uses a fixed 4:3 frame with `object-fit: cover`; this can crop portrait or landscape photos.
+- The redesign must preserve image content and aspect ratio by default, with deliberate cropping only where a thumbnail/gallery layout requires it.
+- Locked media needs a polished preview treatment while preserving the existing access rules.
+- Photo viewing should support safe-area insets, contain-fit media, clear controls, and robust small-screen behavior.
+
+### Interaction and accessibility
+
+- Standardize hover, focus-visible, pressed, disabled, pending, success and error states.
+- Use semantic buttons and labels, keyboard-accessible menus/dialogs, Escape handling, and appropriate focus management.
+- Ensure touch targets are comfortable on mobile.
+- Prevent layout shifts while media and data load.
+- Respect reduced-motion preferences.
+- Keep long names, captions and counts from breaking layouts.
+
+## Target design language
+
+- Clean, content-led social interface with a white/near-white primary canvas.
+- Deep charcoal typography, carefully restrained neutral surfaces, and a distinctive warm coral accent.
+- Use accent color for meaningful actions and active states, not decorative overload.
+- Premium typography with a clear display/body/metadata scale.
+- Consistent spacing, radii, borders, elevation and icon sizing through design tokens.
+- Media-first post design with carefully controlled content width.
+- Minimal chrome; controls should be discoverable without dominating content.
+- Purpose-designed mobile and desktop layouts rather than one layout merely shrinking.
+- Desktop feed should remain comfortably narrow and visually balanced.
+- Subtle, fast motion only where it improves feedback; no gratuitous animation.
+
+## Responsive behavior requirements
+
+- Mobile: compact brand/header, deliberate bottom navigation, full-width content, safe-area-aware fixed controls, mobile-friendly bottom sheets.
+- Tablet: balanced content width and navigation without awkward intermediate wrapping.
+- Desktop: centered content frame, stable sidebar/navigation, readable feed width, useful whitespace.
+- Wide desktop: cap content width and avoid stretched cards or long text lines.
+- Test at 320px, 360px, 390px, 430px, 768px, 1024px, 1280px and 1440px widths.
+
+## Implementation sequence
+
+1. Design tokens and global foundations.
+2. Application shell, header, desktop navigation and mobile bottom navigation.
+3. Feed composition and post cards.
+4. Profile and discovery.
+5. Composer, profile settings, comments, menus and photo viewer.
+6. Notifications and all remaining states.
+7. Responsive, accessibility, motion and visual polish.
+8. Functional regression and production build verification.
+
+Migrate one coherent surface at a time. Do not replace the entire stylesheet or rewrite all components in one pass.
+
+## Definition of done for each surface
+
+- Looks polished at mobile, tablet and desktop widths.
+- Uses shared design tokens and components rather than one-off styling.
+- Has complete loading, empty, error, disabled and success states where relevant.
+- Has no horizontal overflow, clipped controls or overlapping content.
+- Has accessible labels, focus states and keyboard behavior.
+- Preserves the existing feature behavior and Supabase contracts.
+- Passes the production Vite build.
+- Is manually checked in the browser at representative viewport sizes before moving on.
+
+## First implementation target
+
+Create the shared design-token layer and foundational CSS without changing feature behavior. Then migrate the application shell to the new system. Do not start with isolated decorative changes to the feed.
