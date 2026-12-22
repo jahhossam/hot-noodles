@@ -1,0 +1,30 @@
+name: React migration build check
+
+on:
+  push:
+    branches: [react-migration]
+    paths:
+      - 'react/**'
+      - '.github/workflows/react-migration-check.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'react/**'
+      - '.github/workflows/react-migration-check.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: react
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://uqtrujlkxkvercdcdwml.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
