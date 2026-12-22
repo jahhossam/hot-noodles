@@ -7,10 +7,11 @@ export const VIEWS = [
   { id: 'discover', label: 'Discover', icon: '⌕' },
 ]
 
-export function AppHeader({ profile, displayName, onSignOut, onCreatePost }) {
+export function AppHeader({ profile, displayName, onSignOut, onCreatePost, onEditProfile }) {
   return <header className="topbar">
     <div className="brand">hot-noodles <span>🍜</span></div>
     <div className="top-actions">
+      <button className="button button-light edit-profile-button" onClick={onEditProfile}>Edit profile</button>
       <button className="button button-primary create-post-button" onClick={onCreatePost}>＋ Create moment</button>
       <span className="top-name">{displayName}</span>
       <Avatar url={profile?.avatar_url} name={displayName} />
