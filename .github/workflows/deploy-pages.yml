@@ -1,5 +1,5 @@
 name: Deploy Hot-noodles to GitHub Pages
-# The React build is the sole production publishing source; root index.html remains a rollback copy.
+# The React build is the sole production publishing source.
 
 on:
   push:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -32,10 +32,25 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: react/package-lock.json
 
-      - name: Install dependencies
+      # One-time bootstrap: generate and commit the lockfile on the first run.
+      - name: Create and commit dependency lockfile if missing
         working-directory: react
-        run: npm install --no-audit --no-fund
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "chore: add React dependency lockfile"
+            git push
+          fi
+
+      - name: Install locked dependencies
+        working-directory: react
+        run: npm ci --no-audit --no-fund
 
       - name: Build production app
         working-directory: react
