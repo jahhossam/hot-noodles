@@ -56,7 +56,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
 
   useEffect(() => {
     if (commentsQuery.data) onCommentCountChange(post.id, commentsQuery.data.length)
-  }, [commentsQuery.data, post.id, onCommentCountChange])
+  }, [commentsQuery.data, post.id])
 
   async function submitComment(event) {
     event.preventDefault()
@@ -131,7 +131,8 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
     {commentsOpen && <section className="comments-panel">
       <div className="comment-list">
         {commentsLoading && <p className="comment-status">Loading comments…</p>}
-        {!commentsLoading && comments.length === 0 && <p className="comment-status">No comments yet. Start the conversation.</p>}
+        {commentsQuery.isError && <p className="comment-status">{commentsQuery.error.message || 'Could not load comments.'}</p>}
+        {!commentsLoading && !commentsQuery.isError && comments.length === 0 && <p className="comment-status">No comments yet. Start the conversation.</p>}
         {comments.map(comment => {
           const name = comment.profile.display_name || comment.profile.username || 'Member'
           return <div className="comment-row" key={comment.id}>
