@@ -113,12 +113,6 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
     onSettled: () => queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) }),
   })
 
-  useEffect(() => {
-    function onKeyDown(event) { if (event.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
-
   return <section className="member-profile-page" aria-labelledby="member-profile-title">
       <button className="button button-light member-profile-back" onClick={onClose}>← Back to community</button>
       <div className="member-profile-page-card">
