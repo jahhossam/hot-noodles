@@ -22,8 +22,7 @@
 .post-profile-trigger .post-owner{min-width:0}
 .person-profile-trigger{flex:1}
 .person-bio{font-size:10px;color:var(--muted);line-height:1.45;margin:0;max-width:100%}
-.member-profile-overlay{position:fixed;inset:0;z-index:30;background:#17171588;display:grid;place-items:center;padding:16px;backdrop-filter:blur(5px)}
-.member-profile-dialog{width:min(100%,620px);max-height:min(88vh,850px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:22px;padding:20px;box-shadow:0 24px 90px #0003}
+
 .member-profile-dialog-header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
 .member-profile-dialog-header h2{font:600 20px 'Space Grotesk',sans-serif;margin:0}
 .member-profile-head{display:flex;align-items:center;gap:14px;margin-bottom:18px}
@@ -37,7 +36,7 @@
 .member-profile-stat span{font-size:10px;color:var(--muted)}
 .member-follow-button{width:100%;margin-bottom:14px}
 .member-moments-heading{font:600 14px 'Space Grotesk',sans-serif;margin:16px 0 10px}
-.member-moments{display:grid;gap:10px;max-height:42vh;overflow:auto}
+.member-moments{display:grid;gap:10px}
 .member-moment{border:1px solid var(--line);border-radius:14px;padding:10px;display:flex;gap:12px;align-items:center;min-width:0}
 .member-moment img,.member-moment-cover{width:76px;height:76px;object-fit:cover;border-radius:10px;flex:0 0 76px}
 .member-moment-cover{display:grid;place-items:center;background:#e9e6df;color:#777;font-size:20px}
@@ -46,7 +45,7 @@
 .member-moment-copy small{font-size:10px;color:var(--muted);line-height:1.5}
 .member-profile-message{font-size:12px;color:var(--muted);padding:12px 2px}
 .error-text{color:#b34c31}
-@media(max-width:480px){.member-profile-dialog{padding:15px;border-radius:17px}.member-profile-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.member-profile-head .avatar-large{width:48px;height:48px;flex-basis:48px}.person-card{flex-wrap:wrap}.person-bio{padding-left:49px;width:100%}}
+@media(max-width:480px){.member-profile-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.member-profile-head .avatar-large{width:48px;height:48px;flex-basis:48px}.person-card{flex-wrap:wrap}.person-bio{padding-left:49px;width:100%}}
 
 /* Secure post composer */
 .create-post-button{white-space:nowrap}
@@ -116,3 +115,27 @@
 .avatar-editor-copy span{font-size:10px;color:var(--muted)}
 .avatar-remove-button{justify-self:start;border:0;background:transparent;color:#b34c31;font-size:10px;font-weight:700;padding:3px 0}
 .avatar-upload-field{padding:14px}
+
+/* Dedicated member profile route */
+.member-profile-page{width:min(100%,760px);margin:0 auto;padding:8px 0 40px}
+.member-profile-back{margin:0 0 14px}
+.member-profile-page-card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:22px}
+.member-profile-dialog-header{align-items:flex-start}
+.member-profile-dialog-header h1{font:600 25px 'Space Grotesk',sans-serif;letter-spacing:-.5px;margin:5px 0 0}
+.member-profile-page .member-profile-head{padding:8px 0 18px;border-bottom:1px solid var(--line)}
+.member-profile-page .member-profile-head .avatar-large{width:76px;height:76px;flex-basis:76px}
+.member-profile-page .member-profile-stats{margin:18px 0}
+.member-profile-page .member-follow-button{width:auto;min-width:150px;margin:0 0 10px}
+.member-profile-page .member-moments{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.member-profile-page .member-moment{align-items:flex-start;flex-direction:column;padding:10px}
+.member-profile-page .member-moment img,.member-profile-page .member-moment-cover{width:100%;height:auto;aspect-ratio:4/3;flex:initial}
+.member-profile-page .member-moment-copy{width:100%}
+@media(max-width:560px){
+ .member-profile-page{padding:0 0 28px}
+ .member-profile-page-card{padding:15px;border-radius:16px}
+ .member-profile-dialog-header h1{font-size:21px}
+ .member-profile-page .member-profile-head .avatar-large{width:60px;height:60px;flex-basis:60px}
+ .member-profile-page .member-moments{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .member-profile-page .member-moment{padding:7px}
+ .member-profile-page .member-moment-copy p{font-size:11px}
+}
