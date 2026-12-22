@@ -106,3 +106,5 @@
 @media(max-width:360px){.edit-profile-button{display:none}.top-actions .avatar{display:none}.create-post-button{padding:8px;font-size:9px}}
 
 .load-more-trigger{padding:18px 12px;text-align:center;color:var(--muted);font-size:12px;font-weight:600;min-height:44px}
+
+.member-load-more{display:block;width:100%;margin-top:12px}
