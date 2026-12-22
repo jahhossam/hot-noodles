@@ -47,3 +47,22 @@
 .member-profile-message{font-size:12px;color:var(--muted);padding:12px 2px}
 .error-text{color:#b34c31}
 @media(max-width:480px){.member-profile-dialog{padding:15px;border-radius:17px}.member-profile-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.member-profile-head .avatar-large{width:48px;height:48px;flex-basis:48px}.person-card{flex-wrap:wrap}.person-bio{padding-left:49px;width:100%}}
+
+/* Secure post composer */
+.create-post-button{white-space:nowrap}
+.composer-overlay{position:fixed;inset:0;z-index:35;background:#17171588;display:grid;place-items:center;padding:16px;backdrop-filter:blur(5px)}
+.composer-dialog{width:min(100%,540px);max-height:90vh;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:22px;padding:22px;box-shadow:0 24px 90px #0003}
+.composer-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+.composer-header h2{font:600 22px 'Space Grotesk',sans-serif;margin:5px 0 0}
+.composer-form{display:grid;gap:14px}
+.upload-field{display:grid;gap:6px;padding:20px;border:1px dashed #d8cfc5;border-radius:14px;background:#faf8f5;text-align:center;cursor:pointer}
+.upload-field span{font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.upload-field small{font-size:10px;color:var(--muted)}
+.upload-field input{width:100%;font-size:11px;margin-top:6px}
+.composer-label{display:grid;gap:7px;font-size:10px;font-weight:700;letter-spacing:1px;color:#77766f}
+.composer-label textarea,.composer-label select,.composer-label input{width:100%;border:1px solid var(--line);border-radius:11px;padding:12px;background:#fff;color:var(--ink);font:400 12px 'DM Sans',sans-serif;letter-spacing:0;outline:none}
+.composer-label textarea:focus,.composer-label select:focus,.composer-label input:focus{border-color:var(--accent)}
+.composer-label textarea{resize:vertical;line-height:1.5}
+.composer-error{font-size:11px;color:#b34c31;margin:0}
+.composer-submit{padding:14px}
+@media(max-width:480px){.top-actions{gap:7px}.create-post-button{padding:9px 10px;font-size:10px}.composer-dialog{padding:16px;border-radius:17px}}
