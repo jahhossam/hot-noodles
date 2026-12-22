@@ -449,3 +449,18 @@
 @media (prefers-reduced-motion: reduce) {
   .media-spinner, .hn-skeleton-author i, .hn-skeleton-line, .hn-skeleton-actions i, .hn-skeleton-media { animation: none; }
 }
+
+
+/* Mobile readability pass: keep secondary information comfortably legible. */
+@media (max-width: 700px) {
+  .post-owner span { font-size: 10px; }
+  .you-tag { font-size: 10px; }
+  .comment-copy span { font-size: 10px; }
+  .comment-delete { font-size: 11px; }
+  .comment-status { font-size: 11px; }
+  .load-more-trigger { font-size: 12px; }
+  .action-button { font-size: 11px; }
+}
+@media (max-width: 380px) {
+  .action-button { font-size: 10px; }
+}
