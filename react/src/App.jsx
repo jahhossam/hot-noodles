@@ -23,7 +23,7 @@ export default function App() {
   const followingIds = new Set(communityData?.followingIds || [])
   const [search, setSearch] = useState('')
   const [error, setError] = useState('')
-  const { toggleLike, toggleSave, boostPost, toggleFollow } = useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError })
+  const { toggleLike, toggleSave, boostPost, toggleFollow, updateCommentCount } = useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError })
 
   useEffect(() => {
     if (VIEWS.some(item => item.id === routeView)) {
@@ -44,10 +44,6 @@ export default function App() {
     } catch (signOutError) {
       setError(signOutError.message || 'Could not sign out.')
     }
-  }
-
-  function updateCommentCount(postId, count) {
-    updateCachedPosts(previous => previous.map(post => post.id === postId ? { ...post, comment_count: count } : post))
   }
 
   if (!authReady) return <div className="boot-screen"><div className="brand">hot-noodles <span>🍜</span></div><p>Connecting…</p></div>
