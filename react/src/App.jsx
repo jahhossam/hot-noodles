@@ -6,7 +6,7 @@ import { useCommunityRealtime } from './hooks/useCommunityRealtime'
 import { useAuth } from './contexts/AuthContext'
 import { supabase } from './lib/supabase'
 import AuthPage from './pages/AuthPage'
-import { AppHeader, SidebarNavigation, CommunitySectionHeader, ErrorBanner, VIEWS } from './components/AppNavigation'
+import { AppHeader, SidebarNavigation, MobileNavigation, CommunitySectionHeader, ErrorBanner, VIEWS } from './components/AppNavigation'
 import DiscoverPage from './pages/DiscoverPage'
 import CommunityFeedPage from './pages/CommunityFeedPage'
 import MemberProfileModal from './components/MemberProfileModal'
@@ -70,11 +70,11 @@ export default function App() {
 
   const displayName = profile?.display_name || profile?.username || 'Member'
 
-  return <div className="app">
+  return <div className="hn-app-shell">
     <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={id => navigate(`/profile/${id}`)} />
-    <div className="app-layout">
+    <div className="hn-app-frame">
       <SidebarNavigation profile={profile} displayName={displayName} view={view} onNavigate={id => navigate(`/${id}`)} onOpenProfile={() => navigate(`/profile/${user.id}`)} />
-      <main className="main-content">
+      <main className="hn-main-content">
         {profileRouteId ? <MemberProfileModal memberId={profileRouteId} viewerId={user.id} onClose={() => navigate('/feed')} /> : <>
         <CommunitySectionHeader view={view} loading={loading} onRefresh={() => loadView()} />
         <ErrorBanner message={error} onDismiss={() => setError('')} />
@@ -82,6 +82,7 @@ export default function App() {
         {loading && <p className="loading-note">Loading {VIEWS.find(item => item.id === view)?.label.toLowerCase()}…</p>}
         </>}
       </main>
+      <MobileNavigation view={view} onNavigate={id => navigate(`/${id}`)} onCreatePost={() => setComposerOpen(true)} />
     </div>
     {composerOpen && <PostComposerModal userId={user.id} onClose={() => setComposerOpen(false)} />}
     {profileSettingsOpen && <ProfileSettingsModal onClose={() => setProfileSettingsOpen(false)} />}
