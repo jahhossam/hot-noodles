@@ -3,14 +3,17 @@ import { supabase } from '../lib/supabase'
 
 export const communityKeys = {
   all: userId => ['community', userId],
-  view: (userId, view) => ['community', userId, view],
+  view: (userId, view, searchTerm = '') => ['community', userId, view, ...(view === 'discover' ? [searchTerm] : [])],
 }
 
-async function loadCommunityView(user, view) {
+async function loadCommunityView(user, view, searchTerm = '') {
   if (view === 'discover') {
+    let peopleRequest = supabase.from('profiles').select('id,username,display_name,bio,avatar_url')
+      .neq('id', user.id).order('created_at', { ascending: false }).limit(60)
+    const term = searchTerm.trim()
+    if (term) peopleRequest = peopleRequest.or(`username.ilike.%${term}%,display_name.ilike.%${term}%`)
     const [{ data: people, error: peopleError }, { data: links, error: linksError }] = await Promise.all([
-      supabase.from('profiles').select('id,username,display_name,bio,avatar_url')
-        .neq('id', user.id).order('created_at', { ascending: false }).limit(60),
+      peopleRequest,
       supabase.from('follows').select('followed_id').eq('follower_id', user.id),
     ])
     if (peopleError) throw peopleError
@@ -67,10 +70,10 @@ async function loadCommunityView(user, view) {
   }
 }
 
-export function useCommunityData(user, view) {
+export function useCommunityData(user, view, searchTerm = '') {
   return useQuery({
-    queryKey: communityKeys.view(user?.id || 'anonymous', view),
-    queryFn: () => loadCommunityView(user, view),
+    queryKey: communityKeys.view(user?.id || 'anonymous', view, searchTerm),
+    queryFn: () => loadCommunityView(user, view, searchTerm),
     enabled: Boolean(user),
     staleTime: 20_000,
   })
