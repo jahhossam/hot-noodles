@@ -108,3 +108,11 @@
 .load-more-trigger{padding:18px 12px;text-align:center;color:var(--muted);font-size:12px;font-weight:600;min-height:44px}
 
 .member-load-more{display:block;width:100%;margin-top:12px}
+
+.avatar-editor{display:flex;align-items:center;gap:13px;padding:4px 2px}
+.avatar-editor .avatar-large{width:64px;height:64px;flex-basis:64px}
+.avatar-editor-copy{display:grid;gap:4px;min-width:0}
+.avatar-editor-copy strong{font-size:13px}
+.avatar-editor-copy span{font-size:10px;color:var(--muted)}
+.avatar-remove-button{justify-self:start;border:0;background:transparent;color:#b34c31;font-size:10px;font-weight:700;padding:3px 0}
+.avatar-upload-field{padding:14px}
