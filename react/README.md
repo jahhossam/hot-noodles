@@ -26,16 +26,18 @@ The Supabase publishable key in the example file is designed for browser use. Ne
 - Save and unsave bookmarks
 - Comment loading, posting and owner-only deletion
 - Free boost action through the existing `boost_post` RPC, including unlock-state updates
-
-Post creation, profile editing, post editing/deletion, boost-target editing, realtime updates and public profile detail interactions are being migrated in later checkpoints. They remain available in the existing production app until parity is verified.
+- Public member profiles with moment previews, follower/following counts and follow controls
+- Secure photo publishing through the existing media upload and finalization Edge Functions
+- Profile editing for display name, username and bio
+- Owner-only caption editing, boost-target editing and post deletion with media cleanup checks
 
 ## Deployment
-The Vite base path is currently set to `/hot-noodles/react/` so a future preview can coexist with the current root app. Change it only as part of the final production cutover.
+GitHub Actions builds with `VITE_BASE_PATH=/hot-noodles/react/` for the GitHub Pages subpath. Other hosts default to `/`, so a separate Vercel preview can run from the `react` directory without changing the live root app. For Vercel, use `react` as the project root, `npm run build` as the build command, `dist` as the output directory, and set `VITE_SUPABASE_URL` plus `VITE_SUPABASE_PUBLISHABLE_KEY` as environment variables.
 
 ## Application architecture foundation
 - React Router uses `HashRouter` so nested routes work on GitHub Pages without server rewrite rules.
 - Current navigation routes are `#/feed`, `#/following`, `#/saved` and `#/discover`.
-- TanStack Query is installed and its shared `QueryClientProvider` is configured. Existing data fetching is being migrated to query hooks incrementally; it is not all using the query cache yet.
+- TanStack Query is installed and its shared `QueryClientProvider` is configured. Feed, comments, member profiles and mutations use TanStack Query hooks and cache invalidation. Some short-lived UI state remains local to components.
 - Supabase authentication and the current user's profile are managed by `AuthProvider` / `useAuth()`.
 - Tailwind CSS v4 is configured through the Vite plugin. Existing styles remain in place during the gradual UI migration.
 - The shared providers are mounted once at the application root in `src/main.jsx`.
