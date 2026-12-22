@@ -5,7 +5,7 @@ import { useCommunityActions } from './hooks/useCommunityActions'
 import { useAuth } from './contexts/AuthContext'
 import { supabase } from './lib/supabase'
 import AuthPage from './pages/AuthPage'
-import { AppHeader, SidebarNavigation, CommunitySectionHeader, ErrorBanner } from './components/AppNavigation'
+import { AppHeader, SidebarNavigation, CommunitySectionHeader, ErrorBanner, VIEWS } from './components/AppNavigation'
 import DiscoverPage from './pages/DiscoverPage'
 import CommunityFeedPage from './pages/CommunityFeedPage'
 
