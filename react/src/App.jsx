@@ -67,7 +67,7 @@ export default function App() {
   const displayName = profile?.display_name || profile?.username || 'Member'
 
   return <div className="app">
-    <AppHeader profile={profile} displayName={displayName} onSignOut={handleSignOut} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} />
+    <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={setSelectedProfileId} />
     <div className="app-layout">
       <SidebarNavigation profile={profile} displayName={displayName} view={view} onNavigate={id => navigate(`/${id}`)} />
       <main className="main-content">
