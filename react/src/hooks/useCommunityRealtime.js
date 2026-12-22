@@ -17,11 +17,10 @@ export function useCommunityRealtime(user) {
           .select('post_id', { count: 'exact', head: true }).eq('post_id', postId)
         if (error) return
         queryClient.setQueriesData({ queryKey: communityKeys.all(user.id) }, previous => {
-          if (!previous?.posts?.some(post => post.id === postId)) return previous
-          return {
-            ...previous,
-            posts: previous.posts.map(post => post.id === postId ? { ...post, like_count: count || 0 } : post),
-          }
+          if (!previous) return previous
+          const updatePage = page => ({ ...page, posts: (page.posts || []).map(post => post.id === postId ? { ...post, like_count: count || 0 } : post) })
+          if (previous.pages) return { ...previous, pages: previous.pages.map(updatePage) }
+          return updatePage(previous)
         })
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'posts' }, async payload => {
@@ -32,13 +31,10 @@ export function useCommunityRealtime(user) {
           .eq('id', postId).maybeSingle()
         if (error || !data) return
         queryClient.setQueriesData({ queryKey: communityKeys.all(user.id) }, previous => {
-          if (!previous?.posts?.some(post => post.id === postId)) return previous
-          return {
-            ...previous,
-            posts: previous.posts.map(post => post.id === postId
-              ? { ...post, ...data }
-              : post),
-          }
+          if (!previous) return previous
+          const updatePage = page => ({ ...page, posts: (page.posts || []).map(post => post.id === postId ? { ...post, ...data } : post) })
+          if (previous.pages) return { ...previous, pages: previous.pages.map(updatePage) }
+          return updatePage(previous)
         })
       })
       .subscribe()
