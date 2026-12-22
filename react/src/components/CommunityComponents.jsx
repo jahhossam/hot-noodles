@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { usePostComments, useAddPostComment, useDeletePostComment } from '../hooks/usePostComments'
+import PhotoViewer from './PhotoViewer'
 
 export function Avatar({ url, name = 'Member', large = false }) {
   return <div className={large ? 'avatar avatar-large' : 'avatar'}>
@@ -31,6 +32,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
   const [imageError, setImageError] = useState('')
   const [busy, setBusy] = useState('')
   const [commentsOpen, setCommentsOpen] = useState(false)
+  const [viewerOpen, setViewerOpen] = useState(false)
   const [commentBody, setCommentBody] = useState('')
   const [commentStatus, setCommentStatus] = useState('')
   const ownerName = post.display_name || post.username || 'Hot-noodles member'
@@ -146,10 +148,11 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
         <span className="lock-symbol">⌑</span>
         <strong>Locked moment</strong>
         <span>{total} / {target} boosts to unlock</span>
-      </div> : imageUrl ? <img className="post-image" src={imageUrl} alt="Shared moment" /> :
+      </div> : imageUrl ? <img className="post-image post-image-expandable" src={imageUrl} alt="Open shared moment" role="button" tabIndex={0} onClick={() => setViewerOpen(true)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewerOpen(true) } }} /> :
         <div className="media-message">{imageError || 'Loading moment…'}</div>}
     </div>
     {post.caption && <p className="post-caption">{post.caption}</p>}
+    {viewerOpen && imageUrl && <PhotoViewer imageUrl={imageUrl} postId={post.id} caption={post.caption} onClose={() => setViewerOpen(false)} />}
     {post.visibility === 'locked' && <div className="boost-progress">
       <div className="progress-top">
         <strong>{unlocked ? 'Moment unlocked' : post.owner_id === currentUserId ? 'Your moment’s boost progress' : 'Help unlock this moment'}</strong>
