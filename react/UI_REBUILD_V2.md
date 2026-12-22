@@ -1,6 +1,6 @@
 # Hot-noodles — Premium UI Rebuild V2
 
-Status: Stage 0 audit complete; Stage 1 design tokens complete; Stage 2 application shell implemented and build-verified.
+Status: Stages 0–2 implemented and build-verified; Stage 3 feed redesign implemented, build verification in progress.
 Working branch: `ui-rebuild-v2`
 
 ## Rebuild objective
@@ -150,3 +150,14 @@ Create the shared design-token layer and foundational CSS without changing featu
 - Added responsive layout rules, focus-visible states, and reduced-motion handling.
 - Preserved the existing route IDs and navigation actions.
 - GitHub Actions React build check passed on the latest V2 branch commit.
+
+
+### Stage 3 — Feed and post cards
+- Reworked post cards with a clearer author hierarchy, quieter ownership marker, and a compact contextual owner menu instead of three competing header buttons.
+- Replaced emoji/Unicode post actions with consistent inline SVG icons.
+- Changed feed media presentation to preserve the uploaded image's natural aspect ratio by default; no forced 4:3 crop for actual photos.
+- Redesigned locked-moment treatment with a refined lock visual, clearer boost progress, and improved messaging. Existing unlock logic and access rules remain unchanged.
+- Redesigned post actions, boost progress, comments panel, and empty state.
+- Added feed skeleton cards for the initial loading state.
+- Added responsive mobile spacing and reduced-motion handling.
+- No Supabase or feature data logic was changed.
