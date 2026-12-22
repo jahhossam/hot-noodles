@@ -22,17 +22,26 @@ async function edge(name, body) {
 
 async function getPersonalRoom(userId) {
   const { data, error } = await supabase.from('rooms').select('id')
-    .eq('owner_id', userId).eq('title', 'My moments').maybeSingle()
+    .eq('owner_id', userId).maybeSingle()
   if (error) throw error
   if (data) return data.id
+
   const created = await supabase.from('rooms').insert({
     owner_id: userId,
     title: 'My moments',
     description: 'A personal space for my moments.',
     visibility: 'public',
   }).select('id').single()
-  if (created.error) throw created.error
-  return created.data.id
+
+  if (!created.error) return created.data.id
+  if (created.error.code !== '23505') throw created.error
+
+  // Another publish request may have created the account's room concurrently.
+  const { data: existing, error: lookupError } = await supabase.from('rooms')
+    .select('id').eq('owner_id', userId).maybeSingle()
+  if (lookupError) throw lookupError
+  if (!existing) throw created.error
+  return existing.id
 }
 
 async function publishMoment({ userId, file, caption, visibility, threshold }) {
