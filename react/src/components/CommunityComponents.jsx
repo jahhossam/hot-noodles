@@ -86,7 +86,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
   }
 
   async function deleteOwnedPost() {
-    if (!window.confirm('Delete this post permanently? Its comments, likes, saves and boost records will also be removed. This cannot be undone.')) return
+    if (!window.confirm('Delete this post permanently? Its comments, likes, saves and post boost records will also be removed. Your lifetime boost total will remain unchanged. This cannot be undone.')) return
     setBusy('delete')
     try { await onDeletePost(post.id, post.media_id) }
     catch (error) { setCommentStatus(error.message || 'Could not delete this post.') }
