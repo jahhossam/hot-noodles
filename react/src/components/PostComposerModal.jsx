@@ -41,9 +41,15 @@ async function publishMoment({ userId, file, caption, visibility, threshold }) {
 
   try {
     prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size })
-    const { error: uploadError } = await supabase.storage.from(prepared.bucket)
-      .uploadToSignedUrl(prepared.object_key, prepared.token, file, { contentType: file.type })
-    if (uploadError) throw uploadError
+    const uploadResponse = await fetch(prepared.signed_url, {
+      method: 'PUT',
+      headers: { 'Content-Type': file.type },
+      body: file,
+    })
+    if (!uploadResponse.ok) {
+      const uploadMessage = await uploadResponse.text().catch(() => '')
+      throw new Error(uploadMessage || `Photo upload failed (HTTP ${uploadResponse.status}).`)
+    }
 
     finalized = await edge('media-finalize', { object_key: prepared.object_key, mime_type: file.type })
     const roomId = await getPersonalRoom(userId)
