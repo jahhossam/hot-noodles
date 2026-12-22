@@ -1,15 +1,20 @@
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
+
+const PAGE_SIZE = 30
 
 export const communityKeys = {
   all: userId => ['community', userId],
   view: (userId, view, searchTerm = '') => ['community', userId, view, ...(view === 'discover' ? [searchTerm] : [])],
 }
 
-async function loadCommunityView(user, view, searchTerm = '') {
+async function loadCommunityView(user, view, searchTerm = '', page = 0) {
+  const from = page * PAGE_SIZE
+  const to = from + PAGE_SIZE - 1
+
   if (view === 'discover') {
-    let peopleRequest = supabase.from('profiles').select('id,username,display_name,bio,avatar_url')
-      .neq('id', user.id).order('created_at', { ascending: false }).limit(60)
+    let peopleRequest = supabase.from('profiles').select('id,username,display_name,bio,avatar_url,created_at')
+      .neq('id', user.id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, to)
     const term = searchTerm.trim()
     if (term) peopleRequest = peopleRequest.or(`username.ilike.%${term}%,display_name.ilike.%${term}%`)
     const [{ data: people, error: peopleError }, { data: links, error: linksError }] = await Promise.all([
@@ -18,17 +23,13 @@ async function loadCommunityView(user, view, searchTerm = '') {
     ])
     if (peopleError) throw peopleError
     if (linksError) throw linksError
-    return {
-      people: people || [],
-      followingIds: (links || []).map(link => link.followed_id),
-      posts: [], likedIds: [], savedIds: [],
-    }
+    return { people: people || [], followingIds: (links || []).map(link => link.followed_id), posts: [], likedIds: [], savedIds: [], hasMore: (people || []).length === PAGE_SIZE }
   }
 
   let posts = []
   if (view === 'saved') {
-    const { data: marks, error } = await supabase.from('bookmarks')
-      .select('post_id,created_at').eq('user_id', user.id).order('created_at', { ascending: false })
+    const { data: marks, error } = await supabase.from('bookmarks').select('post_id,created_at')
+      .eq('user_id', user.id).order('created_at', { ascending: false }).range(from, to)
     if (error) throw error
     const ids = (marks || []).map(mark => mark.post_id)
     if (ids.length) {
@@ -38,19 +39,18 @@ async function loadCommunityView(user, view, searchTerm = '') {
       posts = ids.map(id => byId.get(id)).filter(Boolean)
     }
   } else if (view === 'following') {
-    const { data: links, error } = await supabase.from('follows')
-      .select('followed_id').eq('follower_id', user.id)
+    const { data: links, error } = await supabase.from('follows').select('followed_id').eq('follower_id', user.id)
     if (error) throw error
     const ids = (links || []).map(link => link.followed_id)
     if (ids.length) {
       const { data, error: feedError } = await supabase.from('post_feed').select('*')
-        .in('owner_id', ids).order('published_at', { ascending: false }).limit(30)
+        .in('owner_id', ids).order('published_at', { ascending: false }).order('id', { ascending: false }).range(from, to)
       if (feedError) throw feedError
       posts = data || []
     }
   } else {
     const { data, error } = await supabase.from('post_feed').select('*')
-      .order('published_at', { ascending: false }).limit(30)
+      .order('published_at', { ascending: false }).order('id', { ascending: false }).range(from, to)
     if (error) throw error
     posts = data || []
   }
@@ -62,18 +62,19 @@ async function loadCommunityView(user, view, searchTerm = '') {
   if (likesError) throw likesError
   if (marksError) throw marksError
   return {
-    posts,
-    people: [],
-    followingIds: [],
+    posts, people: [], followingIds: [],
     likedIds: (likes || []).map(row => row.post_id),
     savedIds: (marks || []).map(row => row.post_id),
+    hasMore: posts.length === PAGE_SIZE,
   }
 }
 
 export function useCommunityData(user, view, searchTerm = '') {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: communityKeys.view(user?.id || 'anonymous', view, searchTerm),
-    queryFn: () => loadCommunityView(user, view, searchTerm),
+    queryFn: ({ pageParam = 0 }) => loadCommunityView(user, view, searchTerm, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) => lastPage.hasMore ? allPages.length : undefined,
     enabled: Boolean(user),
     staleTime: 20_000,
   })
