@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Avatar } from './CommunityComponents'
 import { useNotifications } from '../hooks/useNotifications'
 
@@ -40,9 +40,30 @@ function notificationMessage(item) {
 function NotificationCenter({ userId, onOpenProfile }) {
   const [open, setOpen] = useState(false)
   const [actionError, setActionError] = useState('')
+  const panelRef = useRef(null)
+  const bellRef = useRef(null)
   const { data, isLoading, markRead, markAllRead } = useNotifications(userId)
   const items = data?.items || []
   const unreadCount = data?.unreadCount || 0
+
+  useEffect(() => {
+    if (!open) return undefined
+    function handlePointerDown(event) {
+      if (!panelRef.current?.contains(event.target) && !bellRef.current?.contains(event.target)) setOpen(false)
+    }
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        bellRef.current?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
 
   async function openNotification(item) {
     setActionError('')
@@ -62,11 +83,11 @@ function NotificationCenter({ userId, onOpenProfile }) {
   }
 
   return <div className="notification-center">
-    <button className="notification-bell hn-icon-button" type="button" aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'} aria-expanded={open} onClick={() => setOpen(value => !value)}>
+    <button ref={bellRef} className="notification-bell hn-icon-button" type="button" aria-controls="hn-notification-panel" aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'} aria-expanded={open} onClick={() => setOpen(value => !value)}>
       <Icon name="bell" size={19} />
       {unreadCount > 0 && <span className="notification-count">{unreadCount > 99 ? '99+' : unreadCount}</span>}
     </button>
-    {open && <section className="notification-panel" aria-label="Notifications">
+    {open && <section ref={panelRef} id="hn-notification-panel" className="notification-panel" aria-label="Notifications" aria-live="polite">
       <header className="notification-panel-header">
         <div><strong>Notifications</strong><span>{unreadCount ? `${unreadCount} unread` : 'You’re all caught up'}</span></div>
         {unreadCount > 0 && <button type="button" onClick={readEverything}>Mark all read</button>}
