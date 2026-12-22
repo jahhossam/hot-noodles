@@ -148,3 +148,10 @@ button:disabled { cursor: not-allowed; }
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.composer-media-preview { min-width:0; display:flex; align-items:center; gap:12px; padding:10px; border:1px solid #efede8; border-radius:14px; background:#fcfbf9; }
+.composer-media-preview img { width:64px; height:64px; flex:0 0 64px; border-radius:10px; object-fit:cover; background:#eeeae4; }
+.composer-media-preview > div { min-width:0; flex:1; display:grid; gap:5px; }
+.composer-media-preview strong { color:#37342e; font-size:11px; }
+.composer-media-preview span { overflow:hidden; color:#8d877e; font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
+.composer-media-preview button { border:1px solid #eee3dc; border-radius:99px; padding:7px 11px; background:#fff8f5; color:#b85c46; font-size:9px; font-weight:700; }
