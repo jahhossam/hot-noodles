@@ -1,6 +1,6 @@
 # Hot-noodles — Premium UI Rebuild V2
 
-Status: Stages 0–4 implemented and build-verified; profile and discovery surfaces are now on the V2 branch.
+Status: Stages 0–5 implemented; supporting application surfaces have been visually upgraded on the V2 branch.
 Working branch: `ui-rebuild-v2`
 
 ## Rebuild objective
@@ -171,3 +171,14 @@ Create the shared design-token layer and foundational CSS without changing featu
 - Preserved existing profile routing, follow mutations, signed-media access, pagination, and search data behavior.
 - No Supabase schema, RLS, storage, or Edge Function changes.
 - Latest React build check passed.
+
+
+### Stage 5 — Supporting application surfaces
+- Refined authentication screen hierarchy, background treatment, form controls and primary action.
+- Standardized composer and profile-edit modal surfaces, responsive bottom-sheet behavior on mobile, form focus states, validation messages and action hierarchy.
+- Added immediate local image preview and remove action to the moment composer; object URLs are revoked when the selected file changes or the component unmounts.
+- Redesigned fullscreen photo viewer toolbar, image stage, download feedback and mobile safe-area spacing.
+- Refined notification popover, unread indicators, list rows, empty/loading feedback and mobile positioning.
+- Added consistent keyboard focus-visible treatment, reduced-motion handling, and interaction feedback.
+- No backend, Supabase schema, RLS, storage policy, Edge Function, route, or notification data behavior changes.
+- Existing upload, publish, profile save, notification read and image download operations are preserved.
