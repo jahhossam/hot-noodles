@@ -1,30 +1,118 @@
-import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Avatar } from './CommunityComponents'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 
+const AVATAR_TYPES = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/avif': 'avif',
+}
+
+function ownedAvatarPath(url, userId) {
+  if (!url) return null
+  try {
+    const parsed = new URL(url)
+    const marker = '/storage/v1/object/public/profile-avatars/'
+    const position = parsed.pathname.indexOf(marker)
+    if (position < 0) return null
+    const path = decodeURIComponent(parsed.pathname.slice(position + marker.length))
+    return path.startsWith(`${userId}/`) ? path : null
+  } catch {
+    return null
+  }
+}
+
 export default function ProfileSettingsModal({ onClose }) {
   const { user, profile, refreshProfile } = useAuth()
+  const queryClient = useQueryClient()
   const [displayName, setDisplayName] = useState(profile?.display_name || '')
   const [username, setUsername] = useState(profile?.username || '')
   const [bio, setBio] = useState(profile?.bio || '')
+  const [avatarFile, setAvatarFile] = useState(null)
+  const [avatarPreview, setAvatarPreview] = useState(profile?.avatar_url || '')
+  const [removeAvatar, setRemoveAvatar] = useState(false)
+  const [avatarError, setAvatarError] = useState('')
+
+  useEffect(() => {
+    if (!avatarFile) {
+      setAvatarPreview(removeAvatar ? '' : profile?.avatar_url || '')
+      return undefined
+    }
+    const preview = URL.createObjectURL(avatarFile)
+    setAvatarPreview(preview)
+    return () => URL.revokeObjectURL(preview)
+  }, [avatarFile, profile?.avatar_url, removeAvatar])
+
   const mutation = useMutation({
     mutationFn: async () => {
       const normalizedUsername = username.trim().toLowerCase().replace(/^@/, '')
       if (normalizedUsername && !/^[a-z0-9_]{3,24}$/.test(normalizedUsername)) {
         throw new Error('Username must be 3–24 characters using letters, numbers, or underscores.')
       }
-      const { error } = await supabase.from('profiles').update({
-        display_name: displayName.trim(),
-        username: normalizedUsername || null,
-        bio: bio.trim(),
-        updated_at: new Date().toISOString(),
-      }).eq('id', user.id)
-      if (error) throw error
-      await refreshProfile(user)
+
+      const oldAvatarPath = ownedAvatarPath(profile?.avatar_url, user.id)
+      let nextAvatarUrl = removeAvatar ? null : profile?.avatar_url || null
+      let uploadedPath = null
+
+      try {
+        if (avatarFile) {
+          const extension = AVATAR_TYPES[avatarFile.type]
+          uploadedPath = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`
+          const { error: uploadError } = await supabase.storage
+            .from('profile-avatars')
+            .upload(uploadedPath, avatarFile, {
+              contentType: avatarFile.type,
+              cacheControl: '3600',
+              upsert: false,
+            })
+          if (uploadError) throw uploadError
+          const { data } = supabase.storage.from('profile-avatars').getPublicUrl(uploadedPath)
+          nextAvatarUrl = data.publicUrl
+        }
+
+        const { error } = await supabase.from('profiles').update({
+          display_name: displayName.trim(),
+          username: normalizedUsername || null,
+          bio: bio.trim(),
+          avatar_url: nextAvatarUrl,
+          updated_at: new Date().toISOString(),
+        }).eq('id', user.id)
+        if (error) throw error
+
+        if ((avatarFile || removeAvatar) && oldAvatarPath && oldAvatarPath !== uploadedPath) {
+          await supabase.storage.from('profile-avatars').remove([oldAvatarPath])
+        }
+        await refreshProfile(user)
+        await queryClient.invalidateQueries()
+      } catch (error) {
+        if (uploadedPath) {
+          await supabase.storage.from('profile-avatars').remove([uploadedPath])
+        }
+        throw error
+      }
     },
     onSuccess: onClose,
   })
+
+  function selectAvatar(event) {
+    const selected = event.target.files?.[0] || null
+    setAvatarError('')
+    if (selected && !Object.hasOwn(AVATAR_TYPES, selected.type)) {
+      setAvatarFile(null)
+      setAvatarError('Choose a JPEG, PNG, WebP, or AVIF image.')
+      return
+    }
+    if (selected && selected.size > 5 * 1024 * 1024) {
+      setAvatarFile(null)
+      setAvatarError('Your profile photo must be 5 MB or smaller.')
+      return
+    }
+    setAvatarFile(selected)
+    setRemoveAvatar(false)
+  }
 
   return <div className="composer-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !mutation.isPending) onClose() }}>
     <section className="composer-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-settings-title">
@@ -33,6 +121,20 @@ export default function ProfileSettingsModal({ onClose }) {
         <button className="button button-light" type="button" onClick={onClose} disabled={mutation.isPending}>Close</button>
       </header>
       <form className="composer-form" onSubmit={event => { event.preventDefault(); mutation.mutate() }}>
+        <div className="avatar-editor">
+          <Avatar url={avatarPreview} name={displayName || 'Member'} large />
+          <div className="avatar-editor-copy">
+            <strong>Profile photo</strong>
+            <span>JPEG, PNG, WebP or AVIF · up to 5 MB</span>
+            {profile?.avatar_url && !removeAvatar && <button className="avatar-remove-button" type="button" onClick={() => { setAvatarFile(null); setRemoveAvatar(true); setAvatarError('') }}>Remove photo</button>}
+          </div>
+        </div>
+        <label className="upload-field avatar-upload-field">
+          <span>{avatarFile ? avatarFile.name : 'Choose a profile photo'}</span>
+          <small>Your profile photo is visible to everyone.</small>
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={selectAvatar} />
+        </label>
+        {avatarError && <p className="composer-error">{avatarError}</p>}
         <label className="composer-label">DISPLAY NAME
           <input value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={60} required />
         </label>
@@ -44,7 +146,7 @@ export default function ProfileSettingsModal({ onClose }) {
         </label>
         {mutation.isError && <p className="composer-error">{mutation.error.message || 'Could not save your profile.'}</p>}
         <button className="button button-primary composer-submit" type="submit" disabled={mutation.isPending}>
-          {mutation.isPending ? 'Saving…' : 'Save profile'}
+          {mutation.isPending ? 'Saving profile…' : 'Save profile'}
         </button>
       </form>
     </section>
