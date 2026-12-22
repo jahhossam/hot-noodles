@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { communityKeys } from '../hooks/useCommunityData'
+import { useDialogAccessibility } from '../hooks/useDialogAccessibility'
 
 async function edge(name, body) {
   const { data: { session } } = await supabase.auth.getSession()
@@ -110,6 +111,7 @@ export default function PostComposerModal({ userId, onClose }) {
   const [threshold, setThreshold] = useState(10)
   const [fileError, setFileError] = useState('')
   const [previewUrl, setPreviewUrl] = useState('')
+  const dialogRef = useRef(null)
 
   useEffect(() => {
     if (!file) { setPreviewUrl(''); return undefined }
@@ -124,6 +126,8 @@ export default function PostComposerModal({ userId, onClose }) {
       onClose()
     },
   })
+
+  useDialogAccessibility({ dialogRef, onClose, busy: mutation.isPending })
 
   function selectFile(event) {
     const selected = event.target.files?.[0] || null
@@ -142,7 +146,7 @@ export default function PostComposerModal({ userId, onClose }) {
   }
 
   return <div className="composer-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !mutation.isPending) onClose() }}>
-    <section className="composer-dialog" role="dialog" aria-modal="true" aria-labelledby="composer-title">
+    <section ref={dialogRef} tabIndex={-1} className="composer-dialog" role="dialog" aria-modal="true" aria-labelledby="composer-title">
       <header className="composer-header">
         <div><span className="eyebrow">SHARE A MOMENT</span><h2 id="composer-title">Create a post</h2></div>
         <button className="button button-light" type="button" onClick={onClose} disabled={mutation.isPending}>Close</button>
