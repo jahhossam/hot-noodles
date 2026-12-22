@@ -169,7 +169,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
       <button type="button" aria-label={isBusy('like') ? 'Liking moment' : liked ? 'Unlike moment' : 'Like moment'} aria-pressed={liked} className={liked ? 'action-button liked' : 'action-button'} disabled={isBusy('like')} onClick={async () => { setActionBusy('like', true); try { await onToggleLike(post.id) } finally { setActionBusy('like', false) } }}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.1-8.8 11-8.8 11s-8.8-5.9-8.8-11A4.8 4.8 0 0 1 12 6.5a4.8 4.8 0 0 1 8.8 2.3Z" /></svg> {isBusy('like') ? 'Liking…' : Number(post.like_count) || 0}
       </button>
-      <button type="button" className="action-button" aria-expanded={commentsOpen} aria-controls={`comments-${post.id}`} onClick={() => { setCommentsOpen(value => !value); setCommentStatus('') }}>
+      <button type="button" className="action-button" aria-label={commentsOpen ? "Hide comments" : "Show comments"} aria-expanded={commentsOpen} aria-controls={`comments-${post.id}`} onClick={() => { setCommentsOpen(value => !value); setCommentStatus('') }}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-9.5A7.5 7.5 0 0 1 10.5 4h2A7.5 7.5 0 0 1 20 11.5Z" /></svg> {Number(post.comment_count) || 0}
       </button>
       <button type="button" className="action-button" aria-label={isBusy('save') ? 'Saving moment' : saved ? 'Remove saved moment' : 'Save moment'} aria-pressed={saved} disabled={isBusy('save')} onClick={async () => { setActionBusy('save', true); try { await onToggleSave(post.id) } finally { setActionBusy('save', false) } }}>
@@ -191,7 +191,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
         })}
       </div>
       <form className="comment-form" onSubmit={submitComment}>
-        <input value={commentBody} onChange={event => setCommentBody(event.target.value)} maxLength={2000} placeholder="Write a comment…" required />
+        <input aria-label="Write a comment" value={commentBody} onChange={event => setCommentBody(event.target.value)} maxLength={2000} placeholder="Write a comment…" required />
         <button type="submit" className="button button-primary" disabled={isBusy('comment') || !commentBody.trim()}>{isBusy('comment') ? 'Sending…' : 'Send'}</button>
       </form>
       {commentStatus && <p className="comment-status">{commentStatus}</p>}
