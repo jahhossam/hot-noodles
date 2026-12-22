@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  // Keep this migration preview separate from the live root app.
-  base: '/hot-noodles/react/',
+  // Use root paths on preview hosts; set VITE_BASE_PATH for GitHub Pages subpaths.
+  base: process.env.VITE_BASE_PATH || '/',
   build: { outDir: 'dist', emptyOutDir: true },
 })
