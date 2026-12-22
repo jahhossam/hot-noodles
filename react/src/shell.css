@@ -322,7 +322,7 @@
   .hn-sidebar { display: none; }
   .hn-main-content { padding-bottom: 24px; }
   .hn-page-heading { align-items: center; margin-bottom: 18px; }
-  .hn-page-kicker { margin-bottom: 6px; font-size: 9px; }
+  .hn-page-kicker { margin-bottom: 6px; font-size: 10px; }
   .hn-page-heading h1 { font-size: 25px; letter-spacing: -.8px; }
   .hn-page-heading p { margin-top: 5px; font-size: 12px; }
   .hn-refresh-button { min-height: 36px; padding: 0 11px; }
@@ -402,9 +402,10 @@
 @media (min-width: 901px) and (max-width: 1024px) {
   .hn-app-frame {
     width: min(100% - 40px, 900px);
-    grid-template-columns: 190px minmax(0, 660px);
+    grid-template-columns: 190px minmax(0, 1fr);
     gap: 24px;
   }
+  .hn-main-content { max-width: 660px; }
 }
 
 
