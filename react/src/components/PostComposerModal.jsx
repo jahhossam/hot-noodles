@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { communityKeys } from '../hooks/useCommunityData'
@@ -109,6 +109,14 @@ export default function PostComposerModal({ userId, onClose }) {
   const [visibility, setVisibility] = useState('public')
   const [threshold, setThreshold] = useState(10)
   const [fileError, setFileError] = useState('')
+  const [previewUrl, setPreviewUrl] = useState('')
+
+  useEffect(() => {
+    if (!file) { setPreviewUrl(''); return undefined }
+    const url = URL.createObjectURL(file)
+    setPreviewUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
   const mutation = useMutation({
     mutationFn: () => publishMoment({ userId, file, caption, visibility, threshold }),
     onSuccess: async () => {
@@ -145,6 +153,7 @@ export default function PostComposerModal({ userId, onClose }) {
           <small>JPEG, PNG, WebP, AVIF or GIF · up to 50 MB</small>
           <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" onChange={selectFile} />
         </label>
+        {file && previewUrl && <div className="composer-media-preview"><img src={previewUrl} alt="Selected moment preview" /><div><strong>Ready to publish</strong><span>{file.name}</span></div><button type="button" onClick={() => setFile(null)} disabled={mutation.isPending}>Remove</button></div>}
         {fileError && <p className="composer-error">{fileError}</p>}
         <label className="composer-label">CAPTION
           <textarea value={caption} onChange={event => setCaption(event.target.value)} maxLength={1200} rows={4} placeholder="What is happening in this moment?" />
