@@ -62,10 +62,10 @@ button:active:not(:disabled) { transform: translateY(1px); }
 }
 .composer-header { padding-bottom: 15px; border-bottom: 1px solid #efede8; }
 .composer-header h2 { color: #22211e; font-size: 23px; letter-spacing: -.7px; }
-.composer-header .eyebrow { color: #e76c52; font-size: 9px; letter-spacing: 1.6px; }
+.composer-header .eyebrow { color: #e76c52; font-size: 10px; letter-spacing: 1.6px; }
 .composer-header > .button { min-height: 35px; border: 1px solid #ece9e3; border-radius: 99px; padding: 0 13px; background: #faf9f7; font-size: 10px; }
 .composer-form { gap: 15px; }
-.composer-label { gap: 8px; color: #77736b; font-size: 9px; letter-spacing: 1.2px; }
+.composer-label { gap: 8px; color: #77736b; font-size: 10px; letter-spacing: 1.2px; }
 .composer-label input, .composer-label textarea, .composer-label select {
   width: 100%; min-height: 46px; border: 1px solid #e8e5de; border-radius: 12px;
   padding: 11px 13px; background: #fcfbf9; color: #262520; font: 400 13px/1.5 'DM Sans', sans-serif;
@@ -107,7 +107,7 @@ button:active:not(:disabled) { transform: translateY(1px); }
 /* Notifications */
 .notification-center { position: relative; }
 .notification-bell { position: relative; }
-.notification-count { position: absolute; top: -4px; right: -4px; min-width: 17px; height: 17px; display: grid; place-items: center; border: 2px solid #fff; border-radius: 99px; padding: 0 3px; background: #ed6047; color: #fff; font-size: 8px; font-weight: 800; }
+.notification-count { position: absolute; top: -4px; right: -4px; min-width: 17px; height: 17px; display: grid; place-items: center; border: 2px solid #fff; border-radius: 99px; padding: 0 3px; background: #ed6047; color: #fff; font-size: 10px; font-weight: 800; }
 .notification-panel {
   position: absolute; top: calc(100% + 13px); right: -55px; z-index: 70;
   width: min(370px, calc(100vw - 24px)); max-height: min(520px, calc(100dvh - 100px));
@@ -127,7 +127,7 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .notification-system-avatar { display: grid; place-items: center; border-radius: 50%; background: #f8e9e3; color: #d65b42; font: 700 15px 'Space Grotesk',sans-serif; }
 .notification-copy { min-width: 0; flex: 1; display: grid; gap: 5px; color: #4b4943; font-size: 11px; line-height: 1.45; }
 .notification-copy strong { color: #24231f; font-weight: 700; }
-.notification-copy small { color: #a19b91; font-size: 9px; }
+.notification-copy small { color: #a19b91; font-size: 10px; }
 .notification-unread-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #ed6047; }
 .notification-empty { margin: 0; padding: 27px 22px; color: #8d887f; font-size: 11px; line-height: 1.6; text-align: center; }
 .notification-error { margin: 10px; border-radius: 9px; padding: 9px; background: #fff2ed; color: #a34632; font-size: 10px; }
@@ -153,8 +153,8 @@ button:disabled { cursor: not-allowed; }
 .composer-media-preview img { width:64px; height:64px; flex:0 0 64px; border-radius:10px; object-fit:cover; background:#eeeae4; }
 .composer-media-preview > div { min-width:0; flex:1; display:grid; gap:5px; }
 .composer-media-preview strong { color:#37342e; font-size:11px; }
-.composer-media-preview span { overflow:hidden; color:#8d877e; font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
-.composer-media-preview button { border:1px solid #eee3dc; border-radius:99px; padding:7px 11px; background:#fff8f5; color:#b85c46; font-size:9px; font-weight:700; }
+.composer-media-preview span { overflow:hidden; color:#8d877e; font-size: 10px; text-overflow:ellipsis; white-space:nowrap; }
+.composer-media-preview button { border:1px solid #eee3dc; border-radius:99px; padding:7px 11px; background:#fff8f5; color:#b85c46; font-size: 10px; font-weight:700; }
 
 
 /* Stage 6 — responsive and overflow audit fixes */
