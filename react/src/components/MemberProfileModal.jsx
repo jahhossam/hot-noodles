@@ -1,0 +1,124 @@
+import { useEffect, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Avatar } from './CommunityComponents'
+import { memberProfileKey, useMemberProfile } from '../hooks/useMemberProfile'
+import { communityKeys } from '../hooks/useCommunityData'
+import { supabase } from '../lib/supabase'
+
+async function requestSignedMedia(mediaId) {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
+  const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/media-url`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: JSON.stringify({ media_id: mediaId }),
+  })
+  const payload = await response.json()
+  if (!response.ok) throw new Error(payload.error || 'Media is unavailable.')
+  return payload.signed_url
+}
+
+function MemberMoment({ moment }) {
+  const [imageUrl, setImageUrl] = useState('')
+  const [imageError, setImageError] = useState('')
+  const unlocked = Boolean(moment.image_unlocked_at) || moment.visibility === 'public' ||
+    Number(moment.boost_total) >= Number(moment.boost_threshold)
+
+  useEffect(() => {
+    let cancelled = false
+    if (!unlocked || !moment.media_id) return undefined
+    requestSignedMedia(moment.media_id)
+      .then(url => { if (!cancelled) setImageUrl(url) })
+      .catch(error => { if (!cancelled) setImageError(error.message || 'Media unavailable.') })
+    return () => { cancelled = true }
+  }, [moment.media_id, unlocked])
+
+  return <article className="member-moment">
+    {unlocked && imageUrl
+      ? <img src={imageUrl} alt="Shared moment" loading="lazy" />
+      : <div className="member-moment-cover">{unlocked ? (imageError ? '◌' : '…') : '⌑'}</div>}
+    <div className="member-moment-copy">
+      <p>{moment.caption || 'Photo moment'}</p>
+      <small>{new Date(moment.published_at || moment.created_at).toLocaleDateString()} · {Number(moment.boost_total || 0)} boosts · {unlocked ? 'Unlocked' : 'Locked'}</small>
+    </div>
+  </article>
+}
+
+export default function MemberProfileModal({ memberId, viewerId, onClose }) {
+  const queryClient = useQueryClient()
+  const { data, isLoading, error } = useMemberProfile(viewerId, memberId)
+  const [actionError, setActionError] = useState('')
+  const followMutation = useMutation({
+    mutationFn: async isFollowing => {
+      const result = isFollowing
+        ? await supabase.from('follows').delete().eq('follower_id', viewerId).eq('followed_id', memberId)
+        : await supabase.from('follows').insert({ follower_id: viewerId, followed_id: memberId })
+      if (result.error) throw result.error
+    },
+    onMutate: async isFollowing => {
+      await queryClient.cancelQueries({ queryKey: memberProfileKey(viewerId, memberId) })
+      const previous = queryClient.getQueryData(memberProfileKey(viewerId, memberId))
+      queryClient.setQueryData(memberProfileKey(viewerId, memberId), current => current
+        ? { ...current, isFollowing: !isFollowing, followerCount: Math.max(0, current.followerCount + (isFollowing ? -1 : 1)) }
+        : current)
+      return { previous }
+    },
+    onError: (mutationError, _value, context) => {
+      if (context?.previous) queryClient.setQueryData(memberProfileKey(viewerId, memberId), context.previous)
+      setActionError(mutationError.message || 'Could not update follow.')
+    },
+    onSuccess: () => {
+      setActionError('')
+      queryClient.invalidateQueries({ queryKey: communityKeys.view(viewerId, 'following') })
+      queryClient.invalidateQueries({ queryKey: communityKeys.view(viewerId, 'discover') })
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) }),
+  })
+
+  useEffect(() => {
+    function onKeyDown(event) { if (event.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  return <div className="member-profile-overlay" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
+    <section className="member-profile-dialog" role="dialog" aria-modal="true" aria-labelledby="member-profile-title">
+      <header className="member-profile-dialog-header">
+        <h2 id="member-profile-title">Member profile</h2>
+        <button className="button button-light" onClick={onClose}>Close</button>
+      </header>
+      {isLoading && <p className="member-profile-message">Loading profile…</p>}
+      {error && <p className="member-profile-message error-text">{error.message || 'Could not load this profile.'}</p>}
+      {data && <>
+        <div className="member-profile-head">
+          <Avatar url={data.profile.avatar_url} name={data.profile.display_name || data.profile.username || 'Member'} large />
+          <div className="member-profile-identity">
+            <strong>{data.profile.display_name || data.profile.username || 'Member'}</strong>
+            <span>{data.profile.username ? `@${data.profile.username}` : 'Hot-noodles member'}</span>
+            {data.profile.bio && <p>{data.profile.bio}</p>}
+          </div>
+        </div>
+        <div className="member-profile-stats">
+          <div className="member-profile-stat"><strong>{data.momentCount.toLocaleString()}</strong><span>Moments</span></div>
+          <div className="member-profile-stat"><strong>{data.followerCount.toLocaleString()}</strong><span>Followers</span></div>
+          <div className="member-profile-stat"><strong>{data.followingCount.toLocaleString()}</strong><span>Following</span></div>
+          <div className="member-profile-stat"><strong>{Number(data.moments[0]?.owner_boosts_received || 0).toLocaleString()}</strong><span>Boosts received</span></div>
+        </div>
+        {memberId !== viewerId && <button className={data.isFollowing ? 'button button-light member-follow-button' : 'button button-primary member-follow-button'} disabled={followMutation.isPending} onClick={() => followMutation.mutate(data.isFollowing)}>
+          {followMutation.isPending ? 'Updating…' : data.isFollowing ? 'Following' : 'Follow'}
+        </button>}
+        {actionError && <p className="member-profile-message error-text">{actionError}</p>}
+        <h3 className="member-moments-heading">Published moments</h3>
+        <div className="member-moments">
+          {data.moments.length
+            ? data.moments.map(moment => <MemberMoment key={moment.id} moment={moment} />)
+            : <p className="member-profile-message">No published moments yet.</p>}
+        </div>
+      </>}
+    </section>
+  </div>
+}
