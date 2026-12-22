@@ -6,6 +6,10 @@ export default function PostManagementDialog({ mode, initialValue = '', onClose,
   const [busy, setBusy] = useState(false)
   const dialogRef = useRef(null)
   const fieldRef = useRef(null)
+  const onCloseRef = useRef(onClose)
+  const busyRef = useRef(busy)
+  onCloseRef.current = onClose
+  busyRef.current = busy
 
   useEffect(() => {
     const previousFocus = document.activeElement
@@ -15,9 +19,9 @@ export default function PostManagementDialog({ mode, initialValue = '', onClose,
     if (fieldRef.current && mode === 'caption') fieldRef.current.setSelectionRange(value.length, value.length)
 
     function handleKeyDown(event) {
-      if (event.key === 'Escape' && !busy) {
+      if (event.key === 'Escape' && !busyRef.current) {
         event.preventDefault()
-        onClose()
+        onCloseRef.current()
       }
       if (event.key !== 'Tab') return
       const focusable = dialogRef.current?.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled)')
@@ -39,7 +43,7 @@ export default function PostManagementDialog({ mode, initialValue = '', onClose,
       document.body.style.overflow = previousOverflow
       previousFocus?.focus?.()
     }
-  }, [busy, mode, onClose, value.length])
+  }, [mode])
 
   const isDelete = mode === 'delete'
   const isTarget = mode === 'target'
