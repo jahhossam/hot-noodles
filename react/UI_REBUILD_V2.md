@@ -199,3 +199,14 @@ Create the shared design-token layer and foundational CSS without changing featu
 - Confirmed stylesheet import order applies the V2 component styles after the legacy baseline styles, so the V2 overrides take precedence.
 - Confirmed the final changes are limited to React UI/CSS and documentation; no Supabase or backend contracts were changed.
 - Source review cannot certify visual appearance on an actual device; automated CI verifies the production build.
+
+
+### Stage 7 — Mobile horizontal section navigation
+- Added touch-driven left/right navigation between Home, Following, Saved and Discover on mobile.
+- Swipe gestures require a deliberate horizontal movement and are ignored when vertical movement dominates.
+- Preserved native vertical page/feed scrolling with `touch-action: pan-y`.
+- Gestures do not start from buttons, links, form controls, media surfaces, the photo viewer, or the notification panel; they are disabled while profile/composer/settings overlays are active.
+- Swipe navigation uses the existing React Router routes, so the bottom navigation and URL remain synchronized.
+- Added a short directional page-entry transition and respects reduced-motion preferences.
+- No Supabase, schema, RLS, storage, Edge Function, or post behavior changes.
+- Automated build verification is pending; physical-device gesture validation remains necessary before claiming Instagram-equivalent behavior.
