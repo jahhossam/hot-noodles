@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { usePostComments, useAddPostComment, useDeletePostComment } from '../hooks/usePostComments'
 import PhotoViewer from './PhotoViewer'
+import PostManagementDialog from './PostManagementDialog'
 
 export function Avatar({ url, name = 'Member', large = false }) {
   return <div className={large ? 'avatar avatar-large' : 'avatar'}>
@@ -36,6 +37,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
   const [viewerOpen, setViewerOpen] = useState(false)
   const [commentBody, setCommentBody] = useState('')
   const [commentStatus, setCommentStatus] = useState('')
+  const [managementDialog, setManagementDialog] = useState(null)
   const ownerName = post.display_name || post.username || 'Hot-noodles member'
   const total = Number(post.boost_total) || 0
   const target = Math.max(1, Number(post.boost_threshold) || 1)
@@ -61,39 +63,23 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
     if (commentsQuery.data) onCommentCountChange(post.id, commentsQuery.data.length)
   }, [commentsQuery.data, post.id])
 
-  async function editCaption() {
-    const existing = post.caption || ''
-    const next = window.prompt('Edit your caption (maximum 1,200 characters):', existing)
-    if (next === null) return
-    const caption = next.trim()
-    if (caption.length > 1200) { setCommentStatus('Captions can contain up to 1,200 characters.'); return }
-    if (caption === existing) return
-    setBusy('edit')
-    try { await onEditCaption(post.id, caption) }
-    catch (error) { setCommentStatus(error.message || 'Could not update caption.') }
-    finally { setBusy('') }
+  function openManagementDialog(mode) {
+    const initialValue = mode === 'caption'
+      ? post.caption || ''
+      : String(Math.max(1, Number(post.boost_threshold) || 1))
+    setManagementDialog({ mode, initialValue })
   }
 
-  async function editBoostTarget() {
-    const current = Math.max(1, Number(post.boost_threshold) || 1)
-    const raw = window.prompt('How many boosts should unlock this image? Enter a number from 1 to 1,000,000:', String(current))
-    if (raw === null) return
-    if (!/^\d+$/.test(raw.trim())) { setCommentStatus('Enter a whole number between 1 and 1,000,000.'); return }
-    const target = Number(raw.trim())
-    if (!Number.isSafeInteger(target) || target < 1 || target > 1000000) { setCommentStatus('The target must be between 1 and 1,000,000 boosts.'); return }
-    if (target === current) return
-    setBusy('target')
-    try { await onEditBoostTarget(post.id, target) }
-    catch (error) { setCommentStatus(error.message || 'Could not update the boost target.') }
-    finally { setBusy('') }
-  }
-
-  async function deleteOwnedPost() {
-    if (!window.confirm('Delete this post permanently? Its comments, likes, saves and post boost records will also be removed. Your lifetime boost total will remain unchanged. This cannot be undone.')) return
-    setBusy('delete')
-    try { await onDeletePost(post.id, post.media_id) }
-    catch (error) { setCommentStatus(error.message || 'Could not delete this post.') }
-    finally { setBusy('') }
+  async function confirmManagementChange(value) {
+    if (managementDialog?.mode === 'caption') {
+      if (value === (post.caption || '').trim()) return
+      await onEditCaption(post.id, value)
+    } else if (managementDialog?.mode === 'target') {
+      if (value === Math.max(1, Number(post.boost_threshold) || 1)) return
+      await onEditBoostTarget(post.id, value)
+    } else if (managementDialog?.mode === 'delete') {
+      await onDeletePost(post.id, post.media_id)
+    }
   }
 
   async function submitComment(event) {
@@ -140,9 +126,9 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
         <details className="post-owner-menu" open={ownerMenuOpen} onToggle={event => setOwnerMenuOpen(event.currentTarget.open)}>
           <summary aria-label="More post options" title="More options"><span /><span /><span /></summary>
           <div className="post-owner-menu-popover">
-            <button type="button" disabled={Boolean(busy)} onClick={() => { setOwnerMenuOpen(false); editCaption() }}>Edit caption</button>
-            {post.visibility === 'locked' && <button type="button" disabled={Boolean(busy)} onClick={() => { setOwnerMenuOpen(false); editBoostTarget() }}>Edit unlock target</button>}
-            <button type="button" className="danger" disabled={Boolean(busy)} onClick={() => { setOwnerMenuOpen(false); deleteOwnedPost() }}>{busy === 'delete' ? 'Deleting…' : 'Delete moment'}</button>
+            <button type="button" disabled={Boolean(busy)} onClick={() => { setOwnerMenuOpen(false); openManagementDialog('caption') }}>Edit caption</button>
+            {post.visibility === 'locked' && <button type="button" disabled={Boolean(busy)} onClick={() => { setOwnerMenuOpen(false); openManagementDialog('target') }}>Edit unlock target</button>}
+            <button type="button" className="danger" disabled={Boolean(busy)} onClick={() => { setOwnerMenuOpen(false); openManagementDialog('delete') }}>{busy === 'delete' ? 'Deleting…' : 'Delete moment'}</button>
           </div>
         </details>
       </div>}
@@ -158,6 +144,12 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
     </div>
     {post.caption && <p className="post-caption">{post.caption}</p>}
     {viewerOpen && imageUrl && <PhotoViewer imageUrl={imageUrl} mediaId={post.media_id} postId={post.id} caption={post.caption} onClose={() => setViewerOpen(false)} />}
+    {managementDialog && <PostManagementDialog
+      mode={managementDialog.mode}
+      initialValue={managementDialog.initialValue}
+      onClose={() => setManagementDialog(null)}
+      onConfirm={confirmManagementChange}
+    />}
     {post.visibility === 'locked' && <div className="boost-progress">
       <div className="progress-top">
         <strong>{unlocked ? 'Moment unlocked' : post.owner_id === currentUserId ? 'Your moment’s boost progress' : 'Help unlock this moment'}</strong>
