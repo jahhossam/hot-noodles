@@ -24,6 +24,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -40,6 +43,13 @@ jobs:
           VITE_BASE_PATH: /hot-noodles/
           VITE_SUPABASE_URL: https://uqtrujlkxkvercdcdwml.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_zFudsz75d8XMHo1wmX_nGA_pMhwKhFT
+
+      - name: Verify production asset paths
+        working-directory: react
+        run: |
+          test -s dist/index.html
+          grep -q 'src="/hot-noodles/assets/' dist/index.html
+          grep -q 'href="/hot-noodles/assets/' dist/index.html
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
