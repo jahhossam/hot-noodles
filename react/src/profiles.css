@@ -482,7 +482,7 @@
   .member-profile-page-card { padding: 12px; }
   .member-profile-page .member-moments { gap: 7px; }
   .member-profile-page .member-moment-copy { padding: 8px; }
-  .member-profile-page .member-moment-copy small { font-size: 8px; }
+  .member-profile-page .member-moment-copy small { font-size: 10px; line-height: 1.45; }
   .person-card { padding: 9px; }
   .person-profile-trigger .avatar { width: 36px; height: 36px; flex-basis: 36px; }
 }
@@ -503,5 +503,5 @@
   .discover-results-heading > span { font-size: 11px; }
 }
 @media (max-width: 380px) {
-  .member-profile-page .member-moment-copy small { font-size: 9px; }
+  .member-profile-page .member-moment-copy small { font-size: 10px; line-height: 1.45; }
 }
