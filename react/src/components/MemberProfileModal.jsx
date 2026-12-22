@@ -106,7 +106,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
           <div className="member-profile-stat"><strong>{data.momentCount.toLocaleString()}</strong><span>Moments</span></div>
           <div className="member-profile-stat"><strong>{data.followerCount.toLocaleString()}</strong><span>Followers</span></div>
           <div className="member-profile-stat"><strong>{data.followingCount.toLocaleString()}</strong><span>Following</span></div>
-          <div className="member-profile-stat"><strong>{Number(data.moments[0]?.owner_boosts_received || 0).toLocaleString()}</strong><span>Boosts received</span></div>
+          <div className="member-profile-stat"><strong>{Number(data.totalBoosts || 0).toLocaleString()}</strong><span>Boosts received</span></div>
         </div>
         {memberId !== viewerId && <button className={data.isFollowing ? 'button button-light member-follow-button' : 'button button-primary member-follow-button'} disabled={followMutation.isPending} onClick={() => followMutation.mutate(data.isFollowing)}>
           {followMutation.isPending ? 'Updating…' : data.isFollowing ? 'Following' : 'Follow'}
