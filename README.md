@@ -1,38 +1,45 @@
 # Hot-noodles 🍜
 
-A mobile-first photo-sharing MVP backed by Supabase.
+Hot-noodles is a mobile-first photo-sharing community backed by the existing Supabase project.
 
-## Current MVP
-- One-tap anonymous guest sessions for testing (no email or password).
-- Profiles (username, display name, bio).
-- Photo publishing to a private Supabase Storage bucket using signed upload URLs.
-- Server-verified media registration through `media-finalize`.
-- Feed from the `post_feed` view.
-- Likes and bookmarks.
-- Public posts and locked-post metadata/boost progress.
+## Production architecture
 
-## Backend
+- React 19 + Vite frontend.
+- React Router with hash-based routes for GitHub Pages compatibility.
+- TanStack Query for server-state caching and cache updates.
+- React Context for the authenticated user and profile.
+- Tailwind CSS v4 alongside the existing application styles.
+- Supabase Auth, Postgres, Realtime, private Storage, and existing Edge Functions.
+
+## Existing product behavior
+
+- Email/password sign-in for registered test accounts.
+- Public community feed, Following, Saved, and Discover.
+- Profiles, likes, comments, follows, bookmarks, and free boosts.
+- Locked images remain hidden until the collective boost target is reached; unlocking is permanent.
+- Owners can edit captions, change boost targets, and delete their own posts.
+- Photo uploads use the existing `media-upload-url` and `media-finalize` Edge Functions.
+- Signed media URLs are requested through the existing `media-url` Edge Function.
+
+## Backend safety
+
 Supabase project: `uqtrujlkxkvercdcdwml`
 
-The browser only contains the Supabase publishable key. Never put a Supabase secret/service-role key in this repository.
+The frontend uses only the Supabase publishable key. Never put a Supabase secret or service-role key in this repository. The React migration does not require database resets, table recreation, or policy changes.
 
-## Enable guest testing
+## GitHub Pages deployment
 
-In Supabase Dashboard, open **Authentication → Providers** and enable **Anonymous Sign-Ins**. The frontend uses Supabase anonymous auth so guest sessions still receive authenticated user IDs and remain compatible with the app's RLS policies.
+The production deployment workflow builds `react/` and publishes `react/dist` to GitHub Pages at:
 
-Guest accounts are not recoverable after sign-out or clearing browser data. Repeated guest creation is subject to Supabase's anonymous sign-in rate limit (currently 30 requests per hour per IP by default). This avoids email delivery/confirmation limits, but is not unlimited.
+`https://jahhossam.github.io/hot-noodles/`
 
-## Run
-Open `index.html` through a local web server (for example VS Code Live Server). ES modules may not work from a `file://` URL.
+The Vite base path is `/hot-noodles/`; React Router uses hash URLs so direct navigation and refreshes do not require server rewrite rules.
 
-## GitHub Pages
-Repository Settings → Pages → Deploy from a branch → `main` → `/ (root)`.
+## Local development
 
-Then add the deployed site URL to Supabase Authentication → URL Configuration → Site URL and Redirect URLs.
+1. Open the `react` directory.
+2. Copy `.env.example` to `.env.local`.
+3. Install dependencies with `npm install`.
+4. Run `npm run dev`.
 
-## Important limitations
-- Boost payments are not connected. The UI does not accept or confirm paid boosts.
-- Locked posts show a locked state; there is not yet a blurred preview pipeline or boost checkout.
-- External storage accounts, multi-project pooling, and migration tooling are not operational yet.
-- Comments are represented in feed counts but the comment composer is not in this first frontend pass.
-- Test authentication, upload, publishing, and access rules before inviting users.
+Required environment variables: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
