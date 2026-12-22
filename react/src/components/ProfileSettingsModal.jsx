@@ -11,8 +11,8 @@ export default function ProfileSettingsModal({ onClose }) {
   const mutation = useMutation({
     mutationFn: async () => {
       const normalizedUsername = username.trim().toLowerCase().replace(/^@/, '')
-      if (normalizedUsername && !/^[a-z0-9_]{3,30}$/.test(normalizedUsername)) {
-        throw new Error('Username must be 3–30 characters using letters, numbers, or underscores.')
+      if (normalizedUsername && !/^[a-z0-9_]{3,24}$/.test(normalizedUsername)) {
+        throw new Error('Username must be 3–24 characters using letters, numbers, or underscores.')
       }
       const { error } = await supabase.from('profiles').update({
         display_name: displayName.trim(),
@@ -37,7 +37,7 @@ export default function ProfileSettingsModal({ onClose }) {
           <input value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={60} required />
         </label>
         <label className="composer-label">USERNAME
-          <input value={username} onChange={event => setUsername(event.target.value)} maxLength={30} placeholder="yourname" />
+          <input value={username} onChange={event => setUsername(event.target.value)} maxLength={24} placeholder="yourname" />
         </label>
         <label className="composer-label">ABOUT YOU
           <textarea value={bio} onChange={event => setBio(event.target.value)} maxLength={240} rows={4} placeholder="A little about yourself…" />
