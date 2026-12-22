@@ -25,7 +25,7 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       updateCachedCommunity(previous => ({
         ...previous,
         likedIds: wasLiked ? previous.likedIds.filter(id => id !== postId) : [...previous.likedIds, postId],
-        posts: previous.posts.map(post => post.id === postId
+        posts: (previous.posts || []).map(post => post.id === postId
           ? { ...post, like_count: Math.max(0, (Number(post.like_count) || 0) + (wasLiked ? -1 : 1)) }
           : post),
       }))
@@ -44,7 +44,7 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       updateCachedCommunity(previous => ({
         ...previous,
         savedIds: wasSaved ? previous.savedIds.filter(id => id !== postId) : [...previous.savedIds, postId],
-        posts: wasSaved && view === 'saved' ? previous.posts.filter(post => post.id !== postId) : previous.posts,
+        posts: wasSaved && view === 'saved' ? (previous.posts || []).filter(post => post.id !== postId) : (previous.posts || []),
       }))
       await queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'saved') })
     } catch (actionError) {
