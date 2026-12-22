@@ -22,8 +22,12 @@ The Supabase publishable key in the example file is designed for browser use. Ne
 - Feed, Following, Saved and Discover read views
 - Locked-image state and signed image URLs for images the current user may access
 - Member search and follow/unfollow
+- Like and unlike actions with in-place counts
+- Save and unsave bookmarks
+- Comment loading, posting and owner-only deletion
+- Free boost action through the existing `boost_post` RPC, including unlock-state updates
 
-Post creation, profile editing, likes, comments, bookmarks, boost actions, realtime updates and public profile detail interactions are being migrated in later checkpoints. They remain available in the existing production app until parity is verified.
+Post creation, profile editing, post editing/deletion, boost-target editing, realtime updates and public profile detail interactions are being migrated in later checkpoints. They remain available in the existing production app until parity is verified.
 
 ## Deployment
 The Vite base path is currently set to `/hot-noodles/react/` so a future preview can coexist with the current root app. Change it only as part of the final production cutover.
