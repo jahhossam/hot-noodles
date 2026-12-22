@@ -10,7 +10,7 @@ async function loadMemberProfile(viewerId, memberId) {
     supabase.from('follows').select('follower_id', { count: 'exact', head: true }).eq('followed_id', memberId),
     supabase.from('follows').select('followed_id', { count: 'exact', head: true }).eq('follower_id', memberId),
     supabase.from('profile_boost_totals').select('total_boosts').eq('owner_id', memberId).maybeSingle(),
-    supabase.from('post_feed').select('id,media_id,caption,visibility,boost_total,boost_threshold,image_unlocked_at,published_at,created_at,owner_boosts_received').eq('owner_id', memberId).order('published_at', { ascending: false }).limit(12),
+    supabase.from('post_feed').select('id,media_id,caption,visibility,boost_total,boost_threshold,image_unlocked_at,published_at,created_at,owner_boosts_received').eq('owner_id', memberId).order('published_at', { ascending: false }).order('id', { ascending: false }).limit(12),
     supabase.from('follows').select('followed_id').eq('follower_id', viewerId).eq('followed_id', memberId).maybeSingle(),
   ])
   for (const result of results) if (result.error) throw result.error
