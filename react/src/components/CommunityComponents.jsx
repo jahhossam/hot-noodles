@@ -164,7 +164,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
     </div>}
     <div className="post-actions">
       {post.owner_id !== currentUserId && <button className="action-button boost-button" disabled={isBusy('boost')} onClick={async () => { setActionBusy('boost', true); try { await onBoost(post.id) } finally { setActionBusy('boost', false) } }}>
-        {busy === 'boost' ? 'Boosting…' : <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-9 12h7l-1 8 10-13h-7l1-7Z" /></svg> Boost</>} <span>{total.toLocaleString()}</span>
+        {isBusy('boost') ? 'Boosting…' : <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-9 12h7l-1 8 10-13h-7l1-7Z" /></svg> Boost</>} <span>{total.toLocaleString()}</span>
       </button>}
       <button className={liked ? 'action-button liked' : 'action-button'} disabled={isBusy('like')} onClick={async () => { setActionBusy('like', true); try { await onToggleLike(post.id) } finally { setActionBusy('like', false) } }}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.1-8.8 11-8.8 11s-8.8-5.9-8.8-11A4.8 4.8 0 0 1 12 6.5a4.8 4.8 0 0 1 8.8 2.3Z" /></svg> {Number(post.like_count) || 0}
