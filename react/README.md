@@ -30,6 +30,7 @@ The Supabase publishable key in the example file is designed for browser use. Ne
 - Secure photo publishing through the existing media upload and finalization Edge Functions
 - Profile editing for display name, username and bio
 - Owner-only caption editing, boost-target editing and post deletion with media cleanup checks
+- Supabase Realtime synchronization for like counts and post unlock/boost updates
 
 ## Deployment
 GitHub Actions builds with `VITE_BASE_PATH=/hot-noodles/react/` for the GitHub Pages subpath. Other hosts default to `/`, so a separate Vercel preview can run from the `react` directory without changing the live root app. For Vercel, use `react` as the project root, `npm run build` as the build command, `dist` as the output directory, and set `VITE_SUPABASE_URL` plus `VITE_SUPABASE_PUBLISHABLE_KEY` as environment variables.
