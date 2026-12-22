@@ -9,6 +9,7 @@ import { AppHeader, SidebarNavigation, CommunitySectionHeader, ErrorBanner, VIEW
 import DiscoverPage from './pages/DiscoverPage'
 import CommunityFeedPage from './pages/CommunityFeedPage'
 import MemberProfileModal from './components/MemberProfileModal'
+import PostComposerModal from './components/PostComposerModal'
 
 export default function App() {
   const { user, profile, authReady, signOut } = useAuth()
@@ -24,6 +25,7 @@ export default function App() {
   const followingIds = new Set(communityData?.followingIds || [])
   const [search, setSearch] = useState('')
   const [selectedProfileId, setSelectedProfileId] = useState(null)
+  const [composerOpen, setComposerOpen] = useState(false)
   const [error, setError] = useState('')
   const { toggleLike, toggleSave, boostPost, toggleFollow, updateCommentCount } = useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError })
 
@@ -54,7 +56,7 @@ export default function App() {
   const displayName = profile?.display_name || profile?.username || 'Member'
 
   return <div className="app">
-    <AppHeader profile={profile} displayName={displayName} onSignOut={handleSignOut} />
+    <AppHeader profile={profile} displayName={displayName} onSignOut={handleSignOut} onCreatePost={() => setComposerOpen(true)} />
     <div className="app-layout">
       <SidebarNavigation profile={profile} displayName={displayName} view={view} onNavigate={id => navigate(`/${id}`)} />
       <main className="main-content">
@@ -65,5 +67,6 @@ export default function App() {
       </main>
     </div>
     {selectedProfileId && <MemberProfileModal memberId={selectedProfileId} viewerId={user.id} onClose={() => setSelectedProfileId(null)} />}
+    {composerOpen && <PostComposerModal userId={user.id} onClose={() => setComposerOpen(false)} />}
   </div>
 }
