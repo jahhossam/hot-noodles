@@ -406,3 +406,26 @@
     gap: 24px;
   }
 }
+
+
+/* Mobile section paging: vertical feed scroll remains native; horizontal swipes change sections. */
+@media (max-width: 700px) {
+  .hn-main-content.hn-swipe-page {
+    touch-action: pan-y;
+    min-width: 0;
+  }
+  .hn-main-content.hn-swipe-next { animation: hn-page-enter-next 190ms cubic-bezier(.2,.7,.2,1); }
+  .hn-main-content.hn-swipe-previous { animation: hn-page-enter-previous 190ms cubic-bezier(.2,.7,.2,1); }
+}
+@keyframes hn-page-enter-next {
+  from { opacity: .72; transform: translate3d(18px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes hn-page-enter-previous {
+  from { opacity: .72; transform: translate3d(-18px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hn-main-content.hn-swipe-next,
+  .hn-main-content.hn-swipe-previous { animation: none; }
+}
