@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useDialogAccessibility } from '../hooks/useDialogAccessibility'
 
 export default function PostManagementDialog({ mode, initialValue = '', onClose, onConfirm }) {
   const [value, setValue] = useState(String(initialValue))
@@ -6,44 +7,9 @@ export default function PostManagementDialog({ mode, initialValue = '', onClose,
   const [busy, setBusy] = useState(false)
   const dialogRef = useRef(null)
   const fieldRef = useRef(null)
-  const onCloseRef = useRef(onClose)
-  const busyRef = useRef(busy)
-  onCloseRef.current = onClose
-  busyRef.current = busy
+  useDialogAccessibility({ dialogRef, onClose, busy, initialFocusRef: fieldRef })
 
-  useEffect(() => {
-    const previousFocus = document.activeElement
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    fieldRef.current?.focus()
-    if (fieldRef.current && mode === 'caption') fieldRef.current.setSelectionRange(value.length, value.length)
-
-    function handleKeyDown(event) {
-      if (event.key === 'Escape' && !busyRef.current) {
-        event.preventDefault()
-        onCloseRef.current()
-      }
-      if (event.key !== 'Tab') return
-      const focusable = dialogRef.current?.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled)')
-      if (!focusable?.length) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown)
-      document.body.style.overflow = previousOverflow
-      previousFocus?.focus?.()
-    }
-  }, [mode])
+  /* dialog focus, Escape handling and background scroll are shared across all overlays. */
 
   const isDelete = mode === 'delete'
   const isTarget = mode === 'target'
@@ -78,7 +44,7 @@ export default function PostManagementDialog({ mode, initialValue = '', onClose,
   }
 
   return <div className="hn-management-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose() }}>
-    <section className="hn-management-dialog" role="dialog" aria-modal="true" aria-labelledby="hn-management-title" aria-describedby="hn-management-description" ref={dialogRef}>
+    <section tabIndex={-1} className="hn-management-dialog" role="dialog" aria-modal="true" aria-labelledby="hn-management-title" aria-describedby="hn-management-description" ref={dialogRef}>
       <header className="hn-management-heading">
         <span className={isDelete ? 'hn-management-icon is-danger' : 'hn-management-icon'} aria-hidden="true">
           {isDelete ? '!' : isTarget ? '↗' : '✎'}
