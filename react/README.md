@@ -1,46 +1,44 @@
-# Hot-noodles React migration
+# Hot-noodles React application
 
-This is the parallel React + Vite migration workspace. The current production app remains at the repository root while this version is built and tested.
+## Stack
 
-## Requirements
-- Node.js 22.12.0 or newer
-- npm
+- React 19 + Vite 8
+- React Router (HashRouter for GitHub Pages)
+- TanStack Query for server-state caching and mutations
+- Auth Context for the current session and profile
+- Tailwind CSS v4 with the retained application styles
+- Supabase as the existing backend and source of truth
 
-## Run locally
-1. Open the `react` folder in your editor.
-2. Copy `.env.example` to `.env.local`.
-3. Run `npm install`.
-4. Run `npm run dev` and open the local URL printed by Vite.
+## Features carried forward
 
-The Supabase publishable key in the example file is designed for browser use. Never add a Supabase secret or service-role key to this frontend.
-
-## Current migration checkpoint
-- React 19 + Vite 8 project structure
-- Existing Hot-noodles Supabase project connection
 - Existing email/password sign-in and sign-out
-- Profile loading
-- Feed, Following, Saved and Discover read views
-- Locked-image state and signed image URLs for images the current user may access
-- Member search and follow/unfollow
-- Like and unlike actions with in-place counts
-- Save and unsave bookmarks
-- Comment loading, posting and owner-only deletion
-- Free boost action through the existing `boost_post` RPC, including unlock-state updates
-- Public member profiles with moment previews, follower/following counts and follow controls
-- Secure photo publishing through the existing media upload and finalization Edge Functions
-- Profile editing for display name, username and bio
-- Owner-only caption editing, boost-target editing and post deletion with media cleanup checks
-- Supabase Realtime synchronization for like counts and post unlock/boost updates
+- Profile loading and editing
+- Community feed, Following, Saved and Discover
+- Member search, public member profiles and follow/unfollow
+- Likes, comments, bookmarks and free collective boosts
+- Locked-image access and permanent unlock behavior
+- Owner-only caption editing, boost-target editing and post deletion
+- Secure photo publishing through the existing media upload/finalization Edge Functions
+- Realtime updates for likes and post boost/unlock state
 
-## Deployment
-GitHub Actions builds with `VITE_BASE_PATH=/hot-noodles/react/` for the GitHub Pages subpath. Other hosts default to `/`, so a separate Vercel preview can run from the `react` directory without changing the live root app. For Vercel, use `react` as the project root, `npm run build` as the build command, `dist` as the output directory, and set `VITE_SUPABASE_URL` plus `VITE_SUPABASE_PUBLISHABLE_KEY` as environment variables.
+## Backend compatibility
 
-## Application architecture foundation
-- React Router uses `HashRouter` so nested routes work on GitHub Pages without server rewrite rules.
-- Current navigation routes are `#/feed`, `#/following`, `#/saved` and `#/discover`.
-- TanStack Query is installed and its shared `QueryClientProvider` is configured. Feed, comments, member profiles and mutations use TanStack Query hooks and cache invalidation. Some short-lived UI state remains local to components.
-- Supabase authentication and the current user's profile are managed by `AuthProvider` / `useAuth()`.
-- Tailwind CSS v4 is configured through the Vite plugin. Existing styles remain in place during the gradual UI migration.
-- The shared providers are mounted once at the application root in `src/main.jsx`.
+The application connects to the existing Hot-noodles Supabase project. It does not recreate or migrate tables, reset data, alter RLS policies, or replace Edge Functions. Upload requests retain the existing request fields and storage flow. The browser contains only the Supabase publishable key; never add a service-role key.
 
-The architecture boundary is: Supabase remains the persistent source of truth; TanStack Query owns server-data caching; Auth Context owns session/profile state; components own short-lived interaction state.
+## GitHub Pages production build
+
+The deployment workflow builds from this directory and publishes `dist` to the repository's GitHub Pages root.
+
+- Production URL: `https://jahhossam.github.io/hot-noodles/`
+- Vite base path: `/hot-noodles/`
+- Build command: `npm run build`
+- Output directory: `dist`
+- Node.js: 22
+
+## Local development
+
+1. Copy `.env.example` to `.env.local`.
+2. Run `npm install`.
+3. Run `npm run dev`.
+
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local`.
