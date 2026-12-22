@@ -1,6 +1,6 @@
 import { Avatar, EmptyState } from '../components/CommunityComponents'
 
-export default function DiscoverPage({ people, followingIds, search, onSearchChange, onToggleFollow, loading }) {
+export default function DiscoverPage({ people, followingIds, search, onSearchChange, onToggleFollow, onOpenProfile, loading }) {
   const visiblePeople = people.filter(person =>
     `${person.display_name || ''} ${person.username || ''}`.toLowerCase().includes(search.toLowerCase())
   )
@@ -11,8 +11,11 @@ export default function DiscoverPage({ people, followingIds, search, onSearchCha
       const name = person.display_name || person.username || 'Member'
       const following = followingIds.has(person.id)
       return <article className="person-card" key={person.id}>
-        <Avatar url={person.avatar_url} name={name} />
-        <div className="person-info"><strong>{name}</strong><span>{person.username ? `@${person.username}` : 'Hot-noodles member'}</span>{person.bio && <p>{person.bio}</p>}</div>
+        <button type="button" className="person-profile-trigger" onClick={() => onOpenProfile?.(person.id)} aria-label={`Open ${name}'s profile`}>
+          <Avatar url={person.avatar_url} name={name} />
+          <span className="person-info"><strong>{name}</strong><span>{person.username ? `@${person.username}` : 'Hot-noodles member'}</span></span>
+        </button>
+        {person.bio && <p className="person-bio">{person.bio}</p>}
         <button className={following ? 'button button-light' : 'button button-primary'} onClick={() => onToggleFollow(person.id)}>{following ? 'Following' : 'Follow'}</button>
       </article>
     })}
