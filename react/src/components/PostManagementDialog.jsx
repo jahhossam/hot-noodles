@@ -28,7 +28,7 @@ export default function PostManagementDialog({ mode, initialValue = '', onClose,
       setError('Captions can contain up to 1,200 characters.')
       return
     }
-    if (isTarget && (!/^\\d+$/.test(value.trim()) || !Number.isSafeInteger(Number(value)) || Number(value) < 1 || Number(value) > 1000000)) {
+    if (isTarget && (!/^\d+$/.test(value.trim()) || !Number.isSafeInteger(Number(value)) || Number(value) < 1 || Number(value) > 1000000)) {
       setError('Enter a whole number between 1 and 1,000,000.')
       return
     }
