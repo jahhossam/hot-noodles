@@ -152,7 +152,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
         <div className="media-message">{imageError || 'Loading moment…'}</div>}
     </div>
     {post.caption && <p className="post-caption">{post.caption}</p>}
-    {viewerOpen && imageUrl && <PhotoViewer imageUrl={imageUrl} postId={post.id} caption={post.caption} onClose={() => setViewerOpen(false)} />}
+    {viewerOpen && imageUrl && <PhotoViewer imageUrl={imageUrl} mediaId={post.media_id} postId={post.id} caption={post.caption} onClose={() => setViewerOpen(false)} />}
     {post.visibility === 'locked' && <div className="boost-progress">
       <div className="progress-top">
         <strong>{unlocked ? 'Moment unlocked' : post.owner_id === currentUserId ? 'Your moment’s boost progress' : 'Help unlock this moment'}</strong>
