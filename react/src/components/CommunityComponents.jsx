@@ -163,20 +163,20 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
       <p>{unlocked ? 'The image is unlocked for everyone.' : `${Math.max(0, target - total)} more boosts needed to unlock.`}</p>
     </div>}
     <div className="post-actions">
-      {post.owner_id !== currentUserId && <button className="action-button boost-button" disabled={isBusy('boost')} onClick={async () => { setActionBusy('boost', true); try { await onBoost(post.id) } finally { setActionBusy('boost', false) } }}>
+      {post.owner_id !== currentUserId && <button type="button" className="action-button boost-button" aria-label={isBusy('boost') ? 'Boosting moment' : 'Boost moment'} disabled={isBusy('boost')} onClick={async () => { setActionBusy('boost', true); try { await onBoost(post.id) } finally { setActionBusy('boost', false) } }}>
         {isBusy('boost') ? 'Boosting…' : <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-9 12h7l-1 8 10-13h-7l1-7Z" /></svg> Boost</>} <span>{total.toLocaleString()}</span>
       </button>}
-      <button className={liked ? 'action-button liked' : 'action-button'} disabled={isBusy('like')} onClick={async () => { setActionBusy('like', true); try { await onToggleLike(post.id) } finally { setActionBusy('like', false) } }}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.1-8.8 11-8.8 11s-8.8-5.9-8.8-11A4.8 4.8 0 0 1 12 6.5a4.8 4.8 0 0 1 8.8 2.3Z" /></svg> {Number(post.like_count) || 0}
+      <button type="button" aria-label={isBusy('like') ? 'Liking moment' : liked ? 'Unlike moment' : 'Like moment'} aria-pressed={liked} className={liked ? 'action-button liked' : 'action-button'} disabled={isBusy('like')} onClick={async () => { setActionBusy('like', true); try { await onToggleLike(post.id) } finally { setActionBusy('like', false) } }}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.1-8.8 11-8.8 11s-8.8-5.9-8.8-11A4.8 4.8 0 0 1 12 6.5a4.8 4.8 0 0 1 8.8 2.3Z" /></svg> {isBusy('like') ? 'Liking…' : Number(post.like_count) || 0}
       </button>
-      <button className="action-button" onClick={() => { setCommentsOpen(value => !value); setCommentStatus('') }}>
+      <button type="button" className="action-button" aria-expanded={commentsOpen} aria-controls={`comments-${post.id}`} onClick={() => { setCommentsOpen(value => !value); setCommentStatus('') }}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-9.5A7.5 7.5 0 0 1 10.5 4h2A7.5 7.5 0 0 1 20 11.5Z" /></svg> {Number(post.comment_count) || 0}
       </button>
-      <button className="action-button" disabled={isBusy('save')} onClick={async () => { setActionBusy('save', true); try { await onToggleSave(post.id) } finally { setActionBusy('save', false) } }}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4V4.5Z" /></svg> {saved ? 'Saved' : 'Save'}
+      <button type="button" className="action-button" aria-label={isBusy('save') ? 'Saving moment' : saved ? 'Remove saved moment' : 'Save moment'} aria-pressed={saved} disabled={isBusy('save')} onClick={async () => { setActionBusy('save', true); try { await onToggleSave(post.id) } finally { setActionBusy('save', false) } }}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4V4.5Z" /></svg> {isBusy('save') ? 'Saving…' : saved ? 'Saved' : 'Save'}
       </button>
     </div>
-    {commentsOpen && <section className="comments-panel">
+    {commentsOpen && <section id={`comments-${post.id}`} className="comments-panel">
       <div className="comment-list">
         {commentsLoading && <p className="comment-status">Loading comments…</p>}
         {commentsQuery.isError && <p className="comment-status">{commentsQuery.error.message || 'Could not load comments.'}</p>}
@@ -186,13 +186,13 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
           return <div className="comment-row" key={comment.id}>
             <Avatar url={comment.profile.avatar_url} name={name} />
             <div className="comment-copy"><strong>{name}</strong><span>{new Date(comment.created_at).toLocaleString()}</span><p>{comment.body}</p></div>
-            {comment.user_id === currentUserId && <button className="comment-delete" disabled={isBusy(`comment:${comment.id}`)} onClick={() => deleteComment(comment.id)}>Delete</button>}
+            {comment.user_id === currentUserId && <button type="button" className="comment-delete" disabled={isBusy(`comment:${comment.id}`)} onClick={() => deleteComment(comment.id)}>Delete</button>}
           </div>
         })}
       </div>
       <form className="comment-form" onSubmit={submitComment}>
         <input value={commentBody} onChange={event => setCommentBody(event.target.value)} maxLength={2000} placeholder="Write a comment…" required />
-        <button className="button button-primary" disabled={isBusy('comment') || !commentBody.trim()}>{isBusy('comment') ? 'Sending…' : 'Send'}</button>
+        <button type="submit" className="button button-primary" disabled={isBusy('comment') || !commentBody.trim()}>{isBusy('comment') ? 'Sending…' : 'Send'}</button>
       </form>
       {commentStatus && <p className="comment-status">{commentStatus}</p>}
     </section>}
