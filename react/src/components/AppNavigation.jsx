@@ -107,7 +107,7 @@ export function CommunitySectionHeader({ view, loading, onRefresh }) {
     : view === 'saved'
       ? 'Your bookmarked moments'
       : view === 'discover'
-        ? 'Search and follow members'
+        ? 'Search members and moments'
         : 'Fresh moments from the community'
 
   return <>
