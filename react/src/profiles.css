@@ -216,7 +216,7 @@
   padding: 5px 9px;
   background: rgb(20 20 18 / 58%);
   color: #fff;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   opacity: 0;
   transition: opacity var(--hn-motion-fast) var(--hn-ease-standard);
@@ -273,7 +273,7 @@
 
 .member-profile-page .member-moment-copy small {
   color: var(--hn-text-muted);
-  font-size: 9px;
+  font-size: 10px;
   line-height: 1.45;
 }
 
