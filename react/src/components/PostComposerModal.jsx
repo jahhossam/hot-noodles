@@ -109,7 +109,7 @@ export default function PostComposerModal({ userId, onClose }) {
           </select>
         </label>
         {visibility === 'locked' && <label className="composer-label">BOOSTS NEEDED TO UNLOCK
-          <input type="number" min="1" max="100000" value={threshold} onChange={event => setThreshold(event.target.value)} required />
+          <input type="number" min="1" max="1000000" value={threshold} onChange={event => setThreshold(event.target.value)} required />
         </label>}
         {mutation.isError && <p className="composer-error">{mutation.error.message || 'Could not publish this moment.'}</p>}
         <button className="button button-primary composer-submit" type="submit" disabled={!file || mutation.isPending}>
