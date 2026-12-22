@@ -191,5 +191,5 @@ export function CommunitySectionHeader({ view, loading, onRefresh }) {
 
 export function ErrorBanner({ message, onDismiss }) {
   if (!message) return null
-  return <div className="error-banner" role="alert">{message}<button onClick={onDismiss} aria-label="Dismiss">×</button></div>
+  return <div className="error-banner" role="alert">{message}<button type="button" onClick={onDismiss} aria-label="Dismiss">×</button></div>
 }
