@@ -1,6 +1,6 @@
 # Hot-noodles — Premium UI Rebuild V2
 
-Status: Stage 0 audit complete; design-system implementation is next.
+Status: Stage 0 audit complete; Stage 1 design tokens complete; Stage 2 application shell implemented and build-verified.
 Working branch: `ui-rebuild-v2`
 
 ## Rebuild objective
@@ -131,3 +131,22 @@ Migrate one coherent surface at a time. Do not replace the entire stylesheet or 
 ## First implementation target
 
 Create the shared design-token layer and foundational CSS without changing feature behavior. Then migrate the application shell to the new system. Do not start with isolated decorative changes to the feed.
+
+## Progress log
+
+### Stage 0 — Audit
+- Completed source-level audit of the React app, routes, shared components, overlays, styles, and production build configuration.
+- Recorded preservation boundaries and the full screen/component inventory.
+
+### Stage 1 — Design foundation
+- Added `src/design-system.css` with shared brand, surface, typography, spacing, shape, elevation, motion, and responsive layout tokens.
+- Loaded tokens without changing existing component styles or backend behavior.
+
+### Stage 2 — Application shell
+- Replaced the crowded header with a compact, consistent brand/header action layout.
+- Replaced Unicode navigation symbols with a consistent inline SVG icon set.
+- Added a dedicated desktop sidebar and a fixed, safe-area-aware mobile bottom navigation with a central create action.
+- Removed the repeated oversized promotional banner from section headers in favor of a compact page heading.
+- Added responsive layout rules, focus-visible states, and reduced-motion handling.
+- Preserved the existing route IDs and navigation actions.
+- GitHub Actions React build check passed on the latest V2 branch commit.
