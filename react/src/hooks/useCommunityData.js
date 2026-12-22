@@ -15,12 +15,12 @@ async function loadCommunityView(user, view, searchTerm = '', page = 0) {
   if (view === 'discover') {
     // Keep user text out of PostgREST filter syntax and treat LIKE wildcards literally.
     const term = searchTerm.trim().replace(/[(),."\\]/g, ' ').replace(/\s+/g, ' ').replace(/[%_]/g, '\\$&')
-    const pattern = \`%\${term}%\`
+    const pattern = '%' + term + '%'
     let peopleRequest = supabase.from('profiles').select('id,username,display_name,bio,avatar_url,created_at')
       .neq('id', user.id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, to)
     let postsRequest = null
     if (term) {
-      peopleRequest = peopleRequest.or(\`username.ilike.\${pattern},display_name.ilike.\${pattern}\`)
+      peopleRequest = peopleRequest.or('username.ilike.' + pattern + ',display_name.ilike.' + pattern)
       postsRequest = supabase.from('post_feed').select('*').ilike('caption', pattern)
         .order('published_at', { ascending: false }).order('id', { ascending: false }).range(from, to)
     }
