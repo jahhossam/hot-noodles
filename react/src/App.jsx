@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { useAuth } from './contexts/AuthContext'
 import { supabase } from './lib/supabase'
 
 const VIEWS = [
@@ -31,7 +33,7 @@ async function edge(name, body) {
   return payload
 }
 
-function AuthScreen({ onSignedIn }) {
+function AuthScreen() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [status, setStatus] = useState('')
@@ -44,7 +46,6 @@ function AuthScreen({ onSignedIn }) {
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
       if (error) throw error
-      onSignedIn(data.user)
     } catch (error) {
       setStatus(error.message || 'Sign-in failed.')
     } finally {
@@ -222,10 +223,11 @@ function EmptyState({ title, children }) {
 }
 
 export default function App() {
-  const [user, setUser] = useState(null)
-  const [profile, setProfile] = useState(null)
-  const [authReady, setAuthReady] = useState(false)
-  const [view, setView] = useState('feed')
+  const { user, profile, authReady, signOut } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const routeView = location.pathname.slice(1).split('/')[0] || 'feed'
+  const [view, setView] = useState(routeView)
   const [posts, setPosts] = useState([])
   const [likedIds, setLikedIds] = useState(new Set())
   const [savedIds, setSavedIds] = useState(new Set())
@@ -235,41 +237,13 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const loadProfile = useCallback(async activeUser => {
-    const { data, error: queryError } = await supabase.from('profiles').select('*').eq('id', activeUser.id).maybeSingle()
-    if (queryError) throw queryError
-    setProfile(data)
-  }, [])
-
   useEffect(() => {
-    let alive = true
-    supabase.auth.getSession().then(async ({ data, error: sessionError }) => {
-      if (!alive) return
-      if (sessionError) setError(sessionError.message)
-      const activeUser = data.session?.user || null
-      setUser(activeUser)
-      if (activeUser) {
-        try { await loadProfile(activeUser) } catch (loadError) { setError(loadError.message) }
-      }
-      if (alive) setAuthReady(true)
-    })
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      const activeUser = session?.user || null
-      setUser(activeUser)
-      if (!activeUser) {
-        setProfile(null)
-        setPosts([])
-      } else {
-        window.setTimeout(() => {
-          if (alive) loadProfile(activeUser).catch(loadError => setError(loadError.message))
-        }, 0)
-      }
-    })
-    return () => {
-      alive = false
-      listener.subscription.unsubscribe()
+    if (VIEWS.some(item => item.id === routeView)) {
+      setView(routeView)
+    } else {
+      navigate('/feed', { replace: true })
     }
-  }, [loadProfile])
+  }, [routeView, navigate])
 
   const loadView = useCallback(async () => {
     if (!user) return
@@ -333,9 +307,12 @@ export default function App() {
     if (user) loadView()
   }, [user, loadView])
 
-  async function signOut() {
-    const { error: signOutError } = await supabase.auth.signOut()
-    if (signOutError) setError(signOutError.message)
+  async function handleSignOut() {
+    try {
+      await signOut()
+    } catch (signOutError) {
+      setError(signOutError.message || 'Could not sign out.')
+    }
   }
 
   async function toggleLike(postId) {
@@ -425,7 +402,7 @@ export default function App() {
   }
 
   if (!authReady) return <div className="boot-screen"><div className="brand">hot-noodles <span>🍜</span></div><p>Connecting…</p></div>
-  if (!user) return <AuthScreen onSignedIn={setUser} />
+  if (!user) return <AuthScreen />
 
   const displayName = profile?.display_name || profile?.username || 'Member'
 
@@ -435,7 +412,7 @@ export default function App() {
       <div className="top-actions">
         <span className="top-name">{displayName}</span>
         <Avatar url={profile?.avatar_url} name={displayName} />
-        <button className="button button-quiet" onClick={signOut}>Sign out</button>
+        <button className="button button-quiet" onClick={handleSignOut}>Sign out</button>
       </div>
     </header>
     <div className="app-layout">
@@ -446,7 +423,7 @@ export default function App() {
           <span>{profile?.username ? `@${profile.username}` : 'Hot-noodles member'}</span>
         </div>
         <nav className="nav-list" aria-label="Main navigation">
-          {VIEWS.map(item => <button key={item.id} className={view === item.id ? 'nav-item active' : 'nav-item'} onClick={() => setView(item.id)}>
+          {VIEWS.map(item => <button key={item.id} className={view === item.id ? 'nav-item active' : 'nav-item'} onClick={() => navigate(`/${item.id}`)}>
             <span className="nav-icon">{item.icon}</span>{item.label}
           </button>)}
         </nav>
