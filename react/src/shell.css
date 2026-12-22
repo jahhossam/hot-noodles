@@ -397,3 +397,12 @@
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Keep the two-column shell fluid between tablet and standard desktop widths. */
+@media (min-width: 901px) and (max-width: 1024px) {
+  .hn-app-frame {
+    width: min(100% - 40px, 900px);
+    grid-template-columns: 190px minmax(0, 660px);
+    gap: 24px;
+  }
+}
