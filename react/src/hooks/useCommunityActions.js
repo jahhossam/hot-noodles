@@ -88,9 +88,57 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
     }
   }
 
+  async function editCaption(postId, caption) {
+    const { data, error } = await supabase.from('posts').update({ caption: caption.trim() })
+      .eq('id', postId).eq('owner_id', user.id).select('id,caption').maybeSingle()
+    if (error) throw error
+    if (!data) throw new Error('Post not found or you do not own it.')
+    updateCachedPosts(previous => previous.map(post => post.id === postId ? { ...post, caption: data.caption } : post))
+  }
+
+  async function editBoostTarget(postId, target) {
+    const { data, error } = await supabase.from('posts').update({ boost_threshold: target })
+      .eq('id', postId).eq('owner_id', user.id)
+      .select('id,boost_threshold,boost_total,image_unlocked_at').maybeSingle()
+    if (error) throw error
+    if (!data) throw new Error('Post not found or you do not own it.')
+    updateCachedPosts(previous => previous.map(post => post.id === postId
+      ? { ...post, boost_threshold: Number(data.boost_threshold), boost_total: Number(data.boost_total), image_unlocked_at: data.image_unlocked_at }
+      : post))
+  }
+
+  async function deletePost(postId, mediaId) {
+    const { data: media, error: mediaError } = await supabase.from('media_objects')
+      .select('id,bucket_name,object_key,storage_provider,owner_id')
+      .eq('id', mediaId).eq('owner_id', user.id).maybeSingle()
+    if (mediaError) throw mediaError
+    if (!media) throw new Error('Could not verify ownership of this post’s media.')
+    const { count: referenceCount, error: referenceError } = await supabase.from('posts')
+      .select('id', { count: 'exact', head: true }).eq('media_id', mediaId)
+    if (referenceError) throw referenceError
+    const { data: deleted, error: deleteError } = await supabase.from('posts').delete()
+      .eq('id', postId).eq('owner_id', user.id).select('id').maybeSingle()
+    if (deleteError) throw deleteError
+    if (!deleted) throw new Error('Post not found or you do not own it.')
+    updateCachedCommunity(previous => ({ ...previous, posts: (previous.posts || []).filter(post => post.id !== postId) }))
+    await queryClient.invalidateQueries({ queryKey: communityKeys.all(user.id) })
+    if (referenceCount === 1 && media.storage_provider === 'supabase') {
+      const { error: storageError } = await supabase.storage.from(media.bucket_name).remove([media.object_key])
+      if (storageError) {
+        setError('Post deleted, but its unused media file still needs storage cleanup.')
+        return
+      }
+      const { error: recordError } = await supabase.from('media_objects').delete()
+        .eq('id', mediaId).eq('owner_id', user.id)
+      if (recordError) setError('Post deleted, but its media record still needs cleanup.')
+    } else if (referenceCount === 1) {
+      setError('Post deleted. Its external media provider still needs cleanup.')
+    }
+  }
+
   function updateCommentCount(postId, count) {
     updateCachedPosts(previous => previous.map(post => post.id === postId ? { ...post, comment_count: count } : post))
   }
 
-  return { toggleLike, toggleSave, boostPost, toggleFollow, updateCommentCount }
+  return { toggleLike, toggleSave, boostPost, toggleFollow, editCaption, editBoostTarget, deletePost, updateCommentCount }
 }
