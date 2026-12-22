@@ -158,3 +158,11 @@
 .photo-viewer-stage img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:5px}
 .photo-viewer-error{align-self:center;color:#ffc2ad;font-size:11px;margin:0 0 8px}
 @media(max-width:480px){.photo-viewer{padding:9px}.photo-viewer-toolbar{min-height:40px}.photo-viewer-download{padding:8px 10px}.photo-viewer-stage{padding:8px 0}}
+
+.discover-results-group{display:grid;gap:10px}
+.discover-results-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 2px 2px}
+.discover-results-heading h3{font:600 16px 'Space Grotesk',sans-serif;letter-spacing:-.3px;margin:0}
+.discover-results-heading span,.discover-no-results{font-size:11px;color:var(--muted)}
+.discover-no-results{padding:12px 4px;margin:0}
+.discover-post-results{margin-top:12px}
+.discover-post-results .post-card{width:100%}
