@@ -28,12 +28,13 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [search])
 
-  const { data: communityData, isLoading: loading, error: queryError, refetch: loadView } = useCommunityData(user, view, debouncedSearch)
-  const posts = communityData?.posts || []
-  const people = communityData?.people || []
-  const likedIds = new Set(communityData?.likedIds || [])
-  const savedIds = new Set(communityData?.savedIds || [])
-  const followingIds = new Set(communityData?.followingIds || [])
+  const { data: communityData, isLoading: loading, error: queryError, refetch: loadView, fetchNextPage, hasNextPage, isFetchingNextPage } = useCommunityData(user, view, debouncedSearch)
+  const pages = communityData?.pages || []
+  const posts = pages.flatMap(page => page.posts || [])
+  const people = pages.flatMap(page => page.people || [])
+  const likedIds = new Set(pages.flatMap(page => page.likedIds || []))
+  const savedIds = new Set(pages.flatMap(page => page.savedIds || []))
+  const followingIds = new Set(pages.flatMap(page => page.followingIds || []))
   const [selectedProfileId, setSelectedProfileId] = useState(null)
   const [composerOpen, setComposerOpen] = useState(false)
   const [profileSettingsOpen, setProfileSettingsOpen] = useState(false)
@@ -73,7 +74,7 @@ export default function App() {
       <main className="main-content">
         <CommunitySectionHeader view={view} loading={loading} onRefresh={() => loadView()} />
         <ErrorBanner message={error} onDismiss={() => setError('')} />
-        {view === 'discover' ? <DiscoverPage people={people} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} onOpenProfile={setSelectedProfileId} loading={loading} /> : <CommunityFeedPage view={view} posts={posts} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onOpenProfile={setSelectedProfileId} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} />}
+        {view === 'discover' ? <DiscoverPage people={people} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} onOpenProfile={setSelectedProfileId} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={() => fetchNextPage()} /> : <CommunityFeedPage view={view} posts={posts} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onOpenProfile={setSelectedProfileId} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={() => fetchNextPage()} />}
         {loading && <p className="loading-note">Loading {VIEWS.find(item => item.id === view)?.label.toLowerCase()}…</p>}
       </main>
     </div>
