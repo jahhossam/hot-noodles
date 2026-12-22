@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCommunityData, communityKeys } from './hooks/useCommunityData'
@@ -302,6 +302,7 @@ export default function App() {
         savedIds: wasSaved ? previous.savedIds.filter(id => id !== postId) : [...previous.savedIds, postId],
         posts: wasSaved && view === 'saved' ? previous.posts.filter(post => post.id !== postId) : previous.posts,
       }))
+      await queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'saved') })
     } catch (actionError) {
       setError(actionError.message || 'Could not update saved moments.')
     }
@@ -341,6 +342,7 @@ export default function App() {
         ...previous,
         followingIds: wasFollowing ? previous.followingIds.filter(id => id !== memberId) : [...previous.followingIds, memberId],
       }))
+      await queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'following') })
     } catch (followError) {
       setError(followError.message || 'Could not update follow.')
     }
