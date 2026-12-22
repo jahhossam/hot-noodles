@@ -124,7 +124,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
   })
 
   return <section className="member-profile-page" aria-labelledby="member-profile-title">
-      <button className="button button-light member-profile-back" onClick={onClose}>← Back to community</button>
+      <button type="button" className="button button-light member-profile-back" onClick={onClose}>← Back to community</button>
       <div className="member-profile-page-card">
       <header className="member-profile-dialog-header">
         <div><span className="eyebrow">COMMUNITY PROFILE</span><h1 id="member-profile-title">Member profile</h1></div>
@@ -141,7 +141,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
             </div>
           </div>
           {data.profile.bio && <p className="member-profile-bio">{data.profile.bio}</p>}
-          {memberId !== viewerId && <button className={data.isFollowing ? 'button button-light member-follow-button' : 'button button-primary member-follow-button'} disabled={followMutation.isPending} onClick={() => followMutation.mutate(data.isFollowing)}>
+          {memberId !== viewerId && <button type="button" className={data.isFollowing ? 'button button-light member-follow-button' : 'button button-primary member-follow-button'} disabled={followMutation.isPending} onClick={() => followMutation.mutate(data.isFollowing)}>
             {followMutation.isPending ? 'Updating…' : data.isFollowing ? 'Following' : 'Follow'}
           </button>}
         </div>
@@ -162,7 +162,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
             : <p className="member-profile-message">No published moments yet.</p>}
         </div>
         {momentsError && <p className="member-profile-message error-text">{momentsError}</p>}
-        {hasMoreMoments && <button className="button button-light member-load-more" onClick={loadMoreMoments} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more moments'}</button>}
+        {hasMoreMoments && <button type="button" className="button button-light member-load-more" onClick={loadMoreMoments} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more moments'}</button>}
       </>}
       </div>
     </section>
