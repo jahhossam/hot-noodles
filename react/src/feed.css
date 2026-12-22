@@ -79,7 +79,7 @@
   border-radius: var(--hn-radius-pill);
   background: var(--hn-brand-soft);
   color: var(--hn-brand-hover);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -352,7 +352,7 @@
 .comment-row .avatar { width: 34px; height: 34px; flex: 0 0 34px; font-size: 11px; }
 .comment-copy { min-width: 0; flex: 1; display: grid; grid-template-columns: auto 1fr; gap: 4px 9px; }
 .comment-copy strong { color: var(--hn-text-primary); font-size: 11px; }
-.comment-copy span { color: var(--hn-text-muted); font-size: 9px; align-self: center; }
+.comment-copy span { color: var(--hn-text-muted); font-size: 10px; align-self: center; }
 .comment-copy p { grid-column: 1 / -1; margin: 2px 0 0; color: var(--hn-text-secondary); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
 .comment-delete { border: 0; padding: 5px; background: transparent; color: var(--hn-danger); font: 600 10px var(--hn-font-body); cursor: pointer; }
 .comment-form { display: flex; gap: 8px; margin-top: 16px; }
@@ -423,9 +423,9 @@
   .post-profile-trigger { gap: 9px; }
   .post-profile-trigger .avatar { width: 40px; height: 40px; flex-basis: 40px; }
   .post-owner strong { font-size: 12px; }
-  .post-owner span { max-width: 45vw; font-size: 9px; }
+  .post-owner span { max-width: 45vw; font-size: 10px; }
   .post-owner-menu-wrap { gap: 4px; }
-  .you-tag { padding: 5px 7px; font-size: 8px; }
+  .you-tag { padding: 5px 7px; font-size: 10px; }
   .post-owner-menu summary { width: 31px; height: 31px; }
   .post-media { min-height: 140px; border-radius: 13px; }
   .post-image { max-height: 72vh; }
@@ -442,7 +442,7 @@
   .post-card { padding: 11px; }
   .post-owner span { max-width: 39vw; }
   .you-tag { display: none; }
-  .action-button { padding: 0 7px; font-size: 9px; }
+  .action-button { padding: 0 7px; font-size: 10px; }
   .post-actions { gap: 1px; }
 }
 
