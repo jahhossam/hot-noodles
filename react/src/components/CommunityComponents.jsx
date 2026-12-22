@@ -26,7 +26,7 @@ async function edge(name, body) {
 }
 
 
-export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile }) {
+export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile, onEditCaption, onEditBoostTarget, onDeletePost }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
   const [busy, setBusy] = useState('')
@@ -57,6 +57,41 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
   useEffect(() => {
     if (commentsQuery.data) onCommentCountChange(post.id, commentsQuery.data.length)
   }, [commentsQuery.data, post.id])
+
+  async function editCaption() {
+    const existing = post.caption || ''
+    const next = window.prompt('Edit your caption (maximum 1,200 characters):', existing)
+    if (next === null) return
+    const caption = next.trim()
+    if (caption.length > 1200) { setCommentStatus('Captions can contain up to 1,200 characters.'); return }
+    if (caption === existing) return
+    setBusy('edit')
+    try { await onEditCaption(post.id, caption) }
+    catch (error) { setCommentStatus(error.message || 'Could not update caption.') }
+    finally { setBusy('') }
+  }
+
+  async function editBoostTarget() {
+    const current = Math.max(1, Number(post.boost_threshold) || 1)
+    const raw = window.prompt('How many boosts should unlock this image? Enter a number from 1 to 1,000,000:', String(current))
+    if (raw === null) return
+    if (!/^\\d+$/.test(raw.trim())) { setCommentStatus('Enter a whole number between 1 and 1,000,000.'); return }
+    const target = Number(raw.trim())
+    if (!Number.isSafeInteger(target) || target < 1 || target > 1000000) { setCommentStatus('The target must be between 1 and 1,000,000 boosts.'); return }
+    if (target === current) return
+    setBusy('target')
+    try { await onEditBoostTarget(post.id, target) }
+    catch (error) { setCommentStatus(error.message || 'Could not update the boost target.') }
+    finally { setBusy('') }
+  }
+
+  async function deleteOwnedPost() {
+    if (!window.confirm('Delete this post permanently? Its comments, likes, saves and boost records will also be removed. This cannot be undone.')) return
+    setBusy('delete')
+    try { await onDeletePost(post.id, post.media_id) }
+    catch (error) { setCommentStatus(error.message || 'Could not delete this post.') }
+    finally { setBusy('') }
+  }
 
   async function submitComment(event) {
     event.preventDefault()
@@ -97,7 +132,14 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
           <span>{post.username ? `@${post.username} · ` : ''}{post.published_at ? new Date(post.published_at).toLocaleDateString() : 'Shared moment'}</span>
         </span>
       </button>
-      {post.owner_id === currentUserId && <span className="you-tag">You</span>}
+      {post.owner_id === currentUserId && <>
+        <span className="you-tag">You</span>
+        <div className="post-owner-actions">
+          <button className="owner-action-button" disabled={Boolean(busy)} onClick={editCaption}>Edit</button>
+          {post.visibility === 'locked' && <button className="owner-action-button" disabled={Boolean(busy)} onClick={editBoostTarget}>Edit target</button>}
+          <button className="owner-action-button danger" disabled={Boolean(busy)} onClick={deleteOwnedPost}>{busy === 'delete' ? 'Deleting…' : 'Delete'}</button>
+        </div>
+      </>}
     </header>
     <div className={`post-media ${locked ? 'post-locked' : ''}`}>
       {locked ? <div className="locked-content">
