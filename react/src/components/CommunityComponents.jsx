@@ -26,7 +26,7 @@ async function edge(name, body) {
 }
 
 
-export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onToggleSave, onBoost, onCommentCountChange }) {
+export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
   const [busy, setBusy] = useState('')
@@ -90,11 +90,13 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
 
   return <article className="post-card">
     <header className="post-header">
-      <Avatar url={post.avatar_url} name={ownerName} />
-      <div className="post-owner">
-        <strong>{ownerName}</strong>
-        <span>{post.username ? `@${post.username} · ` : ''}{post.published_at ? new Date(post.published_at).toLocaleDateString() : 'Shared moment'}</span>
-      </div>
+      <button type="button" className="post-profile-trigger" onClick={() => onOpenProfile?.(post.owner_id)} aria-label={`Open ${ownerName}'s profile`}>
+        <Avatar url={post.avatar_url} name={ownerName} />
+        <span className="post-owner">
+          <strong>{ownerName}</strong>
+          <span>{post.username ? `@${post.username} · ` : ''}{post.published_at ? new Date(post.published_at).toLocaleDateString() : 'Shared moment'}</span>
+        </span>
+      </button>
       {post.owner_id === currentUserId && <span className="you-tag">You</span>}
     </header>
     <div className={`post-media ${locked ? 'post-locked' : ''}`}>
