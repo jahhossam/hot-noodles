@@ -304,7 +304,7 @@ async function handle(request, response) {
   try {
     const url = new URL(request.url, "http://" + HOST + ":" + PORT);
     auditContext = classifyAccessRequest(request.method, url.pathname);
-    if (url.pathname.startsWith("/api/") && !/^\\/api\\/creators\\/[^/]+\\/library$/.test(url.pathname)) await authenticateApiRequest(request);
+    if (url.pathname.startsWith("/api/") && !/^\/api\/creators\/[^/]+\/library$/.test(url.pathname)) await authenticateApiRequest(request);
 
     if (request.method === "GET" && url.pathname === "/__local/player") {
       const actor = url.searchParams.get("actor") || "member-1";
