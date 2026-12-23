@@ -259,3 +259,45 @@ button:disabled { cursor: not-allowed; }
   .hn-management-heading h2 { font-size: 19px; }
   .hn-management-actions button { min-height: 46px; }
 }
+
+
+/* Shared action buttons — keep secondary pages aligned with the V2 design system. */
+.button {
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--hn-radius-pill);
+  padding: 0 16px;
+  font: 700 12px/1 var(--hn-font-body);
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+.button-primary {
+  border-color: var(--hn-brand);
+  background: var(--hn-brand);
+  color: #fff;
+  box-shadow: 0 4px 12px rgb(241 91 69 / 16%);
+}
+.button-primary:hover:not(:disabled) {
+  border-color: var(--hn-brand-hover);
+  background: var(--hn-brand-hover);
+  box-shadow: 0 6px 16px rgb(241 91 69 / 21%);
+}
+.button-light {
+  border-color: var(--hn-border);
+  background: var(--hn-surface);
+  color: var(--hn-text-secondary);
+}
+.button-light:hover:not(:disabled) {
+  border-color: var(--hn-border-strong);
+  background: var(--hn-surface-subtle);
+  color: var(--hn-text-primary);
+}
+.button-quiet {
+  background: transparent;
+  color: var(--hn-text-muted);
+}
+.button:focus-visible { outline: 3px solid rgb(241 91 69 / 32%); outline-offset: 2px; }
+.button:disabled { opacity: .55; cursor: not-allowed; box-shadow: none; }
