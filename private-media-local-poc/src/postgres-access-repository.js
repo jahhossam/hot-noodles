@@ -247,7 +247,16 @@ export class PostgresAccessRepository {
       );
       const previous = selected.rows[0];
       if (!previous || previous.viewer_id !== actorId || previous.creator_id !== creatorId ||
-          previous.state !== "active" || !sessionIsLive(previous, now)) return null;
+          previous.state !== "active") return null;
+      if (!sessionIsLive(previous, now)) {
+        await client.query(
+          `UPDATE private_media.playback_sessions
+           SET state = 'expired', expired_at = $2
+           WHERE id = $1 AND state = 'active'`,
+          [previousSessionId, now],
+        );
+        return null;
+      }
       if (replacement.actorId !== actorId || replacement.creatorId !== creatorId ||
           replacement.assetId !== previous.asset_id ||
           iso(replacement.absoluteExpiresAt) !== iso(previous.absolute_expires_at)) {
