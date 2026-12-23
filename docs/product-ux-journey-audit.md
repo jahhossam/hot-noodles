@@ -43,7 +43,7 @@
 - At mobile widths, CSS hides the Edit Profile and Sign Out header buttons.
 - The own-profile page has no replacement Edit Profile or Sign Out controls.
 - The account avatar still opens the own profile, but the profile page does not expose the profile editor.
-- Therefore, on mobile there is no visible path to Edit Profile or Sign Out in the inspected production UI.
+- Therefore, on mobile there was no visible path to Edit Profile or Sign Out in the inspected production baseline. A focused fix is now staged separately in draft PR #7; it is not in production until reviewed and merged.
 
 **Other navigation gaps**
 - There is no dedicated settings centre or settings route.
