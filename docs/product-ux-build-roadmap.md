@@ -354,6 +354,8 @@ These items are intentionally postponed until the dedicated administrator consol
 
 - [Private Media — Migration-by-Migration Security and Release Sequence](private-media-migration-by-migration-sequence.md) — ordered schema, upload, job/outbox, moderation, entitlement, View Once, Storage and function migrations, plus a separate hardening plan for existing photo/social tables.
 
+- [PR #4 / PR #7 — Migration Collision and Dependency Reconciliation](pr4-pr7-migration-reconciliation.md) — read-only live FK check, duplicate version resolution, migration dependency order, deferred trust badges, and shared React-file integration conflicts.
+
 ## 4. Prioritization rules
 
 1. Complete missing core journeys before adding peripheral features.
