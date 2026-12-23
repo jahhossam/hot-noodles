@@ -3,6 +3,8 @@
 > **Current data-model and orchestration contract — 2026-12-23:** For the Supabase-private-Storage architecture, use the **Production Data Model and Job Orchestration** appendix at the end of this document as the current reference for Creator Library storage objects, upload sessions, processing assets/outputs, durable jobs, transactional outbox, worker leases/fencing, moderation and publication. This document supersedes conflicting Telegram-origin entities and Telegram transfer jobs in older proposals. The older material below is retained as historical context; do not implement superseded Telegram-specific details. No schema, queue, worker, bucket or production change is authorized.
 
 # Hot-noodles Private Media — Logical Data Model and Schema Dependency Map
+> **Authorization implementation reference — 2026-12-23:** The current grants/RLS/API/Storage access contract is in [Private Media — RLS and Authorization Policy Matrix](private-media-rls-authorization-policy-matrix.md). The logical entities below are proposed only; do not create tables or policies until the implementation sequence and owner approval are complete.
+
 
 **Status:** Proposed logical schema; not SQL and not production-approved  
 **Date:** 2026-12-23  
