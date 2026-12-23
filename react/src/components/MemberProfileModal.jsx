@@ -20,13 +20,15 @@ async function requestSignedMedia(mediaId) {
   })
   const payload = await response.json()
   if (!response.ok) throw new Error(payload.error || 'Media is unavailable.')
-  return payload.signed_url
+  return { full: payload.signed_url, thumbnail: payload.thumbnail_url || null }
 }
 
 function MemberMoment({ moment, ownerView }) {
   const cardRef = useRef(null)
   const [nearViewport, setNearViewport] = useState(false)
   const [imageUrl, setImageUrl] = useState('')
+  const [thumbnailUrl, setThumbnailUrl] = useState('')
+  const [thumbnailFailed, setThumbnailFailed] = useState(false)
   const [imageError, setImageError] = useState('')
   const [viewerOpen, setViewerOpen] = useState(false)
   const unlocked = ownerView || Boolean(moment.image_unlocked_at) || moment.visibility === 'public' ||
@@ -54,10 +56,17 @@ function MemberMoment({ moment, ownerView }) {
   useEffect(() => {
     let cancelled = false
     setImageUrl('')
+    setThumbnailUrl('')
+    setThumbnailFailed(false)
     setImageError('')
     if (!nearViewport || !unlocked || !moment.media_id) return undefined
     requestSignedMedia(moment.media_id)
-      .then(url => { if (!cancelled) setImageUrl(url) })
+      .then(urls => {
+        if (!cancelled) {
+          setImageUrl(urls.full)
+          setThumbnailUrl(urls.thumbnail)
+        }
+      })
       .catch(error => { if (!cancelled) setImageError(error.message || 'Media unavailable.') })
     return () => { cancelled = true }
   }, [moment.media_id, nearViewport, unlocked])
@@ -65,7 +74,16 @@ function MemberMoment({ moment, ownerView }) {
   return <article ref={cardRef} className="member-moment">
     {unlocked && imageUrl
       ? <button type="button" className="member-moment-media" onClick={() => setViewerOpen(true)} aria-label="Open moment">
-          <img src={imageUrl} alt="" loading="lazy" decoding="async" />
+          <img
+            src={thumbnailUrl && !thumbnailFailed ? thumbnailUrl : imageUrl}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onError={() => {
+              if (thumbnailUrl && !thumbnailFailed) setThumbnailFailed(true)
+              else setImageError('Image unavailable.')
+            }}
+          />
           <span className="member-moment-open-hint">View</span>
         </button>
       : <div className={`member-moment-cover ${unlocked ? 'is-loading' : 'is-locked'}`}>
