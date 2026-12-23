@@ -113,6 +113,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['profile-viewer-like', viewerId, activePostId] })
+      await queryClient.invalidateQueries({ queryKey: ['profile-viewer-like-count', activePostId] })
       await queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) })
       setViewerActionMessage(likedQuery.data ? 'Like removed.' : 'You liked this moment.')
     },
