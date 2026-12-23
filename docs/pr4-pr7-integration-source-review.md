@@ -101,6 +101,10 @@ Static source inspection confirmed all 18 lock checks, the table ACL revocations
 
 The PL/pgSQL follow-request functions refer to `private.account_can_write`, which is created in the immediately following account-deletion-lock migration. Their EXECUTE grants are withheld until that helper exists. The full ordered migration set still needs isolated SQL validation before release.
 
+## Remaining privacy decision
+
+The profile-banner UI issues Supabase signed URLs with a 1,800-second lifetime in both the owner settings preview and the member-profile data hook. The Storage RLS policy is checked when the signed URL is issued; a previously issued URL remains usable until it expires, even if the viewer is unfollowed or the profile becomes private in the meantime. This creates a potential 30-minute revocation delay for banner images. No change has been made because the acceptable revocation window is a product/security decision. If faster revocation is required, shorten the signed-URL lifetime (with corresponding refresh behavior) or serve banners through an authorization-checking proxy.
+
 ## Required sequence before integration PR or release
 
 1. Preserve the migration order: media cleanup, private-account visibility, account-deletion lock, then media-upload reservations and the profile feature migrations in timestamp order.
