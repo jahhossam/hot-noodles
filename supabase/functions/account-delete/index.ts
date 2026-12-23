@@ -182,51 +182,30 @@ Deno.serve(async (req: Request) => {
     return response({ error: 'Type "DELETE" to confirm permanent account deletion.' }, 400);
   }
 
-  // Install the durable lock before any destructive work. The lock table is
-  // not exposed to anon/authenticated clients; only this server-side admin client
-  // can create, inspect, or release it.
-  const { data: currentLock, error: lockLookupError } = await admin
-    .from("account_deletion_locks")
-    .select("requested_at")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (lockLookupError) {
-    return response({ error: "Could not safely inspect the account deletion lock." }, 503);
+  // Install the durable lock through the database serialization function.
+  // It takes the same profiles row lock as upload reservation/confirmation,
+  // then returns a drain deadline covering both legacy tokens and all confirmed
+  // reservations. Direct table inserts here would reintroduce the race.
+  const { data: deletionRows, error: deletionStartError } = await admin.rpc(
+    "begin_account_deletion",
+    { p_user_id: userId },
+  );
+  const deletionState = Array.isArray(deletionRows) ? deletionRows[0] : null;
+  if (deletionStartError || !deletionState?.requested_at || !deletionState?.drain_until) {
+    return response({ error: "Could not safely lock this account for deletion. Retry shortly." }, 503);
   }
 
-  let deletionRequestedAt = currentLock?.requested_at as string | undefined;
-  if (!deletionRequestedAt) {
-    const { error: createLockError } = await admin
-      .from("account_deletion_locks")
-      .insert({ user_id: userId });
-    if (createLockError && createLockError.code !== "23505") {
-      return response({ error: "Could not safely lock this account for deletion. Retry shortly." }, 503);
-    }
-    const { data: confirmedLock, error: confirmLockError } = await admin
-      .from("account_deletion_locks")
-      .select("requested_at")
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (confirmLockError || !confirmedLock?.requested_at) {
-      return response({ error: "Could not confirm the account deletion lock. Retry shortly." }, 503);
-    }
-    deletionRequestedAt = confirmedLock.requested_at;
+  const drainUntilMs = new Date(deletionState.drain_until).getTime();
+  const remainingDrainSeconds = Math.ceil((drainUntilMs - Date.now()) / 1000);
+  if (!Number.isFinite(drainUntilMs)) {
+    return response({ error: "Could not confirm the upload safety deadline. Retry shortly." }, 503);
   }
-
-  // Existing signed upload tokens can remain usable for up to two hours, and a
-  // TUS upload session can remain resumable for up to 24 hours. Keep the account
-  // frozen for 26 hours before cleanup so an older in-flight upload cannot race
-  // the final Storage sweep and recreate an object after it has been removed.
-  const UPLOAD_DRAIN_SECONDS = 26 * 60 * 60;
-  const lockAgeSeconds = Math.floor((Date.now() - new Date(deletionRequestedAt).getTime()) / 1000);
-  if (!Number.isFinite(lockAgeSeconds) || lockAgeSeconds < UPLOAD_DRAIN_SECONDS) {
+  if (remainingDrainSeconds > 0) {
     return response({
       pending: true,
       retryable: true,
-      retry_after_seconds: Number.isFinite(lockAgeSeconds)
-        ? Math.max(60, UPLOAD_DRAIN_SECONDS - Math.max(0, lockAgeSeconds))
-        : UPLOAD_DRAIN_SECONDS,
-      error: "Account access is locked. Existing resumable uploads must expire before permanent cleanup can safely finish.",
+      retry_after_seconds: Math.max(60, remainingDrainSeconds),
+      error: "Account access is locked. Existing and recently issued upload sessions must expire before permanent cleanup can safely finish.",
     }, 202);
   }
 
