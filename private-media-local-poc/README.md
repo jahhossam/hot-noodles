@@ -466,3 +466,25 @@ Privacy boundaries:
 ## Explicitly not done
 
 No automated tests, runtime checks, lint, build or server execution have been run. No Supabase project, bucket, table, policy, migration, Edge Function, gateway, worker, queue, paid service or production resource has been created or changed.
+
+## PostgreSQL-backed local gateway experiment
+
+The gateway can optionally use the PostgreSQL access repository instead of its default in-memory repository. This remains an isolated local/CI proof of concept; it is not connected to the live Hot-noodles Supabase project and is not a production deployment.
+
+Install the pinned local test driver and prepare a disposable PostgreSQL 17 database:
+
+```sh
+cd private-media-local-poc
+npm install --no-save pg@8.16.3
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/postgres-local-schema.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/postgres-local-seed.sql
+ACCESS_REPOSITORY=postgres DATABASE_URL="$DATABASE_URL" npm start
+```
+
+The schema and seed scripts contain only the local POC's minimal membership and playback-session tables plus synthetic demo identities. They are not Supabase migrations, do not create billing or creator-payment data, and must not be applied to the live project.
+
+When `ACCESS_REPOSITORY=postgres`, the server requires `DATABASE_URL`, dynamically loads the optional `pg` driver, checks database connectivity at startup, and uses PostgreSQL for membership and playback-session reads/writes. The default remains the dependency-free in-memory adapter. The local gateway does not automatically create or migrate database tables.
+
+Every native media GET, HEAD or Range request now calls the repository's atomic `authorizePlaybackRequest` operation. That operation checks the current creator-scoped membership and session/asset/viewer binding, then advances only the idle expiry in the same database transaction. It does not rely solely on the session's earlier creation-time entitlement check. Membership suspension/revocation updates the membership and revokes matching playback sessions transactionally.
+
+CI runs `scripts/smoke-postgres-gateway.mjs` against a disposable PostgreSQL 17 service. It creates a playback session, restarts the gateway process, proves the same HttpOnly cookie can still retrieve an authenticated byte range from the persisted session, suspends the membership, then verifies that the next media request is denied and the database session is revoked. This is a local integration proof only; it does not prove Supabase schema/RLS compatibility, hosted networking, multi-region behavior, Android playback or production capacity.
