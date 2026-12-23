@@ -278,7 +278,7 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 - `GET /api/assets/:assetId` (owner-only lifecycle status)
 - `GET /api/creators/:creatorId/library` (public creator/library discovery only)
 - `GET /api/creators/:creatorId/library/catalogue` (active member or owner only)
-- `GET /api/creators/:creatorId/access-audit` (creator-owner only; paginated access decisions)
+- `GET /api/creators/:creatorId/access-audit` (creator-owner only; paginated access decisions)\n- `POST /api/creators/:creatorId/library/:assetId/reports` (signed-in user; private report submission)\n- `GET /api/reports/:reportId` (reporter-only status)\n- `GET /api/moderation/reports` (moderator-only queue)\n- `GET /api/moderation/reports/:reportId` (moderator-only detail)\n- `POST /api/moderation/reports/:reportId/review` (moderator-only review)
 - `GET|HEAD /media/library/:assetId/thumbnail` (active member or owner only)
 - `POST /api/assets/:assetId/download-permission` (owner-only per-video download toggle)
 - `POST /api/creators/:creatorId/library/:assetId/downloads` (active member; issues a five-minute download authorization)
@@ -300,3 +300,43 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 ## Explicitly not done
 
 No automated tests, runtime checks, lint, build or server execution have been run. No Supabase project, bucket, table, policy, migration, Edge Function, gateway, worker, queue, paid service or production resource has been created or changed.
+
+
+## Private Creator Library reports and moderation
+
+A signed-in demo account can submit one open report per Creator Library video. Reports require a category and a 20–2,000 character explanation. Optional evidence references are limited to five internal reference IDs; the mock does not accept or copy media bytes or fetch external URLs.
+
+Supported categories:
+- `copyright_or_rights`
+- `privacy_or_consent`
+- `harmful_or_illegal_content`
+- `impersonation_or_fraud`
+- `other`
+
+Submit a private report:
+```sh
+curl -X POST -H 'X-Demo-User: member-1' -H 'Content-Type: application/json' \\
+  -d '{"category":"copyright_or_rights","explanation":"I believe this video uses material I own without permission."}' \\
+  http://localhost:4179/api/creators/owner-1/library/library-video-a/reports
+```
+
+The reporter can retrieve only their own status:
+```sh
+curl -H 'X-Demo-User: member-1' http://localhost:4179/api/reports/<report-id>
+```
+
+Only the synthetic `moderator-1` identity can access the moderation queue or review reports:
+```sh
+curl -H 'X-Demo-User: moderator-1' http://localhost:4179/api/moderation/reports
+curl -H 'X-Demo-User: moderator-1' -H 'Content-Type: application/json' \\
+  -d '{"status":"triaged","internalReviewNote":"Evidence requires review."}' \\
+  http://localhost:4179/api/moderation/reports/<report-id>/review
+```
+
+The report lifecycle is `submitted → triaged → actioned/dismissed`. An actioned report requires a resolution action: `no_content_change`, `content_removed` or `referred_for_follow_up`. `content_removed` immediately marks the local asset removed and revokes active View Once claims, Creator Library playback sessions and download grants where applicable. Closed reports cannot be changed in this mock.
+
+Privacy boundaries:
+- The reported creator has no report-list or report-detail endpoint and cannot see who reported them.
+- Reporters can see only their own status and an optional moderator-written reporter message; internal notes and reviewer identity remain private.
+- Moderators can view reporter identity and evidence references for investigation.
+- This is a synthetic local workflow, not a real trust-and-safety console, legal notice-and-takedown process, appeals process or production moderation system. Production requires real role-based authorization, secure evidence handling, retention controls, abuse/rate controls, auditability and documented escalation/appeal procedures.
