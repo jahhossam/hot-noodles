@@ -38,7 +38,7 @@ export async function sendMedia(request, response, asset, { storage, attachment 
     return;
   }
 
-  const stream = await storage.createReadStream(asset.objectKey, { start, end, highWaterMark: 64 * 1024 });
+  const stream = await storage.createReadStream(asset.objectKey, { start, end, partial: Boolean(range), highWaterMark: 64 * 1024 });
   const stopOnDisconnect = () => {
     if (!response.writableEnded) stream.destroy();
   };
