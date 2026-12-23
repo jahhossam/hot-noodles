@@ -13,7 +13,8 @@ This register converts unresolved product, commercial and operational choices in
 
 | Area | Current status | Blocks |
 |---|---|---|
-| Launch market and currency | Open | Offer/pricing schema, checkout |
+| Launch market | Approved: Uganda-only initial pilot | Launch-market assumptions and payment-provider research |
+| Currency | Open | Offer/pricing schema, checkout |
 | Membership billing model | Open | Plans, renewal and entitlement transitions |
 | Offer structure | Recommendation available | Creator offer UI and schema |
 | Payment provider | Open; compare candidates | Checkout and webhook integration |
@@ -34,10 +35,10 @@ This register converts unresolved product, commercial and operational choices in
 ### D01 — Launch market
 
 - **Question:** Which country or countries can creators and members use at launch?
-- **Recommended starting point:** Uganda-first pilot, with the data model designed to support additional countries later.
-- **Options:** Uganda only; Uganda plus named East African markets; broader international launch.
-- **Consequences:** Payment rails, currency display, tax/legal review, creator verification, support and payout availability.
-- **Status:** OPEN — recommendation only.
+- **Approved value:** Uganda only for the initial launch/pilot. Keep the architecture extensible so additional countries can be added deliberately later; this approval does not authorize an East African or international launch.
+- **Options considered:** Uganda only; Uganda plus named East African markets; broader international launch.
+- **Consequences:** Initial payment-rail research, currency and pricing work, tax/legal review, creator eligibility and support should be scoped to Uganda. Expansion requires a separate product/operational review.
+- **Status:** APPROVED by the product owner on 2026-12-23.
 
 ### D02 — Currency
 
@@ -163,7 +164,7 @@ No decisions in this document are approved merely because a recommendation is sh
 
 | ID | Decision | Status | Approved value | Approval date |
 |---|---|---|---|---|
-| D01 | Launch market | Open | — | — |
+| D01 | Launch market | Approved | Uganda-only initial launch/pilot; architecture remains extensible | 2026-12-23 |
 | D02 | Currency | Open | — | — |
 | D03 | Billing model | Open | — | — |
 | D04 | Offer structure | Open | — | — |
@@ -197,6 +198,6 @@ Blocked until approval:
 
 ## 7. Next gate
 
-The most efficient first owner decision is **D01 — launch market**, because it narrows currency, payment-provider research, legal review and creator payout options. The remaining decisions can be approved incrementally; the media proof of concept can be planned in parallel but must be separately authorized before execution.
+**D01 is closed:** the owner approved a Uganda-only initial launch/pilot on 2026-12-23. The next owner decision is **D02 — currency**. UGX is the recommended starting point, but it remains unapproved until explicitly confirmed. The remaining decisions can be approved incrementally; the media proof of concept can be planned in parallel but must be separately authorized before execution.
 
 No production code, migrations, provider accounts, Telegram bot, services, tests or deployments are created by this register.
