@@ -922,3 +922,92 @@
   background: rgb(180 126 37 / 9%);
   color: #94651e;
 }
+
+
+/* Profile identity editor preview and completeness */
+.profile-editor-preview {
+  display: grid;
+  gap: 11px;
+  border: 1px solid var(--hn-border);
+  border-radius: 16px;
+  padding: 13px;
+  background: var(--hn-surface-subtle);
+}
+.profile-editor-preview-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.profile-editor-preview-heading > span {
+  color: var(--hn-text-muted);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .1em;
+}
+.profile-editor-preview-heading > small {
+  color: var(--hn-text-secondary);
+  font-size: 10px;
+  font-weight: 650;
+}
+.profile-editor-preview-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  border: 1px solid var(--hn-border);
+  border-radius: 13px;
+  padding: 12px;
+  background: var(--hn-surface);
+}
+.profile-editor-preview-card > div:last-child {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.profile-editor-preview-card strong {
+  color: var(--hn-text-primary);
+  font-size: 13px;
+}
+.profile-editor-preview-card span,
+.profile-editor-preview-card p,
+.profile-editor-preview-card small {
+  margin: 0;
+  color: var(--hn-text-secondary);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.profile-editor-preview-card p { color: var(--hn-text-primary); }
+.profile-editor-completion {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.profile-editor-completion > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--hn-border);
+  border-radius: 99px;
+  padding: 5px 8px;
+  color: var(--hn-text-muted);
+  font-size: 9px;
+  font-weight: 650;
+}
+.profile-editor-completion > span i {
+  font-size: 10px;
+  font-style: normal;
+}
+.profile-editor-completion > span.is-complete {
+  border-color: rgb(34 139 94 / 24%);
+  background: rgb(34 139 94 / 8%);
+  color: #247a55;
+}
+.profile-editor-inline-error {
+  color: var(--hn-danger) !important;
+}
+@media (max-width: 380px) {
+  .profile-editor-preview-card { padding: 9px; gap: 9px; }
+  .profile-editor-preview-heading { align-items: flex-start; flex-direction: column; }
+}
