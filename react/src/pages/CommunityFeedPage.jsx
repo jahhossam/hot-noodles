@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { PostCard, EmptyState } from '../components/CommunityComponents'
 
-export default function CommunityFeedPage({ view, posts, userId, likedIds, savedIds, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile, onEditCaption, onEditBoostTarget, onDeletePost, loading, hasNextPage, loadingMore, onLoadMore }) {
+export default function CommunityFeedPage({ view, posts, userId, likedIds, savedIds, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile, onEditCaption, onEditBoostTarget, onDeletePost, loading, hasNextPage, loadingMore, loadMoreError, onLoadMore, onRetryLoadMore }) {
   const emptyTitle = view === 'saved' ? 'Nothing saved yet.' : view === 'following' ? 'Your network starts here.' : 'Your feed starts here.'
   const emptyCopy = view === 'saved'
     ? 'Saved moments will appear here.'
@@ -12,13 +12,13 @@ export default function CommunityFeedPage({ view, posts, userId, likedIds, saved
   const loadMoreRef = useRef(null)
   useEffect(() => {
     const node = loadMoreRef.current
-    if (!node || !hasNextPage || loadingMore) return undefined
+    if (!node || !hasNextPage || loadingMore || loadMoreError) return undefined
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) onLoadMore?.()
     }, { rootMargin: '500px 0px' })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [hasNextPage, loadingMore, onLoadMore])
+  }, [hasNextPage, loadingMore, loadMoreError, onLoadMore])
 
   return <section className="post-list">
     {loading && posts.length === 0 && <div className="hn-feed-skeletons" aria-label="Loading moments" aria-busy="true">
@@ -45,6 +45,6 @@ export default function CommunityFeedPage({ view, posts, userId, likedIds, saved
       onDeletePost={onDeletePost}
     />)}
     {!loading && posts.length === 0 && <EmptyState title={emptyTitle}>{emptyCopy}</EmptyState>}
-    {hasNextPage && <div ref={loadMoreRef} className="load-more-trigger">{loadingMore ? 'Loading more moments…' : 'Scroll to load more'}</div>}
+    {hasNextPage && <div ref={loadMoreRef} className="load-more-trigger" aria-live="polite">{loadingMore ? 'Loading more moments…' : loadMoreError ? <><span>Could not load more moments.</span> <button type="button" className="button button-light" onClick={onRetryLoadMore}>Retry</button></> : 'Scroll to load more'}</div>}
   </section>
 }
