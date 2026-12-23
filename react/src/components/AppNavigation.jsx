@@ -18,6 +18,7 @@ const ICON_PATHS = {
   plus: ['M12 5v14', 'M5 12h14'],
   edit: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z'],
   logout: ['M10 17l5-5-5-5', 'M15 12H3', 'M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7'],
+  settings: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z', 'M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.7 2.9-.2-.1a1.7 1.7 0 0 0-1.9.3l-.1.1h-3.4l-.1-.2a1.7 1.7 0 0 0-1.5-1 1.7 1.7 0 0 0-1.5 1l-.1.2H6l-.1-.2a1.7 1.7 0 0 0-1.9-.3l-.2.1-1.7-2.9.1-.1a1.7 1.7 0 0 0 .3-1.9l-.1-.2v-3.4l.2-.1a1.7 1.7 0 0 0 1-1.5 1.7 1.7 0 0 0-1-1.5l-.2-.1 1.7-2.9.2.1a1.7 1.7 0 0 0 1.9-.3l.1-.1h3.4l.1.2a1.7 1.7 0 0 0 1.5 1 1.7 1.7 0 0 0 1.5-1l.1-.2h3.4l.1.2a1.7 1.7 0 0 0 1.9.3l.2-.1 1.7 2.9-.1.1a1.7 1.7 0 0 0-.3 1.9l.1.2v3.4Z'],
   refresh: ['M20 7v5h-5', 'M4 17v-5h5', 'M5.6 9A7 7 0 0 1 18 6l2 6', 'M18.4 15A7 7 0 0 1 6 18l-2-6'],
 }
 
@@ -109,7 +110,7 @@ function NotificationCenter({ userId, onOpenProfile }) {
   </div>
 }
 
-function MobileAccountMenu({ profile, displayName, onOpenProfile, onEditProfile, onSignOut }) {
+function MobileAccountMenu({ profile, displayName, onOpenProfile, onEditProfile, onOpenSettings, onSignOut }) {
   const menuRef = useRef(null)
   const triggerRef = useRef(null)
   const [open, setOpen] = useState(false)
@@ -158,12 +159,13 @@ function MobileAccountMenu({ profile, displayName, onOpenProfile, onEditProfile,
       </div>
       <button type="button" onClick={() => runAction(onOpenProfile)}>Your profile</button>
       <button type="button" onClick={() => runAction(onEditProfile)}>Edit profile</button>
+      <button type="button" onClick={() => runAction(onOpenSettings)}><Icon name="settings" size={16} /> Settings</button>
       <button type="button" className="is-danger" onClick={() => runAction(onSignOut)}>Sign out</button>
     </div>}
   </div>
 }
 
-export function AppHeader({ profile, displayName, userId, onSignOut, onNavigateHome, onCreatePost, onEditProfile, onOpenProfile }) {
+export function AppHeader({ profile, displayName, userId, onSignOut, onNavigateHome, onCreatePost, onEditProfile, onOpenProfile, onOpenSettings }) {
   return <header className="hn-header">
     <div className="hn-header-inner">
       <button className="hn-brand" type="button" aria-label="Hot-noodles home" onClick={onNavigateHome}>
@@ -180,7 +182,7 @@ export function AppHeader({ profile, displayName, userId, onSignOut, onNavigateH
         </button>
         <button className="hn-icon-button hn-edit-profile" type="button" onClick={onEditProfile} aria-label="Edit profile" title="Edit profile"><Icon name="edit" size={18} /></button>
         <button className="hn-icon-button hn-signout" type="button" onClick={onSignOut} aria-label="Sign out" title="Sign out"><Icon name="logout" size={18} /></button>
-        <MobileAccountMenu profile={profile} displayName={displayName} onOpenProfile={() => onOpenProfile(userId)} onEditProfile={onEditProfile} onSignOut={onSignOut} />
+        <MobileAccountMenu profile={profile} displayName={displayName} onOpenProfile={() => onOpenProfile(userId)} onEditProfile={onEditProfile} onOpenSettings={onOpenSettings} onSignOut={onSignOut} />
       </div>
     </div>
   </header>
@@ -195,7 +197,7 @@ export function SidebarNavigation({ profile, displayName, view, onNavigate, onOp
     </button>
     <nav className="hn-sidebar-nav" aria-label="Main navigation">
       <span className="hn-nav-label">YOUR SPACE</span>
-      {VIEWS.map(item => <button key={item.id} type="button" className={view === item.id ? 'hn-nav-item active' : 'hn-nav-item'} aria-current={view === item.id ? 'page' : undefined} onClick={() => onNavigate(item.id)}>
+      {[...VIEWS, { id: 'settings', label: 'Settings', icon: 'settings' }].map(item => <button key={item.id} type="button" className={view === item.id ? 'hn-nav-item active' : 'hn-nav-item'} aria-current={view === item.id ? 'page' : undefined} onClick={() => onNavigate(item.id)}>
         <Icon name={item.icon} size={19} /><span>{item.label}</span>
       </button>)}
     </nav>
