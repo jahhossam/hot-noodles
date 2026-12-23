@@ -61,6 +61,7 @@ async function loadMemberProfile(viewerId, memberId) {
         .sort((a, b) => a.position - b.position)
         .map(link => postsById.get(link.post_id) ? { ...postsById.get(link.post_id), collection_position: link.position } : null)
         .filter(Boolean),
+      coverMoment: postsById.get(collection.cover_post_id) || null,
     }))
   }
   const featuredRows = hasPrivateAccess ? featuredResult.data || [] : []
