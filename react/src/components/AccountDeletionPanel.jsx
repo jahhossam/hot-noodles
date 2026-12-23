@@ -146,7 +146,7 @@ export default function AccountDeletionPanel() {
       {error && <p className="composer-error" role="alert">{error}</p>}
       {status && <p className="account-delete-status" role="status">{status}</p>}
       <div className="account-delete-actions">
-        <button className="button button-light" type="button" onClick={() => { setExpanded(false); setError(''); setStatus('') }} disabled={busy}>Cancel</button>
+        <button className="button button-light" type="button" onClick={() => { setExpanded(false); setConfirmation(''); setPassword(''); setError(''); setStatus('') }} disabled={busy}>Cancel</button>
         <button className="account-delete-confirm" type="submit" disabled={busy || (deadline > 0 && !canResume)}>
           {busy ? 'Verifying…' : deadline > 0 && !canResume ? 'Waiting for uploads' : deadline > 0 ? 'Finish deleting account' : 'Lock and delete account'}
         </button>
