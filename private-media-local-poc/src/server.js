@@ -1,5 +1,5 @@
 import http from "node:http";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { assets, FIXED_NOW, storageSeed } from "./fixtures.js";
 import { MemoryStorageAdapter } from "./storage.js";
 import {
@@ -12,7 +12,11 @@ import { parseSingleRange } from "./range.js";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 4179);
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
+const MAX_JSON_BYTES = 8 * 1024;
+const UPLOAD_SESSION_TTL_MS = 30 * 60 * 1000;
 const claims = new Map();
+const uploadSessions = new Map();
 const storage = new MemoryStorageAdapter(storageSeed);
 const assetById = new Map(assets.map((asset) => [asset.id, asset]));
 let claimGeneration = 0;
@@ -26,7 +30,31 @@ function sendJson(response, status, payload) {
   response.end(JSON.stringify(payload));
 }
 
-async function sendMedia(request, response, asset) {
+async function readBody(request, maximumBytes) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of request) {
+    total += chunk.length;
+    if (total > maximumBytes) throw new HttpError(413, "Request body exceeds the local mock limit.");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, total);
+}
+
+async function readJson(request) {
+  const bytes = await readBody(request, MAX_JSON_BYTES);
+  try {
+    return JSON.parse(bytes.toString("utf8"));
+  } catch {
+    throw new HttpError(400, "A valid JSON request body is required.");
+  }
+}
+
+function sha256(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function sendMedia(request, response, asset) {
   const metadata = storage.getMetadata(asset.objectKey);
   if (!metadata) throw new HttpError(404, "Media object not found.");
   const range = parseSingleRange(request.headers.range, metadata.size);
@@ -52,6 +80,20 @@ function matchPath(pathname, expression) {
   return match && match[1] ? decodeURIComponent(match[1]) : null;
 }
 
+function getOwnedUploadSession(request, sessionId) {
+  const actor = resolveDemoActor(request);
+  const session = uploadSessions.get(sessionId);
+  if (!session || session.ownerId !== actor) throw new HttpError(404, "Upload session not found.");
+  if (session.expiresAt <= FIXED_NOW) throw new HttpError(410, "Upload session expired.");
+  return session;
+}
+
+function ensureAssetNotPublished(asset) {
+  if (asset.lifecycleState !== "published") {
+    throw new HttpError(409, "Media is not published; validation and publishing are separate steps.");
+  }
+}
+
 async function handle(request, response) {
   try {
     const url = new URL(request.url, "http://" + HOST + ":" + PORT);
@@ -62,16 +104,142 @@ async function handle(request, response) {
         fixedClock: FIXED_NOW.toISOString(),
         productionConnected: false,
         storageProvider: "in-memory-fake",
+        uploadLimitBytes: MAX_UPLOAD_BYTES,
       });
     }
 
+    if (request.method === "POST" && url.pathname === "/api/uploads") {
+      const actor = resolveDemoActor(request);
+      const input = await readJson(request);
+      if (!input || !["view_once", "creator_library"].includes(input.product)) {
+        throw new HttpError(400, "product must be view_once or creator_library.");
+      }
+      if (!Number.isSafeInteger(input.expectedSize) || input.expectedSize < 1 ||
+          input.expectedSize > MAX_UPLOAD_BYTES) {
+        throw new HttpError(400, "expectedSize must be between 1 byte and 2 MiB.");
+      }
+      if (typeof input.expectedSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(input.expectedSha256)) {
+        throw new HttpError(400, "expectedSha256 must be a 64-character SHA-256 hex digest.");
+      }
+      if (input.product === "view_once" &&
+          (!Number.isInteger(input.durationSeconds) || input.durationSeconds < 1 || input.durationSeconds > 10)) {
+        throw new HttpError(400, "View Once durationSeconds must be between 1 and 10.");
+      }
+      if (input.product === "creator_library" &&
+          (!Number.isInteger(input.durationSeconds) || input.durationSeconds < 1 || input.durationSeconds > 3600)) {
+        throw new HttpError(400, "Creator Library durationSeconds must be between 1 and 3600.");
+      }
+
+      const sessionId = randomUUID();
+      const stagingKey = "staging/" + randomUUID();
+      storage.createStagingObject(stagingKey);
+      const session = {
+        id: sessionId,
+        ownerId: actor,
+        product: input.product,
+        expectedSize: input.expectedSize,
+        expectedSha256: input.expectedSha256.toLowerCase(),
+        durationSeconds: input.durationSeconds,
+        state: "created",
+        stagingKey,
+        createdAt: FIXED_NOW.toISOString(),
+        expiresAt: new Date(FIXED_NOW.getTime() + UPLOAD_SESSION_TTL_MS),
+        assetId: null,
+      };
+      uploadSessions.set(sessionId, session);
+      return sendJson(response, 201, {
+        sessionId,
+        state: session.state,
+        uploadMethod: "PUT",
+        uploadPath: "/api/uploads/" + sessionId,
+        finalizePath: "/api/uploads/" + sessionId + "/finalize",
+        maximumBytes: MAX_UPLOAD_BYTES,
+        expiresAt: session.expiresAt.toISOString(),
+      });
+    }
+
+    if (request.method === "PUT") {
+      const sessionId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)$/);
+      if (sessionId) {
+        const session = getOwnedUploadSession(request, sessionId);
+        if (session.state !== "created") throw new HttpError(409, "This upload session cannot accept another upload.");
+        const bytes = await readBody(request, MAX_UPLOAD_BYTES);
+        if (bytes.length !== session.expectedSize) {
+          throw new HttpError(400, "Uploaded byte count does not match expectedSize.");
+        }
+        const result = storage.writeStagingObject(session.stagingKey, bytes, MAX_UPLOAD_BYTES);
+        if (result.size !== session.expectedSize) throw new HttpError(400, "Staged byte count mismatch.");
+        session.state = "uploaded";
+        session.uploadedSize = result.size;
+        session.actualSha256 = sha256(bytes);
+        return sendJson(response, 200, {
+          sessionId,
+          state: session.state,
+          uploadedSize: session.uploadedSize,
+          checksumMatches: session.actualSha256 === session.expectedSha256,
+        });
+      }
+    }
+
     if (request.method === "POST") {
+      const finalizeId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/finalize$/);
+      if (finalizeId) {
+        const session = getOwnedUploadSession(request, finalizeId);
+        if (session.state === "finalized") {
+          return sendJson(response, 200, {
+            sessionId: session.id,
+            state: session.state,
+            assetId: session.assetId,
+            lifecycleState: "awaiting_validation",
+          });
+        }
+        if (session.state !== "uploaded") throw new HttpError(409, "Upload bytes must be received before finalization.");
+        if (session.uploadedSize !== session.expectedSize) throw new HttpError(400, "Uploaded byte count mismatch.");
+        if (session.actualSha256 !== session.expectedSha256) {
+          storage.deleteStagingObject(session.stagingKey);
+          session.state = "rejected";
+          throw new HttpError(422, "SHA-256 checksum mismatch; staged bytes were discarded.");
+        }
+
+        const assetId = randomUUID();
+        const finalKey = "private/" + session.product + "/" + randomUUID();
+        const promoted = storage.promoteStagingObject(session.stagingKey, finalKey, session.expectedSize);
+        const asset = {
+          id: assetId,
+          objectKey: finalKey,
+          product: session.product,
+          ownerId: session.ownerId,
+          publishedAt: null,
+          expiresAt: null,
+          removedAt: null,
+          downloadsEnabled: false,
+          durationSeconds: session.durationSeconds,
+          byteSize: promoted.size,
+          sha256: session.actualSha256,
+          contentType: "application/octet-stream",
+          lifecycleState: "awaiting_validation",
+        };
+        assets.push(asset);
+        assetById.set(assetId, asset);
+        session.state = "finalized";
+        session.assetId = assetId;
+        return sendJson(response, 201, {
+          sessionId: session.id,
+          state: session.state,
+          assetId,
+          lifecycleState: asset.lifecycleState,
+          byteSize: asset.byteSize,
+          sha256: asset.sha256,
+          note: "Byte integrity only. Media probing, transcoding, thumbnails, moderation and publishing are not performed.",
+        });
+      }
+
       const clipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/claim$/);
       if (clipId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(clipId);
-        if (!asset || asset.product !== "view_once" || asset.removedAt ||
-            asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
+        if (!asset || asset.product !== "view_once" || asset.lifecycleState === "awaiting_validation" ||
+            asset.removedAt || asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
           throw new HttpError(404, "Clip is unavailable.");
         }
         const key = clipId + ":" + actor;
@@ -80,11 +248,7 @@ async function handle(request, response) {
           throw new HttpError(409, "This viewer has already completed this clip.");
         }
         if (existing && existing.state === "claimed") {
-          return sendJson(response, 200, {
-            claimId: existing.id,
-            generation: existing.generation,
-            state: existing.state,
-          });
+          return sendJson(response, 200, { claimId: existing.id, generation: existing.generation, state: existing.state });
         }
         const claim = {
           id: randomUUID(),
@@ -94,20 +258,15 @@ async function handle(request, response) {
           completedAt: null,
         };
         claims.set(key, claim);
-        return sendJson(response, 201, {
-          claimId: claim.id,
-          generation: claim.generation,
-          state: claim.state,
-        });
+        return sendJson(response, 201, { claimId: claim.id, generation: claim.generation, state: claim.state });
       }
 
       const completeClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/complete$/);
       if (completeClipId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(completeClipId);
-        if (!asset) throw new HttpError(404, "Clip not found.");
-        if (asset.product !== "view_once" || asset.removedAt ||
-            asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
+        if (!asset || asset.product !== "view_once" || asset.lifecycleState === "awaiting_validation" ||
+            asset.removedAt || asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
           throw new HttpError(404, "Clip is unavailable.");
         }
         const claim = claims.get(completeClipId + ":" + actor);
@@ -128,8 +287,9 @@ async function handle(request, response) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(viewOnceId);
         if (!asset) throw new HttpError(404, "Media not found.");
+        ensureAssetNotPublished(asset);
         authorizeViewOnce({ actor, asset, claims });
-        return await sendMedia(request, response, asset);
+        return sendMedia(request, response, asset);
       }
 
       const libraryId = matchPath(url.pathname, /^\/media\/library\/([^/]+)$/);
@@ -137,9 +297,10 @@ async function handle(request, response) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(libraryId);
         if (!asset) throw new HttpError(404, "Media not found.");
+        ensureAssetNotPublished(asset);
         const operation = url.searchParams.get("download") === "1" ? "download" : "playback";
         authorizeCreatorLibrary({ actor, asset, operation });
-        return await sendMedia(request, response, asset);
+        return sendMedia(request, response, asset);
       }
     }
 
@@ -152,10 +313,7 @@ async function handle(request, response) {
         const asset = assetId ? assetById.get(assetId) : null;
         const metadata = asset ? storage.getMetadata(asset.objectKey) : null;
         if (metadata) {
-          response.writeHead(416, {
-            "Content-Range": "bytes */" + metadata.size,
-            "Cache-Control": "no-store",
-          });
+          response.writeHead(416, { "Content-Range": "bytes */" + metadata.size, "Cache-Control": "no-store" });
           return response.end();
         }
       }
