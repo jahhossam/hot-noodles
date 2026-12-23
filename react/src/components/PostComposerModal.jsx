@@ -86,6 +86,34 @@ function clearResume(key) {
   try { localStorage.removeItem(key) } catch { /* Storage may be unavailable. */ }
 }
 
+const PUBLISH_ATTEMPT_PREFIX = 'hot-noodles:publish-attempt:'
+
+function publishAttemptKey(userId, file) {
+  return PUBLISH_ATTEMPT_PREFIX + [userId, file.name, file.size, file.type, file.lastModified].join(':')
+}
+
+function readPublishAttempt(userId, file) {
+  try {
+    const value = JSON.parse(localStorage.getItem(publishAttemptKey(userId, file)) || 'null')
+    const expired = !Number.isFinite(value?.createdAt) || Date.now() - value.createdAt > 7 * 24 * 60 * 60 * 1000
+    if (!value?.id || !value?.caption && value.caption !== '' || !['public', 'locked'].includes(value?.visibility) ||
+      !Number.isFinite(Number(value?.threshold)) || expired) return null
+    return value
+  } catch {
+    return null
+  }
+}
+
+function writePublishAttempt(userId, file, value) {
+  try { localStorage.setItem(publishAttemptKey(userId, file), JSON.stringify(value)) } catch {
+    // The current session still remains idempotent if browser storage is unavailable.
+  }
+}
+
+function clearPublishAttempt(userId, file) {
+  try { localStorage.removeItem(publishAttemptKey(userId, file)) } catch { /* Storage may be unavailable. */ }
+}
+
 function encodeTusMetadata(value) {
   return btoa(value)
 }
@@ -323,6 +351,12 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
   let finalized = null
 
   try {
+    // Recover a previously committed post before uploading the photo again.
+    const { data: alreadyPublished, error: existingError } = await supabase.from('posts')
+      .select('id').eq('id', publishAttemptId).eq('owner_id', userId).maybeSingle()
+    if (existingError) throw existingError
+    if (alreadyPublished) return { postId: alreadyPublished.id }
+
     prepared = await uploadFileResumable({ userId, file, onProgress, onStage, signal })
     if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
 
@@ -419,6 +453,13 @@ export default function PostComposerModal({ userId, onClose }) {
       try {
         if (!publishAttemptIdRef.current) {
           publishAttemptIdRef.current = crypto.randomUUID()
+          writePublishAttempt(userId, file, {
+            id: publishAttemptIdRef.current,
+            caption,
+            visibility,
+            threshold: Number(threshold) || 10,
+            createdAt: Date.now(),
+          })
           setPublishAttemptStarted(true)
         }
         return await publishMoment({
@@ -436,6 +477,9 @@ export default function PostComposerModal({ userId, onClose }) {
       }
     },
     onSuccess: async () => {
+      if (file) clearPublishAttempt(userId, file)
+      publishAttemptIdRef.current = null
+      setPublishAttemptStarted(false)
       await queryClient.invalidateQueries({ queryKey: communityKeys.all(userId) })
       onClose()
     },
@@ -470,7 +514,22 @@ export default function PostComposerModal({ userId, onClose }) {
     }
     setFile(selected)
     publishAttemptIdRef.current = null
-    if (selected) setHasResumableUpload(Boolean(readResume(uploadResumeKey(userId, selected), userId, selected)))
+    setPublishAttemptStarted(false)
+    if (selected) {
+      const savedAttempt = readPublishAttempt(userId, selected)
+      if (savedAttempt) {
+        publishAttemptIdRef.current = savedAttempt.id
+        setCaption(savedAttempt.caption)
+        setVisibility(savedAttempt.visibility)
+        setThreshold(savedAttempt.threshold)
+        setPublishAttemptStarted(true)
+      } else {
+        setCaption('')
+        setVisibility('public')
+        setThreshold(10)
+      }
+      setHasResumableUpload(Boolean(readResume(uploadResumeKey(userId, selected), userId, selected)))
+    }
   }
 
   return <div className="composer-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !mutation.isPending) onClose() }}>
@@ -483,9 +542,9 @@ export default function PostComposerModal({ userId, onClose }) {
         <label className="upload-field">
           <span>{file ? file.name : 'Choose a photo'}</span>
           <small>JPEG, PNG, WebP, AVIF or GIF · up to 50 MB</small>
-          <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" onChange={selectFile} disabled={mutation.isPending || publishAttemptStarted} />
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" onChange={selectFile} disabled={mutation.isPending} />
         </label>
-        {file && previewUrl && <div className="composer-media-preview"><img src={previewUrl} alt="Selected moment preview" /><div><strong>Ready to publish</strong><span>{file.name}</span></div><button type="button" onClick={() => { setFile(null); publishAttemptIdRef.current = null; setPublishAttemptStarted(false) }} disabled={mutation.isPending || publishAttemptStarted}>Remove</button></div>}
+        {file && previewUrl && <div className="composer-media-preview"><img src={previewUrl} alt="Selected moment preview" /><div><strong>Ready to publish</strong><span>{file.name}</span></div><button type="button" onClick={() => { setFile(null); publishAttemptIdRef.current = null; setPublishAttemptStarted(false) }} disabled={mutation.isPending}>Remove</button></div>}
         {fileError && <p className="composer-error">{fileError}</p>}
         {file && hasResumableUpload && !mutation.isPending && <p className="composer-upload-resume" role="status"><strong>Unfinished upload found.</strong> Sign in to the same account that started it, then publish this same photo to resume from the last confirmed upload position. If you switch accounts, this upload stays hidden until you return to its original account. If you leave the app or lose connection, reopen the composer and select this same photo again.</p>}
         {mutation.isPending && <div className="composer-upload-status" aria-live="polite">
