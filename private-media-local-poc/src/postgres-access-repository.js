@@ -57,8 +57,10 @@ function sessionValues(session) {
 }
 
 function membershipIsActive(row, now) {
+  const instant = new Date(now).getTime();
   return Boolean(row && row.status === "active" &&
-    new Date(row.expires_at).getTime() > new Date(now).getTime());
+    new Date(row.started_at).getTime() <= instant &&
+    new Date(row.expires_at).getTime() > instant);
 }
 
 function sessionIsLive(row, now) {
