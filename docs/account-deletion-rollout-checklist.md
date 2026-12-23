@@ -39,7 +39,9 @@ The lock-aware media functions must be live before the account-deletion endpoint
 - [ ] A user cannot lock, inspect, or delete another user's account.
 - [ ] A locked account can still sign in, read the profile needed for recovery, and reach the deletion panel.
 - [ ] A locked account cannot create posts, comments, likes, bookmarks, follows, boosts, avatar uploads, or media uploads/finalizations.
+- [ ] Every authenticated write policy calls the volatile `private.account_can_write` function, which takes the profile row lock shared with deletion start; verify no direct write path bypasses it.
 - [ ] Direct avatar Storage INSERT/UPDATE/DELETE RLS checks acquire the same profile-row lock as deletion start, so an in-flight avatar write serializes before or after the deletion lock.
+- [ ] Concurrent ordinary table writes and deletion start are serialized by `private.account_can_write`; verify every writable table and SECURITY DEFINER write function is covered.
 - [ ] Concurrent upload-token issuance and deletion-lock creation are serialized: if deletion wins before token confirmation, the Edge Function must not return the token; if confirmation wins, deletion must wait through the confirmed reservation expiry.
 - [ ] Direct profile-avatar Storage writes serialize with deletion start through `private.account_can_write_storage`.
 - [ ] A signed upload URL or resumable upload started before lock cannot leave an orphan object after the final cleanup/reconciliation.
