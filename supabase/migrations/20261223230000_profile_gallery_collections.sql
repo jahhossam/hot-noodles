@@ -269,9 +269,8 @@ begin
   if (select count(distinct x.id) from unnest(p_post_ids) x(id)) <> cardinality(p_post_ids) then
     raise exception 'A moment cannot appear more than once';
   end if;
-  if not exists (select 1 from public.profile_collections where id = p_collection_id and profile_id = v_user_id for update) then
-    raise exception 'Collection not found or not owned by you' using errcode = '42501';
-  end if;
+  perform 1 from public.profile_collections where id = p_collection_id and profile_id = v_user_id for update;
+  if not found then raise exception 'Collection not found or not owned by you' using errcode = '42501'; end if;
   select count(*) into v_count from public.profile_collection_posts where collection_id = p_collection_id;
   if v_count <> cardinality(p_post_ids) or exists (
     select 1 from unnest(p_post_ids) requested(id)
