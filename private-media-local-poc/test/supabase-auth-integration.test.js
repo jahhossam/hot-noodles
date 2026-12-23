@@ -3,9 +3,8 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { spawn } from 'node:child_process'
 
-const AUTH_PORT = 4190
 const GATEWAY_PORT = 4191
-const AUTH_BASE = `http://127.0.0.1:${AUTH_PORT}`
+let AUTH_BASE
 const GATEWAY_BASE = `http://127.0.0.1:${GATEWAY_PORT}`
 const PUBLISHABLE_KEY = 'sb_publishable_local_integration_key'
 const VALID_TOKEN = 'local-integration-access-token-123456789'
@@ -56,7 +55,10 @@ before(async () => {
   })
   await new Promise((resolve, reject) => {
     authServer.once('error', reject)
-    authServer.listen(AUTH_PORT, '127.0.0.1', resolve)
+    authServer.listen(0, '127.0.0.1', () => {
+      AUTH_BASE = `http://127.0.0.1:${authServer.address().port}`
+      resolve()
+    })
   })
   const authProbe = await fetch(AUTH_BASE + '/auth/v1/user', {
     headers: { apikey: PUBLISHABLE_KEY, Authorization: 'Bearer ' + VALID_TOKEN },
