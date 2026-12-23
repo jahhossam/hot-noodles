@@ -7,6 +7,7 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
   const queryClient = useQueryClient()
   const privacyReady = typeof profile?.is_private === 'boolean'
   const themeReady = ['system', 'light', 'dark'].includes(profile?.theme_preference)
+  const accentReady = ['red', 'violet', 'blue', 'emerald', 'amber'].includes(profile?.accent_preference)
 
   const requestsQuery = useQuery({
     queryKey: ['follow-requests', user?.id],
@@ -43,6 +44,14 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
   const themeMutation = useMutation({
     mutationFn: async nextValue => {
       const { error } = await supabase.from('profiles').update({ theme_preference: nextValue }).eq('id', user.id)
+      if (error) throw error
+    },
+    onSuccess: async () => { await refreshProfile(user) },
+  })
+
+  const accentMutation = useMutation({
+    mutationFn: async nextValue => {
+      const { error } = await supabase.from('profiles').update({ accent_preference: nextValue }).eq('id', user.id)
       if (error) throw error
     },
     onSuccess: async () => { await refreshProfile(user) },
@@ -96,6 +105,30 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
         </div>
       </div> : <p className="hn-settings-note">Theme preferences will appear after the appearance database migration is installed.</p>}
       {themeMutation.isError && <p className="hn-settings-error">{themeMutation.error.message || 'Could not save your theme preference.'}</p>}
+    </section>
+    <section className="hn-settings-section" aria-labelledby="hn-settings-accent-title">
+      <div className="hn-settings-section-heading">
+        <div><h2 id="hn-settings-accent-title">Accent colour</h2><p>Personalize selected interface details while keeping the Hot-noodles red brand mark and primary identity intact.</p></div>
+      </div>
+      {accentReady ? <div className="hn-accent-options" role="group" aria-label="Choose accent colour">
+        {[
+          { id: 'red', label: 'Hot red', color: '#f15b45' },
+          { id: 'violet', label: 'Violet', color: '#8057d8' },
+          { id: 'blue', label: 'Ocean blue', color: '#2878c7' },
+          { id: 'emerald', label: 'Emerald', color: '#16865e' },
+          { id: 'amber', label: 'Amber', color: '#b87516' },
+        ].map(option => <button key={option.id} type="button"
+          className={profile.accent_preference === option.id ? 'is-selected' : ''}
+          aria-pressed={profile.accent_preference === option.id}
+          disabled={accentMutation.isPending}
+          onClick={() => accentMutation.mutate(option.id)}>
+          <span className="hn-accent-swatch" style={{ '--swatch': option.color }} aria-hidden="true">
+            {profile.accent_preference === option.id ? '✓' : ''}
+          </span>
+          <span>{option.label}</span>
+        </button>)}
+      </div> : <p className="hn-settings-note">Accent choices will appear after the appearance preferences migration is installed.</p>}
+      {accentMutation.isError && <p className="hn-settings-error">{accentMutation.error.message || 'Could not save your accent colour.'}</p>}
     </section>
     <section className="hn-settings-section" aria-labelledby="hn-settings-privacy-title">
       <div className="hn-settings-section-heading">
