@@ -265,14 +265,16 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 
 ### Phase 8 — Ephemeral video architecture and view-once posts
 - Treat this as a major media-platform expansion, not an ordinary upload-field addition.
-- Define the exact view-once contract: whether access is consumed when playback starts or completes; how interrupted playback, retries, multiple devices and concurrent requests behave; and whether a creator can revoke an unviewed item.
+- Define the per-viewer availability contract: a video remains available until that viewer completes playback, or until the viewer scrolls past the video and then advances approximately two to three subsequent feed posts. Returning before crossing that feed-distance threshold keeps it available; after the threshold it is unavailable to that viewer.
+- Track playback completion and feed-distance expiry separately and enforce both server-side per viewer. Merely rendering, buffering, preloading, or briefly passing the video must not consume it.
+- Define edge cases before implementation: interrupted playback, app close/reopen, network loss, rapid scrolling, feed refresh/reordering, multiple devices and concurrent playback claims. The scroll-away rule must be deterministic and resistant to accidental expiry.
 - Enforce one-time access server-side with an atomic per-viewer claim/lease so parallel requests cannot obtain multiple valid playback grants.
 - Do not persist a reusable video asset in normal post storage. Evaluate a transient relay/in-memory delivery design first; if reliable delivery requires short-lived encrypted staging, explicitly document its TTL, deletion guarantees, cache controls, backup exclusions and operational trade-offs.
 - Use short-lived, viewer-bound playback authorisation; never expose a permanent public video URL.
 - Prevent prefetching from consuming a view. Define when the one-time claim is committed and how playback tokens expire.
 - Set strict duration, file-size, codec, resolution, bitrate and upload-rate limits after device/network profiling; transcode or reject unsupported media safely.
 - Prevent video bytes, signed URLs or sensitive playback tokens from entering analytics, logs, crash reports or CDN caches.
-- Define feed presentation, autoplay policy, muted preview, explicit playback start, loading/error states and data-usage controls.
+- Define feed presentation, autoplay policy, muted preview, explicit playback start, loading/error states and data-usage controls. To reduce load, lazy-load only near-viewport video, avoid preloading several feed items, pause offscreen playback, use mobile-appropriate encoding/bitrates and expire media promptly. View-once is primarily a retention/replay control; it does not reduce the first-play transfer size by itself.
 - Provide creator-side expiry/status visibility without retaining the video itself.
 - Add abuse reporting and a moderation strategy that does not require permanent video retention by default.
 - Document the platform limitation: browser/PWA clients cannot guarantee screenshot or screen-recording prevention. Native Android secure-window controls may reduce capture, but cannot prevent external cameras or all capture paths. Do not market this as absolute protection.
@@ -304,7 +306,7 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 5. Prefer reusable capabilities over isolated page-specific hacks.
 6. Do not build a client-only algorithm that cannot scale.
 7. Keep notifications and final visual polish in their deferred phases.
-8. Do not introduce groups, shared rooms, chatrooms, or video features.
+8. Do not introduce groups, shared rooms or chatrooms. Video is permitted only as the separately engineered ephemeral view-once format in Phase 8; ordinary persistent video posts remain out of scope.
 
 ## 5. Definition of done
 
