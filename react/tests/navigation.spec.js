@@ -39,7 +39,14 @@ async function mockBackend(page) {
     const url = new URL(request.url())
     const path = url.pathname
     const method = request.method()
-    const headers = { 'access-control-allow-origin': '*', 'content-type': 'application/json' }
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS,HEAD',
+      'access-control-allow-headers': 'apikey,authorization,content-type,x-client-info,prefer,range,accept,accept-profile,content-profile',
+      'access-control-max-age': '86400',
+      'content-type': 'application/json',
+    }
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers, body: '' })
 
     if (path.endsWith('/auth/v1/token') && method === 'POST') {
       return route.fulfill({
