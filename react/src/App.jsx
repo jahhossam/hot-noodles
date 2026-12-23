@@ -21,7 +21,9 @@ export default function App() {
   const routeParts = location.pathname.split('/').filter(Boolean)
   const routeView = routeParts[0] || 'feed'
   const profileRouteId = routeView === 'profile' ? routeParts[1] : null
-  const [view, setView] = useState(VIEWS.some(item => item.id === routeView) ? routeView : 'feed')
+  const profileOriginPath = profileRouteId ? location.state?.from || '/feed' : null
+  const originView = profileOriginPath ? profileOriginPath.split('/').filter(Boolean)[0] : routeView
+  const view = VIEWS.some(item => item.id === originView) ? originView : 'feed'
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const touchStart = useRef(null)
@@ -45,11 +47,7 @@ export default function App() {
   const { toggleLike, toggleSave, boostPost, toggleFollow, editCaption, editBoostTarget, deletePost, updateCommentCount } = useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError })
 
   useEffect(() => {
-    if (VIEWS.some(item => item.id === routeView)) {
-      setView(routeView)
-    } else if (routeView === 'profile' && profileRouteId) {
-      // Keep the originating section active while a member profile is open.
-    } else {
+    if (!VIEWS.some(item => item.id === routeView) && !(routeView === 'profile' && profileRouteId)) {
       navigate('/feed', { replace: true })
     }
   }, [routeView, profileRouteId, navigate])
@@ -93,7 +91,10 @@ export default function App() {
   }, [queryError])
 
   function handleOpenProfile(id) {
-    navigate(`/profile/${id}`, { state: { from: location.pathname } })
+    const from = location.pathname.startsWith('/profile/')
+      ? location.state?.from || '/feed'
+      : location.pathname
+    navigate(`/profile/${id}`, { state: { from } })
   }
 
   async function handleSignOut() {
