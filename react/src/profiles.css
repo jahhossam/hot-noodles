@@ -1088,3 +1088,29 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+
+
+.member-moment-visibility {
+  justify-self: start;
+  min-height: 30px;
+  margin-top: 7px;
+  border: 1px solid var(--hn-border);
+  border-radius: 99px;
+  padding: 0 10px;
+  background: var(--hn-surface-subtle);
+  color: var(--hn-text-secondary);
+  font: 650 calc(10px * var(--hn-font-scale, 1)) var(--hn-font-body);
+  cursor: pointer;
+}
+.member-moment-visibility.is-public {
+  border-color: rgb(34 139 94 / 24%);
+  color: #247a55;
+}
+.member-moment-visibility.is-locked {
+  border-color: rgb(180 126 37 / 30%);
+  color: #94651e;
+}
+.member-moment-visibility:disabled {
+  opacity: .55;
+  cursor: wait;
+}
