@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { communityKeys } from './useCommunityData'
 import { memberProfileKey } from './useMemberProfile'
@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase'
 
 export function useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError, enqueueMediaCleanup }) {
   const queryClient = useQueryClient()
+  const boostAttemptKeys = useRef(new Map())
 
   const updateCachedCommunity = useCallback((updater) => {
     if (!user) return
@@ -76,20 +77,35 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
   }, [savedIds, view, updateCachedCommunity, user?.id, queryClient, reconcileCommunityAfterFailure, setError])
 
   const boostPost = useCallback(async (postId) => {
+    // Reuse the same request ID after an ambiguous network failure. The server
+    // may have committed the boost even when the client never received its reply.
+    const storageKey = `hn:boost-attempt:${user.id}:${postId}`
+    let idempotencyKey = boostAttemptKeys.current.get(postId)
+    if (!idempotencyKey) {
+      try { idempotencyKey = localStorage.getItem(storageKey) || '' } catch { /* use the in-memory fallback */ }
+    }
+    if (!idempotencyKey) idempotencyKey = crypto.randomUUID()
+    boostAttemptKeys.current.set(postId, idempotencyKey)
+    try { localStorage.setItem(storageKey, idempotencyKey) } catch { /* retain the key for this app session */ }
+
     try {
       const { data, error: boostError } = await supabase.rpc('boost_post', {
         p_post_id: postId,
-        p_idempotency_key: crypto.randomUUID(),
+        p_idempotency_key: idempotencyKey,
       })
       if (boostError) throw boostError
       updateCachedPosts(previous => previous.map(post => post.id === postId
         ? { ...post, boost_total: data.boost_total, boost_threshold: data.boost_threshold,
             image_unlocked_at: data.image_unlocked_at, owner_boosts_received: data.owner_boosts_received }
         : post))
+      boostAttemptKeys.current.delete(postId)
+      try { localStorage.removeItem(storageKey) } catch { /* harmless; the next success will reconcile it */ }
     } catch (actionError) {
+      // Do not clear the key: retrying must recover the original transaction,
+      // not accidentally create a second contribution.
       setError(actionError.message || 'Could not boost this moment.')
     }
-  }, [updateCachedPosts, setError])
+  }, [updateCachedPosts, setError, user?.id])
 
   const toggleFollow = useCallback(async (memberId) => {
     const wasFollowing = followingIds.has(memberId)
