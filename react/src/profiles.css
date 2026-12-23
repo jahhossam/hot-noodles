@@ -505,3 +505,86 @@
 @media (max-width: 380px) {
   .member-profile-page .member-moment-copy small { font-size: calc(10px * var(--hn-font-scale, 1)); line-height: 1.45; }
 }
+
+
+/* Profile actions, section navigation and About panel. */
+.member-profile-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 17px;
+}
+.member-profile-page .member-profile-actions .member-follow-button { margin: 0; }
+.member-profile-page .member-share-button {
+  min-height: 39px;
+  border-radius: var(--hn-radius-pill);
+  padding: 0 17px;
+}
+.member-profile-share-feedback {
+  margin: 8px 0 0;
+  color: var(--hn-text-muted);
+  font-size: calc(11px * var(--hn-font-scale, 1));
+}
+.member-profile-tabs {
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid var(--hn-border);
+  margin: 0 0 20px;
+}
+.member-profile-tabs button {
+  position: relative;
+  min-height: 46px;
+  border: 0;
+  padding: 0 3px;
+  background: transparent;
+  color: var(--hn-text-muted);
+  font: 700 calc(12px * var(--hn-font-scale, 1)) var(--hn-font-body);
+  cursor: pointer;
+}
+.member-profile-tabs button.is-active { color: var(--hn-text-primary); }
+.member-profile-tabs button.is-active::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--hn-accent, var(--hn-brand));
+  content: "";
+}
+.member-profile-about {
+  display: grid;
+  gap: 0;
+  border: 1px solid var(--hn-border);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--hn-surface);
+}
+.member-profile-about > div {
+  display: grid;
+  gap: 6px;
+  padding: 15px 16px;
+  border-bottom: 1px solid var(--hn-border);
+}
+.member-profile-about > div:last-child { border-bottom: 0; }
+.member-profile-about span {
+  color: var(--hn-text-muted);
+  font-size: calc(10px * var(--hn-font-scale, 1));
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.member-profile-about strong {
+  color: var(--hn-text-primary);
+  font-size: calc(13px * var(--hn-font-scale, 1));
+  font-weight: 600;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.member-profile-about .member-profile-about-bio { white-space: pre-wrap; }
+@media (max-width: 700px) {
+  .member-profile-actions { gap: 8px; }
+  .member-profile-page .member-share-button { min-height: 37px; }
+  .member-profile-about > div { padding: 13px; }
+}
