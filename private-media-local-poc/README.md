@@ -16,6 +16,17 @@ npm start
 
 The mock listens on `http://localhost:4179`.
 
+## Test
+
+Run the isolated HTTP integration suite with Node's built-in test runner:
+
+```sh
+cd private-media-local-poc
+npm test
+```
+
+The suite starts its own local mock process on port 4187 and uses synthetic data only. No external services or credentials are required.
+
 ## Important limitations
 
 - Uses in-memory synthetic byte fixtures only. Returned bytes are **not playable video files**; they model HTTP response and Range behavior.
