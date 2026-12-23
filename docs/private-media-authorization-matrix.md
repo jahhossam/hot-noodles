@@ -1,6 +1,8 @@
 > **Architecture decision update — 2026-12-23:** The owner has approved Supabase private Storage as the initial storage provider for both View Once and the Creator Library. Telegram hosting, bot/channel origin, Telegram upload/retrieval adapters and Telegram-specific delivery assumptions are superseded and must not be implemented. The authoritative current design is [Private Media — Supabase Storage Architecture](private-media-supabase-storage-architecture.md). This approval is documentation-only: no bucket, policy, migration, worker, gateway, paid resource, test, deployment or production change is authorized. View Once claims and creator membership authorization remain separate. The storage provider must remain replaceable based on measured performance and cost.
 
 # Hot-noodles Private Media — Resource Authorization Matrix
+> **Current RLS and authorization authority — 2026-12-23:** Use [Private Media — RLS and Authorization Policy Matrix](private-media-rls-authorization-policy-matrix.md) for the Supabase-private-Storage role, grants, RLS, API and Storage policy design, including the latest read-only live-schema findings. The matrix below is retained as earlier product-level authorization context; where it conflicts with the current Supabase architecture or the new policy matrix, the new policy matrix takes precedence. Telegram-specific adapter and origin assumptions below are superseded.
+
 
 **Status:** Proposed authorization contract; not implemented or production-approved  
 **Date:** 2026-12-23  
@@ -46,7 +48,7 @@ A user may hold more than one role for different resources. Authorization is eva
 | Upload session | Deny | Create only for own library if creator is enabled and quota allows | Create/read/cancel own sessions | Deny | Service validates; operator access audited |
 | Upload staging bytes | Deny | Only upload/read own session chunks within scope; no public URL | Same | Deny | Worker/service only; operator access audited |
 | Processing job and validation report | Deny | No direct access | Read safe status for own upload; no internal secrets | Deny | Worker/service access; scoped operator diagnostics |
-| Telegram origin mapping and credentials | Deny | Deny | Deny | Deny | Telegram adapter only; secret manager/service access |
+| Private Storage object references and credentials | Deny | Deny | Deny | Deny | Narrow server-side API/gateway/worker roles only; credentials in secret manager |
 | Playback session creation | Deny | Deny | Owner preview only if a separate owner-preview policy is approved; otherwise deny | Create for published item after entitlement check | Gateway/API service |
 | Playback bytes / each Range request | Deny | Deny | Owner access to own original only through an explicit owner policy; default owner preview not assumed | Allow only while current entitlement, publication, account and session checks pass | Gateway only after policy evaluation |
 | Download request | Deny | Deny | Creator may retrieve own original through creator controls | Allow only when current entitlement AND per-video creator download permission are both true | Gateway only after policy evaluation |
@@ -83,14 +85,14 @@ A user may hold more than one role for different resources. Authorization is eva
 - Require a short-lived internal grant bound to user, resource, playback/download session and generation.
 - Re-check current entitlement, publication/removal state, account restriction and creator download permission on every Range/segment/download request.
 - Validate byte ranges and prevent path traversal, arbitrary origin access and cross-resource substitution.
-- Keep origin fetches server-side; never return Telegram references or URLs.
+- Keep origin/object fetches server-side; never return storage references or URLs.
 - Set private/no-store response behavior and exclude routes from service-worker/shared caching.
 - Deny new requests immediately after revocation; apply only a documented, bounded policy to already-open responses.
 
-### Workers and Telegram adapter
+### Workers and Supabase Storage adapter
 - Workers accept jobs only from authenticated server-side queue/control-plane paths and verify creator/upload ownership from the database.
 - Worker identities have access only to the staging and processing objects they need.
-- Telegram adapter alone reads/writes the private Telegram origin and internal origin mapping.
+- Supabase Storage access is server-side through the provider adapter; no client receives bucket keys, object keys or service credentials.
 - Idempotent jobs prevent duplicate publishing or deleting the wrong asset.
 - Failed or expired upload sessions release quota reservations and trigger staging cleanup.
 
@@ -148,7 +150,7 @@ A user may hold more than one role for different resources. Authorization is eva
 | Membership expires or is revoked | Deny new playback/Range/download requests according to approved entitlement policy |
 | View Once claim is stale or fenced by a newer generation | Deny stale request; do not alter current claim |
 | Download disabled | Deny even if playback is allowed |
-| Origin unavailable | Return retryable service error without revealing Telegram details |
+| Storage origin unavailable | Return retryable service error without revealing provider details |
 | Worker validation fails | Keep item unpublished; expose safe creator-facing reason |
 | Rate or concurrency limit exceeded | Return bounded retry response; do not bypass authorization |
 | RLS/API disagree | Deny and emit a safe security event for investigation |
