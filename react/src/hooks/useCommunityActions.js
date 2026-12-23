@@ -9,7 +9,7 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
   function updateCachedCommunity(updater) {
     if (!user) return
     queryClient.setQueriesData({ queryKey: communityKeys.all(user.id) }, previous =>
-      previous?.pages ? { ...previous, pages: previous.pages.map(page => updater(page)) } : previous ? updater(previous) : previous)
+      previous?.pages ? { ...previous, pages: previous.pages.map((page, index) => updater(page, index)) } : previous ? updater(previous) : previous)
   }
 
   function updateCachedPosts(updater) {
@@ -23,9 +23,11 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
         ? await supabase.from('likes').delete().eq('post_id', postId).eq('user_id', user.id)
         : await supabase.from('likes').insert({ post_id: postId, user_id: user.id })
       if (result.error) throw result.error
-      updateCachedCommunity(previous => ({
+      updateCachedCommunity((previous) => ({
         ...previous,
-        likedIds: wasLiked ? previous.likedIds.filter(id => id !== postId) : [...previous.likedIds, postId],
+        likedIds: (previous.posts || []).some(post => post.id === postId)
+          ? (wasLiked ? (previous.likedIds || []).filter(id => id !== postId) : [...(previous.likedIds || []).filter(id => id !== postId), postId])
+          : (previous.likedIds || []),
         posts: (previous.posts || []).map(post => post.id === postId
           ? { ...post, like_count: Math.max(0, (Number(post.like_count) || 0) + (wasLiked ? -1 : 1)) }
           : post),
@@ -44,7 +46,9 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       if (result.error) throw result.error
       updateCachedCommunity(previous => ({
         ...previous,
-        savedIds: wasSaved ? previous.savedIds.filter(id => id !== postId) : [...previous.savedIds, postId],
+        savedIds: (previous.posts || []).some(post => post.id === postId)
+          ? (wasSaved ? (previous.savedIds || []).filter(id => id !== postId) : [...(previous.savedIds || []).filter(id => id !== postId), postId])
+          : (previous.savedIds || []),
       }))
       if (wasSaved && view === 'saved') {
         queryClient.setQueryData(communityKeys.view(user.id, 'saved'), previous => {
@@ -86,9 +90,11 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
         const { error: addError } = await supabase.from('follows').insert({ follower_id: user.id, followed_id: memberId })
         if (addError) throw addError
       }
-      updateCachedCommunity(previous => ({
+      updateCachedCommunity((previous, pageIndex) => ({
         ...previous,
-        followingIds: wasFollowing ? previous.followingIds.filter(id => id !== memberId) : [...previous.followingIds, memberId],
+        followingIds: pageIndex === 0
+          ? (wasFollowing ? (previous.followingIds || []).filter(id => id !== memberId) : [...(previous.followingIds || []).filter(id => id !== memberId), memberId])
+          : (previous.followingIds || []),
       }))
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'following') }),
