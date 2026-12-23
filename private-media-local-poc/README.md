@@ -24,7 +24,9 @@ The mock listens on `http://localhost:4179`.
 - Restarting the process resets claims, entitlements, upload sessions, assets and fixture state.
 - Upload finalization verifies byte count and SHA-256. The subsequent local validation step checks storage-object existence, stored size, stored checksum and declared duration bounds. It does **not** inspect video containers/codecs, verify actual duration, scan content, transcode, generate thumbnails or moderate.
 - Newly finalized uploads enter `awaiting_validation`; after local checks they enter `validation_passed`. Only a separate owner publish action makes them deliverable.
-- Upload session expiry uses a real 30-minute wall-clock TTL; the fixed mock clock is reserved for media publication and expiry fixtures.
+- Upload session expiry uses a real 30-minute wall-clock TTL; the fixed mock clock is reserved for media publication and View Once expiry fixtures.
+- View Once expiry is evaluated lazily when an owner checks asset status or a viewer requests a clip. Expired assets become `expired` and are denied.
+- Owner removal immediately changes the asset to `removed`, revokes active View Once claims and blocks new media requests. Physical object deletion is deliberately deferred to a future cleanup worker.
 - The 2 MiB upload cap is a local mock guardrail, not a production media limit.
 - This mock cannot prove Supabase Storage performance, real HTTP Range support, Android playback, concurrency under load, or hosted revocation behavior.
 
@@ -117,7 +119,17 @@ curl -X POST -H 'X-Demo-User: owner-1' \\
   http://localhost:4179/api/assets/<asset-id>/publish
 ```
 
-Only the owning demo identity can validate or publish its asset. Validation is a local metadata/integrity gate, not a real video safety or codec validation pipeline. The View Once limit is six currently unexpired published clips per owner.
+Only the owning demo identity can validate, publish, inspect or remove its asset. Validation is a local metadata/integrity gate, not a real video safety or codec validation pipeline. The View Once limit is six currently unexpired published clips per owner.
+
+Inspect the asset lifecycle or remove it:
+
+```sh
+curl -H 'X-Demo-User: owner-1' http://localhost:4179/api/assets/<asset-id>
+
+curl -X DELETE -H 'X-Demo-User: owner-1' http://localhost:4179/api/assets/<asset-id>
+```
+
+Removal is idempotent. It blocks subsequent delivery and revokes active View Once claims immediately; the in-memory object is retained to model deferred storage cleanup.
 
 ## Endpoints
 
@@ -127,6 +139,8 @@ Only the owning demo identity can validate or publish its asset. Validation is a
 - `POST /api/uploads/:sessionId/finalize`
 - `POST /api/assets/:assetId/validate`
 - `POST /api/assets/:assetId/publish`
+- `GET /api/assets/:assetId` (owner-only lifecycle status)
+- `DELETE /api/assets/:assetId` (owner-only removal)
 - `POST /api/view-once/:clipId/claim`
 - `POST /api/view-once/:clipId/complete`
 - `GET|HEAD /media/view-once/:clipId`
