@@ -1,6 +1,8 @@
 > **Architecture decision update — 2026-12-23:** The owner has approved Supabase private Storage as the initial storage provider for both View Once and the Creator Library. Telegram hosting, bot/channel origin, Telegram upload/retrieval adapters and Telegram-specific delivery assumptions are superseded and must not be implemented. The authoritative current design is [Private Media — Supabase Storage Architecture](private-media-supabase-storage-architecture.md). This approval is documentation-only: no bucket, policy, migration, worker, gateway, paid resource, test, deployment or production change is authorized. View Once claims and creator membership authorization remain separate. The storage provider must remain replaceable based on measured performance and cost.
 
 # Private Media Infrastructure — Implementation Dependency Sequence
+> **Migration sequence:** The migration-by-migration order, schema grants, RLS boundaries and separate existing-photo hardening workstream are specified in [Private Media — Migration-by-Migration Security and Release Sequence](private-media-migration-by-migration-sequence.md). Follow that sequence before preparing SQL. This implementation dependency document is updated to the approved Supabase private-Storage architecture; Telegram-origin steps are superseded.
+
 
 **Status:** Documentation-only implementation plan  
 **Scope:** View Once status media and the separate exclusive-member creator video library.  
@@ -57,7 +59,7 @@ Run only in disposable, non-production resources with synthetic media and test a
 1. Validate authenticated Supabase private-Storage reads and HTTP Range behavior for the View Once candidate path.
 2. Verify that authorization is checked for every new request and Range request, and that revocation prevents subsequent reads.
 3. Test browser playback, seeking, abort/reconnect, cache headers and in-memory playback handling on Android Chrome.
-4. Validate Telegram origin retrieval through a gateway prototype for creator-library media; never give clients Telegram identifiers, credentials or origin URLs.
+4. Validate Supabase private Storage upload, authenticated gateway retrieval and HTTP Range behavior for Creator Library media; never give clients bucket names, object keys, credentials or reusable storage URLs.
 5. Test concurrent viewers, gateway interruption, origin failure, worker restart and bounded response behavior.
 6. Measure startup latency, rebuffering, throughput, memory, storage, egress, gateway and worker costs.
 7. Record residual limitations: media already delivered to a client cannot be recalled; browser capture cannot be guaranteed impossible.
@@ -74,7 +76,7 @@ Run only in disposable, non-production resources with synthetic media and test a
 4. Establish a durable queue with retry limits, dead-letter handling, idempotency, leases, fencing and operator-visible health.
 5. Define backups, restore procedures, key rotation, alerting, capacity limits and incident ownership.
 6. Keep Supabase Edge Functions focused on short control-plane operations; do not use them as long-running video proxies or transcoders.
-7. Define network boundaries so only server-side components can reach Telegram origin credentials and identifiers.
+7. Define network and credential boundaries so only approved server-side components can access private Storage objects and provider credentials.
 
 **Exit evidence:** Approved architecture record, deployment/runbook, secret inventory, cost limits, recovery procedure and service health signals.
 
@@ -88,7 +90,7 @@ Run only in disposable, non-production resources with synthetic media and test a
    - Creator library items, upload sessions and processing jobs.
    - Creator membership entitlement, only as a future authorization interface until the final financial phase.
    - Playback sessions, download grants/audits and moderation actions.
-3. Keep Telegram origin mappings and credentials in server-only storage, separate from user-owned `storage_connections`.
+3. Keep opaque private Storage object references and provider credentials server-side, separate from user-owned `storage_connections`.
 4. Define database constraints, RLS, service-role boundaries, SECURITY DEFINER functions, grants and audit events.
 5. Define atomic claim, completion, expiry, revocation and idempotency behavior.
 6. Ensure the creator entitlement interface denies access by default while no verified entitlement source is active. Do not create checkout or payment activation now.
@@ -98,10 +100,10 @@ Run only in disposable, non-production resources with synthetic media and test a
 
 ### Stage 4 — View Once media path
 
-**Dependencies:** Stages 2 and 3; View Once-specific security review.
+**Dependencies:** Stages 2 and 3; View Once-specific security review; dedicated private View Once bucket provisioned only in an approved environment.
 
 1. Implement clip upload reservation and private staging with server-validated size, duration, container and codec.
-2. Publish to a dedicated private View Once bucket only after validation.
+2. Publish to the dedicated private View Once bucket only after validation; do not reuse the existing image-only photo bucket.
 3. Implement the per-viewer claim state machine, lease/fencing and atomic completion.
 4. Enforce independent 12-hour expiry per clip and six-clip/10-second product limits.
 5. Authorize each media request; avoid public buckets and reusable signed URLs.
@@ -111,20 +113,20 @@ Run only in disposable, non-production resources with synthetic media and test a
 
 **Exit evidence:** View Once lifecycle and authorization paths implemented in the approved environment, with no creator membership or payment dependency.
 
-### Stage 5 — Creator-library origin and delivery path
+### Stage 5 — Creator-library storage and delivery path
 
-**Dependencies:** Stages 2 and 3; successful Telegram/gateway PoC; separate creator-library security review.
+**Dependencies:** Stages 2 and 3; successful Supabase private-Storage/gateway PoC; separate creator-library security review.
 
-1. Implement server-only Telegram origin adapter and private archive mapping.
-2. Implement resumable upload staging and media validation using dedicated workers.
-3. Transfer validated media to the private origin and verify the stored object before publication.
-4. Implement the protected gateway with opaque asset handles, allow-listed origin mapping, bounded streams and correct Range/206/416 behavior.
-5. Reauthorize every playback, Range, segment and download request.
+1. Implement server-only Supabase Storage adapter with opaque object references; keep the adapter provider-neutral.
+2. Implement resumable quarantine upload and media validation using dedicated workers.
+3. Store validated source and derived playback outputs in the dedicated private Creator Library bucket; verify checksums and metadata before publication.
+4. Implement the protected gateway with opaque asset handles, bounded streams and correct Range/206/416 behavior. The gateway fetches from Storage server-side.
+5. Reauthorize every playback, thumbnail, Range and download request.
 6. Enforce creator removal, item removal, account block/deletion and entitlement revocation for new requests.
 7. Keep downloads disabled by default; require both creator permission and current viewer authorization.
 8. Build the creator catalogue and dedicated player outside ordinary feeds. Do not publish video cards into Home/Following/Discover/Saved.
 
-**Exit evidence:** Private origin isolation, gateway authorization, upload-to-publication lifecycle and playback/download policy verified in an approved environment.
+**Exit evidence:** Private Storage isolation, gateway authorization, upload-to-publication lifecycle and playback/download policy verified in an approved environment.
 
 ### Stage 6 — React product integration
 
@@ -196,7 +198,7 @@ The View Once and creator-library delivery paths can proceed independently after
 - This dependency sequence: proposed and documented.
 - PoC: not run.
 - Implementation: not started under this plan.
-- Production migrations, buckets, Edge Functions, Telegram, workers, gateway and paid infrastructure: unchanged.
+- Production migrations, buckets, Edge Functions, workers, gateway and paid infrastructure: unchanged.
 - Tests: remain postponed.
 - PRs: remain unmerged unless the owner separately authorizes a merge.
 
