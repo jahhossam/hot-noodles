@@ -377,6 +377,54 @@ async function handle(request, response) {
     }
 
 
+    const pendingMediaQueueMatch = request.method === "GET"
+      ? /^\\/api\\/moderation\\/creator-library\\/pending$/.exec(url.pathname)
+      : null;
+    if (pendingMediaQueueMatch) {
+      const actor = resolveDemoActor(request);
+      if (actor !== "moderator-1") throw new HttpError(404, "Moderation queue not found.");
+      const pending = assets.filter(asset => asset.product === "creator_library" &&
+        asset.lifecycleState === "validation_passed" && asset.moderationStatus === "pending_review")
+        .map(asset => ({
+          assetId: asset.id, creatorId: asset.ownerId, durationSeconds: asset.durationSeconds,
+          byteSize: asset.byteSize, submittedAt: asset.moderationSubmittedAt,
+          validation: asset.validation, moderationStatus: asset.moderationStatus,
+        }));
+      return sendJson(response, 200, { items: pending, total: pending.length });
+    }
+
+    const reviewMediaMatch = request.method === "POST"
+      ? /^\\/api\\/moderation\\/creator-library\\/([^/]+)\\/review$/.exec(url.pathname)
+      : null;
+    if (reviewMediaMatch) {
+      const actor = resolveDemoActor(request);
+      if (actor !== "moderator-1") throw new HttpError(404, "Moderation item not found.");
+      const asset = assetById.get(decodeURIComponent(reviewMediaMatch[1]));
+      if (!asset || asset.product !== "creator_library" || asset.lifecycleState !== "validation_passed") {
+        throw new HttpError(404, "Pending Creator Library item not found.");
+      }
+      if (asset.moderationStatus !== "pending_review") {
+        throw new HttpError(409, "This media item has already received a moderation decision.");
+      }
+      const input = await readJson(request);
+      if (!["approved", "rejected"].includes(input?.decision)) {
+        throw new HttpError(400, "decision must be approved or rejected.");
+      }
+      if (input.note !== undefined && (typeof input.note !== "string" || input.note.trim().length > 1000)) {
+        throw new HttpError(400, "note must be a string of at most 1,000 characters.");
+      }
+      asset.moderationStatus = input.decision;
+      asset.moderationReviewedAt = new Date().toISOString();
+      asset.moderationReviewedBy = actor;
+      asset.moderationDecisionNote = input.note?.trim() || null;
+      return sendJson(response, 200, {
+        assetId: asset.id, lifecycleState: asset.lifecycleState,
+        moderationStatus: asset.moderationStatus,
+        reviewedAt: asset.moderationReviewedAt,
+        note: "A rejected item cannot be published. This local workflow does not inspect real media bytes."
+      });
+    }
+
     const createReportMatch = request.method === "POST"
       ? /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/reports$/.exec(url.pathname)
       : null;
@@ -505,6 +553,7 @@ async function handle(request, response) {
         const asset = assetById.get(report.assetId);
         if (asset && asset.lifecycleState !== "removed") {
           asset.lifecycleState = "removed";
+          asset.moderationStatus = "removed";
           asset.removedAt = new Date(FIXED_NOW);
           revokeAssetClaims(asset.id);
           revokePlaybackSessions({ assetId: asset.id });
@@ -801,7 +850,21 @@ async function handle(request, response) {
           return sendJson(response, 422, { assetId: asset.id, lifecycleState: asset.lifecycleState, validation: asset.validation });
         }
         asset.lifecycleState = "validation_passed";
-        return sendJson(response, 200, { assetId: asset.id, lifecycleState: asset.lifecycleState, validation: asset.validation });
+        if (asset.product === "creator_library") {
+          asset.moderationStatus = "pending_review";
+          asset.moderationSubmittedAt = new Date().toISOString();
+          asset.moderationReviewedAt = null;
+          asset.moderationReviewedBy = null;
+          asset.moderationDecisionNote = null;
+        }
+        return sendJson(response, 200, {
+          assetId: asset.id, lifecycleState: asset.lifecycleState,
+          moderationStatus: asset.moderationStatus || "not_required",
+          validation: asset.validation,
+          note: asset.product === "creator_library"
+            ? "Integrity validation passed. A separate moderator approval is required before Creator Library publication."
+            : "Integrity validation passed."
+        });
       }
 
       const publishAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\/publish$/);
@@ -813,6 +876,9 @@ async function handle(request, response) {
           return sendJson(response, 200, { assetId: asset.id, lifecycleState: asset.lifecycleState, publishedAt: asset.publishedAt, expiresAt: asset.expiresAt });
         }
         if (asset.lifecycleState !== "validation_passed") throw new HttpError(409, "Asset must pass validation before publishing.");
+        if (asset.product === "creator_library" && asset.moderationStatus !== "approved") {
+          throw new HttpError(409, "Creator Library media requires moderator approval before publication.");
+        }
         if (!storage.getMetadata(asset.objectKey)) throw new HttpError(409, "Validated storage object is no longer available.");
 
         if (asset.product === "view_once") {
@@ -877,6 +943,11 @@ async function handle(request, response) {
           sha256: session.actualSha256,
           contentType: "application/octet-stream",
           lifecycleState: "awaiting_validation",
+          moderationStatus: session.product === "creator_library" ? "not_submitted" : "not_required",
+          moderationSubmittedAt: null,
+          moderationReviewedAt: null,
+          moderationReviewedBy: null,
+          moderationDecisionNote: null,
         };
         assets.push(asset);
         assetById.set(assetId, asset);
