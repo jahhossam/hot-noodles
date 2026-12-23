@@ -126,7 +126,11 @@ PR #4 and PR #7 each modify eight of the same React paths:
 
 Both PRs are independently based on the same main commit. They must not be merged as if they were isolated, non-overlapping changes. After the migration plan is approved, reconcile these shared files in one integration branch/PR, preserving both feature sets and resolving duplicate imports, handlers, route state and CSS definitions. Do not merge either PR as part of this reconciliation.
 
-## 8. Supabase migration authoring and release gates
+## 8. Shared React integration
+
+The eight overlapping React files now have a separate [file-by-file integration map](pr4-pr7-shared-react-integration-map.md). Preserve both branches' distinct features; do not select one side wholesale. The map is a design artifact only and does not create an integration branch or authorize a merge.
+
+## 9. Supabase migration authoring and release gates
 
 1. Re-fetch live migration history immediately before any migration work.
 2. Reconcile the PR #4 and PR #7 files against the exact current main branch; do not rely on these snapshot filenames if either PR changes.
@@ -138,7 +142,7 @@ Both PRs are independently based on the same main commit. They must not be merge
 8. Testing remains closed until the owner explicitly reopens it.
 9. No hosted migration application, Edge Function deployment, bucket change, PR merge or production release without separate explicit approval.
 
-## 9. Current status and scope boundaries
+## 10. Current status and scope boundaries
 
 - PR #4: open, draft, unmerged.
 - PR #7: open, draft, unmerged.
@@ -155,7 +159,7 @@ Both PRs are independently based on the same main commit. They must not be merge
 - Payments, membership sales, earnings, payouts, wallets and boost-token economy remain deferred.
 - Private-media work remains separate from these photo/social and account-deletion migrations.
 
-## 10. Source references
+## 11. Source references
 
 - [PR #4 — Improve community feed data efficiency](https://github.com/jahhossam/hot-noodles/pull/4)
 - [PR #7 — Add account settings and complete member profile foundations](https://github.com/jahhossam/hot-noodles/pull/7)
