@@ -689,3 +689,8 @@
 .photo-viewer-comments form button { border: 0; border-radius: 10px; padding: 0 14px; background: var(--hn-brand); color: white; font-weight: 700; cursor: pointer; }
 .photo-viewer-comments form button:disabled { opacity: .5; cursor: default; }
 @media (max-width: 600px) { .photo-viewer-social { padding: 10px 12px 14px; max-height: 38vh; } .photo-viewer-actions { gap: 7px; } }
+
+
+/* Lazy profile gallery media: reserve layout space and keep near-viewport loads smooth. */
+.member-moment { content-visibility: auto; contain-intrinsic-size: 310px 390px; }
+.member-moment-cover.is-loading { background: var(--hn-surface-subtle); }
