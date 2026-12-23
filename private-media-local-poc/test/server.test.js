@@ -319,6 +319,45 @@ test("View Once gateway uses an exclusive lease, supports Range, and rejects cli
   assert.equal(afterRelease.response.status, 403);
 });
 
+test("newly published View Once uploads enter the same rail and lease gateway", async () => {
+  const bytes = Buffer.from("synthetic-view-once-upload");
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  const created = await request("/api/uploads", {
+    actor: "owner-1", method: "POST",
+    body: { product: "view_once", expectedSize: bytes.length, expectedSha256: digest, durationSeconds: 7 },
+  });
+  assert.equal(created.response.status, 201);
+
+  const uploaded = await fetch(BASE + created.data.uploadPath, {
+    method: "PUT", headers: { "X-Demo-User": "owner-1", "Content-Type": "application/octet-stream" }, body: bytes,
+  });
+  assert.equal(uploaded.status, 200);
+
+  const finalized = await request(created.data.finalizePath, { actor: "owner-1", method: "POST" });
+  assert.equal(finalized.response.status, 201);
+  const validated = await request("/api/assets/" + finalized.data.assetId + "/validate", {
+    actor: "owner-1", method: "POST",
+  });
+  assert.equal(validated.response.status, 200);
+  const published = await request("/api/assets/" + finalized.data.assetId + "/publish", {
+    actor: "owner-1", method: "POST",
+  });
+  assert.equal(published.response.status, 200);
+
+  const rail = await request("/api/view-once/rail", { actor: "member-1" });
+  assert.equal(rail.response.status, 200);
+  assert.equal(rail.data.statuses[0].availableClipCount, 2);
+  assert.ok(rail.data.statuses[0].clipIds.includes(finalized.data.assetId));
+
+  const claim = await request("/api/view-once/" + finalized.data.assetId + "/claim", {
+    actor: "member-1", method: "POST",
+  });
+  assert.equal(claim.response.status, 201);
+  const media = await request("/media/view-once/" + finalized.data.assetId, { actor: "member-1" });
+  assert.equal(media.response.status, 200);
+  assert.equal(media.data.toString(), bytes.toString());
+});
+
 test("upload integrity gate and separate Creator Library moderator approval work", async () => {
   const bytes = Buffer.from("synthetic-video-bytes-for-local-test");
   const digest = createHash("sha256").update(bytes).digest("hex");
