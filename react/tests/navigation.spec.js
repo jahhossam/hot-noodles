@@ -150,6 +150,10 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
 
   await page.getByRole('button', { name: 'Notifications' }).click()
   await expect(page.getByRole('region', { name: 'Notifications' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('region', { name: 'Notifications' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Notifications' }).click()
+  await expect(page.getByRole('region', { name: 'Notifications' })).toBeVisible()
   await page.getByRole('button', { name: /Maya liked your moment/ }).click()
   await expect(page).toHaveURL(new RegExp(`#/profile/${MEMBER_ID}$`))
   await page.getByRole('button', { name: 'Back to community' }).click()
@@ -172,6 +176,21 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('heading', { name: 'Your moments, your people.' })).toBeVisible()
   expect(pageErrors).toEqual([])
+})
+
+
+test('direct routes and unknown routes recover without leaving a blank page', async ({ page }) => {
+  await page.goto('/#/saved')
+  await expect(page.getByRole('heading', { name: 'Your moments, your people.' })).toBeVisible()
+  await page.getByLabel('EMAIL').fill('tester@example.com')
+  await page.getByLabel('PASSWORD').fill('not-a-real-password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL(/#\\/saved$/)
+  await expect(page.getByRole('heading', { name: 'Saved moments' })).toBeVisible()
+
+  await page.goto('/#/not-a-real-page')
+  await expect(page).toHaveURL(/#\\/feed$/)
+  await expect(page.getByRole('heading', { name: 'Your feed' })).toBeVisible()
 })
 
 test('mobile: bottom navigation, safe swipe paging, profile return, and viewport width', async ({ page }) => {
