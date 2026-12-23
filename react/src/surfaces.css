@@ -205,6 +205,8 @@ button:disabled { cursor: not-allowed; }
   display: grid;
   place-items: center;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 20px;
   background: rgb(19 20 19 / 52%);
   backdrop-filter: blur(7px);
@@ -214,6 +216,8 @@ button:disabled { cursor: not-allowed; }
   width: min(100%, 460px);
   max-height: min(90dvh, 680px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid rgb(255 255 255 / 75%);
   border-radius: 24px;
   padding: 25px;
