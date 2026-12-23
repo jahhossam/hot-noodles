@@ -26,7 +26,7 @@ create index if not exists follow_requests_requester_pending
   where status = 'pending';
 
 alter table public.follow_requests enable row level security;
-revoke all on table public.follow_requests from anon, authenticated;
+revoke all on table public.follow_requests from public, anon, authenticated;
 grant select on public.follow_requests to authenticated;
 
 drop policy if exists "Users view own follow requests" on public.follow_requests;
