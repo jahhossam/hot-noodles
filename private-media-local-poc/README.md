@@ -46,6 +46,16 @@ It also writes a SHA-256/size/probe manifest. The clips are generated from FFmpe
 
 The provisional Creator Library PoC profile is documented in `docs/creator-library-media-processing-pipeline.md`. These limits are temporary test assumptions, not final product policy.
 
+To run a local FFmpeg normalization smoke test after generating the fixtures:
+
+```sh
+npm run fixtures:normalize
+```
+
+The normalization script checks source duration, byte size, orientation-aware dimensions and frame rate, transcodes valid fixtures to the provisional H.264/AAC mobile profile, verifies output codec/pixel format/frame rate/size, and confirms the invalid container is rejected. It writes outputs to `.normalized-media-fixtures/`. This is a local FFmpeg smoke test only; it is not the production worker, security sandbox, moderation pipeline or playback gateway.
+
+
+
 ## Important limitations
 
 - Uses in-memory synthetic byte fixtures only. Returned bytes are **not playable video files**; they model HTTP response and Range behavior.
