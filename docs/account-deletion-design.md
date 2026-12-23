@@ -284,3 +284,17 @@ As a result, a direct avatar Storage write and deletion start serialize on one p
 - If deletion gets the row lock first, the Storage policy sees the deletion lock and rejects the write.
 
 This is implemented only in the staged migration. It has not been applied, and Storage policy concurrency tests remain part of the deferred verification gate.
+
+
+### Ordinary authenticated write serialization (staged 2026-12-23)
+
+A further full-path review found that the original `private.account_can_write` function only read the deletion-lock table. An already-running authenticated write could therefore pass the check before deletion installed its lock and commit afterward.
+
+The staged `20261223140000_account_deletion_lock.sql` migration now defines `private.account_can_write(uuid)` as a VOLATILE PL/pgSQL function. After confirming the supplied ID equals `auth.uid()`, it obtains `SELECT ... FOR UPDATE` on that user's profile row and then checks the deletion lock.
+
+This is the same row lock acquired by `begin_account_deletion`, upload reservation/confirmation, and the direct avatar Storage policy:
+- An ordinary authenticated write that acquires the profile lock first completes before deletion can install its lock.
+- If deletion acquires the lock first, subsequent writes wait and then see the durable deletion lock, so their restrictive RLS policy rejects them.
+- The boost SECURITY DEFINER implementation calls the same function explicitly and therefore participates in this serialization.
+
+The function is intentionally VOLATILE because it takes a row lock. This adds a per-account lock operation to each affected write statement; performance and deadlock behavior must be assessed during the deferred integration tests. This remains staged and has not been applied to production.
