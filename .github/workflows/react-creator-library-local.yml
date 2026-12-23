@@ -53,10 +53,19 @@ jobs:
             echo 'Local mock implementation leaked into the production bundle.'
             exit 1
           fi
+      - name: Install FFmpeg for a real synthetic MP4 fixture
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - name: Retrieve the pinned isolated mock source
         run: |
           git fetch --no-tags origin 62d16e9015eb4b3f054cbd1b50c11d87831cf352
           git archive 62d16e9015eb4b3f054cbd1b50c11d87831cf352 private-media-local-poc | tar -x
+      - name: Generate and normalize playable synthetic media
+        working-directory: private-media-local-poc
+        run: |
+          npm run fixtures:media
+          npm run fixtures:normalize
       - name: Test cookie-authenticated local Creator Library player
         working-directory: react
         env:
