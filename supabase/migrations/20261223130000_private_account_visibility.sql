@@ -295,9 +295,6 @@ begin
 end;
 $function$;
 
-revoke all on function public.request_follow(uuid) from public, anon;
-revoke all on function public.respond_follow_request(uuid, boolean) from public, anon;
-revoke all on function public.cancel_follow_request(uuid) from public, anon;
-grant execute on function public.request_follow(uuid) to authenticated;
-grant execute on function public.respond_follow_request(uuid, boolean) to authenticated;
-grant execute on function public.cancel_follow_request(uuid) to authenticated;
+revoke all on function public.request_follow(uuid) from public, anon, authenticated;
+revoke all on function public.respond_follow_request(uuid, boolean) from public, anon, authenticated;
+revoke all on function public.cancel_follow_request(uuid) from public, anon, authenticated;
