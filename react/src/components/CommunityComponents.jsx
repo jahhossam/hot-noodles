@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { usePostComments, useAddPostComment, useDeletePostComment } from '../hooks/usePostComments'
 import PhotoViewer from './PhotoViewer'
@@ -6,7 +6,7 @@ import PostManagementDialog from './PostManagementDialog'
 
 export function Avatar({ url, name = 'Member', large = false }) {
   return <div className={large ? 'avatar avatar-large' : 'avatar'}>
-    {url ? <img src={url} alt="" /> : (name.trim().slice(0, 1).toUpperCase() || 'H')}
+    {url ? <img src={url} alt="" loading="lazy" decoding="async" /> : (name.trim().slice(0, 1).toUpperCase() || 'H')}
   </div>
 }
 
@@ -29,6 +29,8 @@ async function edge(name, body) {
 
 
 export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile, onEditCaption, onEditBoostTarget, onDeletePost }) {
+  const cardRef = useRef(null)
+  const [mediaNearViewport, setMediaNearViewport] = useState(false)
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
   const [busyActions, setBusyActions] = useState({})
@@ -48,13 +50,30 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
   const locked = post.visibility === 'locked' && !unlocked
 
   useEffect(() => {
+    const node = cardRef.current
+    if (!node || locked || !post.media_id || mediaNearViewport) return undefined
+    if (!('IntersectionObserver' in window)) {
+      setMediaNearViewport(true)
+      return undefined
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setMediaNearViewport(true)
+        observer.disconnect()
+      }
+    }, { rootMargin: '700px 0px' })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [post.id, post.media_id, locked, mediaNearViewport])
+
+  useEffect(() => {
     let cancelled = false
-    if (locked || !post.media_id) return undefined
+    if (locked || !post.media_id || !mediaNearViewport) return undefined
     edge('media-url', { media_id: post.media_id })
       .then(result => { if (!cancelled) setImageUrl(result.signed_url) })
       .catch(error => { if (!cancelled) setImageError(error.message || 'Media is unavailable.') })
     return () => { cancelled = true }
-  }, [post.id, post.media_id, locked])
+  }, [post.id, post.media_id, locked, mediaNearViewport])
 
   const commentsQuery = usePostComments(post.id, commentsOpen)
   const comments = commentsQuery.data || []
@@ -116,7 +135,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
 
   const progress = unlocked ? 100 : Math.min(100, Math.round((total / target) * 100))
 
-  return <article className="post-card">
+  return <article ref={cardRef} className="post-card">
     <header className="post-header">
       <button type="button" className="post-profile-trigger" onClick={() => onOpenProfile?.(post.owner_id)} aria-label={`Open ${ownerName}'s profile`}>
         <Avatar url={post.avatar_url} name={ownerName} />
@@ -143,7 +162,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
         <strong>Something special is waiting</strong>
         <span>{total.toLocaleString()} of {target.toLocaleString()} boosts</span>
         <span className="locked-hint">Help unlock this moment for everyone</span>
-      </div> : imageUrl ? <img className="post-image post-image-expandable" src={imageUrl} alt="Open shared moment" role="button" tabIndex={0} onError={() => { setImageError('This image could not be loaded.'); setImageUrl('') }} onClick={() => setViewerOpen(true)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewerOpen(true) } }} /> :
+      </div> : imageUrl ? <img className="post-image post-image-expandable" src={imageUrl} alt="Open shared moment" loading="lazy" decoding="async" role="button" tabIndex={0} onError={() => { setImageError('This image could not be loaded.'); setImageUrl('') }} onClick={() => setViewerOpen(true)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewerOpen(true) } }} /> :
         <div className={imageError ? 'media-message media-error' : 'media-message'}>{imageError || <><span className="media-spinner" />Loading moment…</>}</div>}
     </div>
     {post.caption && <p className="post-caption">{post.caption}</p>}
