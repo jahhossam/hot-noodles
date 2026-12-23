@@ -14,7 +14,7 @@ OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 ffmpeg -hide_banner -loglevel error -y \
   -f lavfi -i "testsrc2=size=1280x720:rate=30" \
   -f lavfi -i "sine=frequency=440:sample_rate=48000" \
-  -t 4 -map 0:v:0 -map 1:a:0 \
+  -t 20 -map 0:v:0 -map 1:a:0 \
   -c:v libx264 -preset ultrafast -profile:v main -pix_fmt yuv420p \
   -b:v 1800k -maxrate 2200k -bufsize 3600k -g 60 \
   -c:a aac -b:a 96k -ac 2 -ar 48000 -movflags +faststart \
