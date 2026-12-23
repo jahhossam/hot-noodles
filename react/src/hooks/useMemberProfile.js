@@ -71,6 +71,13 @@ async function loadMemberProfile(viewerId, memberId) {
     : { data: [], error: null }
   if (socialLinksQuery.error) throw socialLinksQuery.error
   const socialLinks = socialLinksQuery.data || []
+  const bioHighlightsQuery = hasPrivateAccess
+    ? await supabase.from('profile_bio_highlights')
+      .select('id,text,position')
+      .eq('profile_id', memberId).order('position', { ascending: true })
+    : { data: [], error: null }
+  if (bioHighlightsQuery.error) throw bioHighlightsQuery.error
+  const bioHighlights = bioHighlightsQuery.data || []
   const featuredRows = hasPrivateAccess ? featuredResult.data || [] : []
   let featuredMoments = []
   if (featuredRows.length) {
@@ -85,6 +92,7 @@ async function loadMemberProfile(viewerId, memberId) {
     featuredMoments,
     collections,
     socialLinks,
+    bioHighlights,
     featuredPostIds: featuredMoments.map(moment => moment.id),
     hasPrivateAccess,
     momentCount: hasPrivateAccess ? momentCountResult.count || 0 : 0,
