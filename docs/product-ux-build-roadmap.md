@@ -356,6 +356,8 @@ These items are intentionally postponed until the dedicated administrator consol
 
 - [PR #4 / PR #7 — Migration Collision and Dependency Reconciliation](pr4-pr7-migration-reconciliation.md) — read-only live FK check, duplicate version resolution, migration dependency order, deferred trust badges, and shared React-file integration conflicts.
 
+- [PR #4 + PR #7 — Shared React File Integration Map](pr4-pr7-shared-react-integration-map.md) — file-by-file merge responsibilities for the eight overlapping React files and non-overlapping carry-forward sets.
+
 ## 4. Prioritization rules
 
 1. Complete missing core journeys before adding peripheral features.
