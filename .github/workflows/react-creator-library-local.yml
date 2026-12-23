@@ -8,7 +8,6 @@ on:
       - 'react/vite.config.js'
       - 'react/tests/creator-library-local.spec.js'
       - 'react/playwright.creator-library.config.js'
-      - 'react/scripts/local-supabase-auth-stub.js'
       - 'private-media-local-poc/src/**'
       - '.github/workflows/react-creator-library-local.yml'
   push:
