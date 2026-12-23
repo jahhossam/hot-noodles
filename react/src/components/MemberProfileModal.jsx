@@ -94,7 +94,7 @@ function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTog
         const caption = draftCaption.trim()
         const targetText = draftTarget.trim()
         if (caption.length > 1200) { setDetailsError('Captions can contain up to 1,200 characters.'); return }
-        if (!/^\\d+$/.test(targetText) || !Number.isSafeInteger(Number(targetText)) || Number(targetText) < 1 || Number(targetText) > 1000000) {
+        if (!/^\d+$/.test(targetText) || !Number.isSafeInteger(Number(targetText)) || Number(targetText) < 1 || Number(targetText) > 1000000) {
           setDetailsError('Enter a whole-number boost target between 1 and 1,000,000.')
           return
         }
