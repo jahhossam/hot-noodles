@@ -8,6 +8,9 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
   const privacyReady = typeof profile?.is_private === 'boolean'
   const themeReady = ['system', 'light', 'dark'].includes(profile?.theme_preference)
   const accentReady = ['red', 'violet', 'blue', 'emerald', 'amber'].includes(profile?.accent_preference)
+  const accessibilityReady = ['system', 'reduce', 'full'].includes(profile?.motion_preference)
+    && ['standard', 'large', 'largest'].includes(profile?.text_size_preference)
+    && ['standard', 'high'].includes(profile?.contrast_preference)
 
   const requestsQuery = useQuery({
     queryKey: ['follow-requests', user?.id],
@@ -52,6 +55,14 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
   const accentMutation = useMutation({
     mutationFn: async nextValue => {
       const { error } = await supabase.from('profiles').update({ accent_preference: nextValue }).eq('id', user.id)
+      if (error) throw error
+    },
+    onSuccess: async () => { await refreshProfile(user) },
+  })
+
+  const accessibilityMutation = useMutation({
+    mutationFn: async changes => {
+      const { error } = await supabase.from('profiles').update(changes).eq('id', user.id)
       if (error) throw error
     },
     onSuccess: async () => { await refreshProfile(user) },
@@ -129,6 +140,31 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
         </button>)}
       </div> : <p className="hn-settings-note">Accent choices will appear after the appearance preferences migration is installed.</p>}
       {accentMutation.isError && <p className="hn-settings-error">{accentMutation.error.message || 'Could not save your accent colour.'}</p>}
+    </section>
+    <section className="hn-settings-section" aria-labelledby="hn-settings-accessibility-title">
+      <div className="hn-settings-section-heading">
+        <div><h2 id="hn-settings-accessibility-title">Accessibility</h2><p>Adjust motion, reading size and visual contrast across your account.</p></div>
+      </div>
+      <div className="hn-accessibility-control">
+        <div className="hn-privacy-copy"><strong>Motion</strong><small>Reduce interface animations. System follows your device accessibility setting.</small></div>
+        <div className="hn-accessibility-options" role="group" aria-label="Motion preference">
+          {[{id:'system',label:'System'},{id:'reduce',label:'Reduced'},{id:'full',label:'Full'}].map(option => <button key={option.id} type="button" className={profile?.motion_preference === option.id ? 'is-selected' : ''} aria-pressed={profile?.motion_preference === option.id} disabled={accessibilityMutation.isPending || !accessibilityReady} onClick={() => accessibilityMutation.mutate({ motion_preference: option.id })}>{option.label}</button>)}
+        </div>
+      </div>
+      <div className="hn-accessibility-control">
+        <div className="hn-privacy-copy"><strong>Text size</strong><small>Increase interface text size for easier reading.</small></div>
+        <div className="hn-accessibility-options" role="group" aria-label="Text size">
+          {[{id:'standard',label:'Standard'},{id:'large',label:'Large'},{id:'largest',label:'Largest'}].map(option => <button key={option.id} type="button" className={profile?.text_size_preference === option.id ? 'is-selected' : ''} aria-pressed={profile?.text_size_preference === option.id} disabled={accessibilityMutation.isPending || !accessibilityReady} onClick={() => accessibilityMutation.mutate({ text_size_preference: option.id })}>{option.label}</button>)}
+        </div>
+      </div>
+      <div className="hn-accessibility-control">
+        <div className="hn-privacy-copy"><strong>Contrast</strong><small>Strengthen text, borders and keyboard focus indicators.</small></div>
+        <div className="hn-accessibility-options" role="group" aria-label="Contrast preference">
+          {[{id:'standard',label:'Standard'},{id:'high',label:'High'}].map(option => <button key={option.id} type="button" className={profile?.contrast_preference === option.id ? 'is-selected' : ''} aria-pressed={profile?.contrast_preference === option.id} disabled={accessibilityMutation.isPending || !accessibilityReady} onClick={() => accessibilityMutation.mutate({ contrast_preference: option.id })}>{option.label}</button>)}
+        </div>
+      </div>
+      {!accessibilityReady && <p className="hn-settings-note">Accessibility preferences will appear after the accessibility database migration is installed.</p>}
+      {accessibilityMutation.isError && <p className="hn-settings-error">{accessibilityMutation.error.message || 'Could not save accessibility preferences.'}</p>}
     </section>
     <section className="hn-settings-section" aria-labelledby="hn-settings-privacy-title">
       <div className="hn-settings-section-heading">
