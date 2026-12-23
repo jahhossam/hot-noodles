@@ -8,6 +8,7 @@ import './shell.css'
 import './feed.css'
 import './profiles.css'
 import './surfaces.css'
+import './theme.css'
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
