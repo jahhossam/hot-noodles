@@ -83,6 +83,13 @@ Deno.serve(async (req: Request) => {
     if (claim?.reason === "unsupported_provider") {
       return response({ deleted: false, reason: "unsupported_provider" });
     }
+    if (claim?.reason === "cleanup_in_progress") {
+      return response({
+        deleted: false,
+        reason: "cleanup_in_progress",
+        retry_after_seconds: 600,
+      });
+    }
     return response({ error: "Media is not in a deletable state", reason: claim?.reason ?? "unknown" }, 409);
   }
 
@@ -93,20 +100,40 @@ Deno.serve(async (req: Request) => {
     .remove([claim.object_key]);
 
   if (storageError) {
-    return response({ error: "Storage deletion did not complete; retry this cleanup", retryable: true }, 503);
+    return response({
+      error: "Storage deletion did not complete; retry after the cleanup lease expires",
+      retryable: true,
+      retry_after_seconds: 600,
+    }, 503);
   }
 
   // ON DELETE RESTRICT remains the final database guard. The trigger prevents
   // new references after the claim, and this delete removes the metadata only
   // after Storage has confirmed removal.
-  const { error: recordError } = await admin.from("media_objects")
+  const { data: removedRecord, error: recordError } = await admin.from("media_objects")
     .delete()
     .eq("id", mediaId)
     .eq("owner_id", authData.user.id)
-    .eq("status", "deleting");
+    .eq("status", "deleting")
+    .eq("cleanup_lease_token", claim.lease_token)
+    .select("id")
+    .maybeSingle();
 
   if (recordError) {
-    return response({ error: "Storage was removed but the media record still needs cleanup", retryable: true }, 503);
+    return response({
+      error: "Storage was removed but the media record still needs cleanup",
+      retryable: true,
+      retry_after_seconds: 600,
+    }, 503);
+  }
+
+  if (!removedRecord) {
+    return response({
+      deleted: false,
+      reason: "lease_superseded",
+      retryable: true,
+      retry_after_seconds: 600,
+    }, 409);
   }
 
   return response({ deleted: true });
