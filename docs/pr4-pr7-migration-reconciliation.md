@@ -167,3 +167,8 @@ The eight overlapping React files now have a separate [file-by-file integration 
 - [Supabase — CLI v3 is local by default and confirms hosted changes](https://supabase.com/changelog/supabase-cli-v3)
 - [Supabase — Securing your API](https://supabase.com/docs/guides/api/securing-your-api)
 - [Supabase — Row Level Security](https://supabase.com/docs/guides/database/postgres/row-level-security)
+
+
+## Combined integration source review
+
+A source-only review of `integration/pr4-pr7-reconciled` found release blockers involving SECURITY DEFINER write RPCs bypassing the account-deletion lock, the new `profile-banners` bucket missing from account deletion, widened `private` schema privileges, anonymous view/table privilege mismatch, and deletion-worker lease fencing. See [PR #4 / PR #7 integration source review](pr4-pr7-integration-source-review.md) for evidence, affected functions and remediation sequence. No source changes or tests were made during this review.
