@@ -277,7 +277,7 @@ test('mobile: bottom navigation, safe swipe paging, profile return, and viewport
 
   await page.getByRole('button', { name: 'Home', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
-  await expect(page.getByRole('heading', { name: 'Your feed' })).toBeVisible()
+  // Deliberately swipe as soon as the URL changes to catch stale route closures.
   await dispatchSwipe(page, '.hn-page-heading-copy', 'left')
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/following')
   await expect(page.getByRole('heading', { name: 'Following', exact: true })).toBeVisible()
