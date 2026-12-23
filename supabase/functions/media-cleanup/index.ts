@@ -93,6 +93,19 @@ Deno.serve(async (req: Request) => {
     return response({ error: "Media is not in a deletable state", reason: claim?.reason ?? "unknown" }, 409);
   }
 
+  // This privileged client must never delete outside the authenticated owner's
+  // private-media namespace, even if a malformed or legacy registry row exists.
+  const expectedObjectPrefix = `${authData.user.id}/`;
+  if (
+    claim.bucket_name !== "private-media" ||
+    typeof claim.object_key !== "string" ||
+    !claim.object_key.startsWith(expectedObjectPrefix) ||
+    claim.object_key.includes("..") ||
+    typeof claim.lease_token !== "string"
+  ) {
+    return response({ error: "Media storage location failed ownership validation" }, 409);
+  }
+
   // Keep the row in the deleting state if Storage removal fails. That blocks
   // new post references and allows this same request to be retried safely.
   const { error: storageError } = await admin.storage
