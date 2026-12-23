@@ -16,7 +16,8 @@ const PORT = Number(process.env.PORT || 4179);
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
 const MAX_JSON_BYTES = 8 * 1024;
 const UPLOAD_SESSION_TTL_MS = 30 * 60 * 1000;
-const PLAYBACK_SESSION_TTL_MS = 10 * 60 * 1000;
+const PLAYBACK_SESSION_IDLE_TTL_MS = 10 * 60 * 1000;
+const PLAYBACK_SESSION_ABSOLUTE_TTL_MS = 60 * 60 * 1000;
 const claims = new Map();
 const uploadSessions = new Map();
 const playbackSessions = new Map();
@@ -110,6 +111,37 @@ function revokeAssetClaims(assetId) {
   }
 }
 
+function revokePlaybackSessions({ actorId = null, creatorId = null, assetId = null } = {}) {
+  for (const session of playbackSessions.values()) {
+    if ((actorId === null || session.actorId === actorId) &&
+        (creatorId === null || session.creatorId === creatorId) &&
+        (assetId === null || session.assetId === assetId)) {
+      session.state = "revoked";
+      session.revokedAt = new Date().toISOString();
+    }
+  }
+}
+
+function createPlaybackSession({ actor, creatorId, assetId, now = new Date() }) {
+  const sessionId = randomUUID();
+  const absoluteExpiresAt = new Date(now.getTime() + PLAYBACK_SESSION_ABSOLUTE_TTL_MS);
+  const expiresAt = new Date(Math.min(now.getTime() + PLAYBACK_SESSION_IDLE_TTL_MS, absoluteExpiresAt.getTime()));
+  const session = { id: sessionId, actorId: actor, creatorId, assetId, createdAt: now.toISOString(),
+    lastActivityAt: now.toISOString(), expiresAt, absoluteExpiresAt, state: "active", purpose: "playback" };
+  playbackSessions.set(sessionId, session);
+  return session;
+}
+
+function getActivePlaybackSession(sessionId, actor, now = new Date()) {
+  const session = playbackSessions.get(sessionId);
+  if (!session || session.actorId !== actor) throw new HttpError(404, "Playback session not found.");
+  if (session.state !== "active") throw new HttpError(410, "Playback session is no longer active.");
+  if (session.expiresAt <= now || session.absoluteExpiresAt <= now) {
+    session.state = "expired"; session.expiredAt = now.toISOString();
+    throw new HttpError(410, "Playback session expired; create a new session after reauthorization.");
+  }
+  return session;
+}
 function ensureAssetNotPublished(asset) {
   if (asset.lifecycleState !== "published") {
     throw new HttpError(409, "Media is not published; validation and publishing are separate steps.");
@@ -227,6 +259,7 @@ async function handle(request, response) {
         asset.removedAt = new Date(FIXED_NOW);
         asset.lifecycleState = "removed";
         revokeAssetClaims(asset.id);
+        revokePlaybackSessions({ assetId: asset.id });
         return sendJson(response, 200, {
           assetId: asset.id,
           lifecycleState: asset.lifecycleState,
@@ -349,6 +382,7 @@ async function handle(request, response) {
         if (action === "suspend") {
           membership.status = "suspended";
           membership.suspendedAt = new Date(FIXED_NOW);
+          revokePlaybackSessions({ actorId: memberId, creatorId });
         } else {
           membership.status = "active";
           membership.suspendedAt = null;
@@ -371,6 +405,7 @@ async function handle(request, response) {
         if (!membership) throw new HttpError(404, "Membership not found.");
         membership.status = "revoked";
         membership.revokedAt = new Date(FIXED_NOW);
+        revokePlaybackSessions({ actorId: memberId, creatorId });
         membership.suspendedAt = null;
         return sendJson(response, 200, { creatorId, memberId, status: "revoked", revokedAt: membership.revokedAt });
       }
