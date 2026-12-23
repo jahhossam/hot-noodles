@@ -56,6 +56,9 @@ jobs:
       - name: Run adapter against real PostgreSQL 17
         run: node --test test/postgres-real.integration.test.js
         working-directory: private-media-local-poc
+      - name: Verify PostgreSQL-backed gateway restart and revocation
+        run: node scripts/smoke-postgres-gateway.mjs
+        working-directory: private-media-local-poc
       - name: Generate and normalize synthetic MP4 fixtures
         run: |
           npm run fixtures:media
