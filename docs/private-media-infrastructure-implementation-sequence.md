@@ -6,7 +6,7 @@
 
 **Status:** Documentation-only implementation plan  
 **Scope:** View Once status media and the separate exclusive-member creator video library.  
-**Current state:** Planning is documented. No private-media implementation, media PoC, migration, deployment, test run, paid infrastructure purchase, Telegram setup, or production change is authorized by this document.
+**Current state:** Planning is documented. No private-media implementation, media PoC, migration, deployment, test run, paid infrastructure purchase, or production change is authorized by this document.
 
 ## 1. Purpose and sequencing rule
 
@@ -150,7 +150,7 @@ The existing React app remains the sole active frontend. Do not revive the old H
 
 1. Review threat model against the actual implementation, including IDOR, JWT validation, RLS bypass, service-role leakage, origin enumeration, replay, claim races, cache leakage and log/analytics exposure.
 2. Review upload abuse, decompression/container attacks, oversized files, queue poisoning and worker isolation.
-3. Validate revocation, expiry, account deletion and creator removal across database, object storage, Telegram origin, gateway cache and in-flight responses.
+3. Validate revocation, expiry, account deletion and creator removal across database, private Storage, gateway cache and in-flight responses.
 4. Validate rate limits, concurrency caps, cost ceilings, queue backpressure, retries and dead-letter recovery.
 5. Review privacy notices, reporting, rights handling, retention and support runbooks.
 6. Test accessibility and reduced-motion behavior for the cube rail/viewer and all library surfaces.
