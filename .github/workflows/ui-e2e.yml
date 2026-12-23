@@ -1,11 +1,6 @@
 name: Hot-noodles end-to-end navigation tests
 
 on:
-  push:
-    branches: [ui-rebuild-v2]
-    paths:
-      - 'react/**'
-      - '.github/workflows/ui-e2e.yml'
   pull_request:
     branches: [main]
     paths:
