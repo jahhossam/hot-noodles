@@ -64,8 +64,8 @@ jobs:
           fi
       - name: Retrieve the pinned isolated mock source
         run: |
-          git fetch --no-tags origin 5f59408b08db68cdd7166d35dae52a598c197c12
-          git archive 5f59408b08db68cdd7166d35dae52a598c197c12 private-media-local-poc | tar -x
+          git fetch --no-tags origin a60bca26ce5cc4257ac79ddf6d7adfb74bc01434
+          git archive a60bca26ce5cc4257ac79ddf6d7adfb74bc01434 private-media-local-poc | tar -x
       - name: Run isolated gateway and Supabase Auth contract tests
         working-directory: private-media-local-poc
         run: node --test
