@@ -329,7 +329,7 @@ curl -H 'X-Demo-User: moderator-1' -H 'Content-Type: application/json' \\
   http://localhost:4179/api/moderation/reports/<report-id>/review
 ```
 
-The report lifecycle is `submitted → triaged → actioned/dismissed`. An actioned report requires a resolution action: `no_content_change`, `content_removed` or `referred_for_follow_up`. `content_removed` immediately marks the local asset removed and revokes active View Once claims, Creator Library playback sessions and download grants where applicable. Closed reports cannot be changed in this mock.
+The report lifecycle is `submitted → triaged → actioned/dismissed`. The in-memory mock caps retained reports at 2,000. Removed videos are also hidden from the protected catalogue. An actioned report requires a resolution action: `no_content_change`, `content_removed` or `referred_for_follow_up`. `content_removed` immediately marks the local asset removed and revokes active View Once claims, Creator Library playback sessions and download grants where applicable. Closed reports cannot be changed in this mock.
 
 Privacy boundaries:
 - The reported creator has no report-list or report-detail endpoint and cannot see who reported them.
