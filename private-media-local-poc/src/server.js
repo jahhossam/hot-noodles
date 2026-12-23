@@ -122,9 +122,9 @@ function revokePlaybackSessions({ actorId = null, creatorId = null, assetId = nu
   }
 }
 
-function createPlaybackSession({ actor, creatorId, assetId, now = new Date() }) {
+function createPlaybackSession({ actor, creatorId, assetId, now = new Date(), absoluteExpiresAt: inheritedAbsoluteExpiry = null }) {
   const sessionId = randomUUID();
-  const absoluteExpiresAt = new Date(now.getTime() + PLAYBACK_SESSION_ABSOLUTE_TTL_MS);
+  const absoluteExpiresAt = inheritedAbsoluteExpiry ? new Date(inheritedAbsoluteExpiry) : new Date(now.getTime() + PLAYBACK_SESSION_ABSOLUTE_TTL_MS);
   const expiresAt = new Date(Math.min(now.getTime() + PLAYBACK_SESSION_IDLE_TTL_MS, absoluteExpiresAt.getTime()));
   const session = { id: sessionId, actorId: actor, creatorId, assetId, createdAt: now.toISOString(),
     lastActivityAt: now.toISOString(), expiresAt, absoluteExpiresAt, state: "active", purpose: "playback" };
@@ -355,7 +355,7 @@ async function handle(request, response) {
       authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
       current.state = "rotated";
       current.rotatedAt = new Date().toISOString();
-      const next = createPlaybackSession({ actor, creatorId: current.creatorId, assetId: current.assetId });
+      const next = createPlaybackSession({ actor, creatorId: current.creatorId, assetId: current.assetId, absoluteExpiresAt: current.absoluteExpiresAt });
       return sendJson(response, 200, {
         sessionId: next.id, assetId: next.assetId, creatorId: next.creatorId,
         playbackPath: "/media/library/" + next.assetId + "/sessions/" + next.id,
