@@ -70,10 +70,10 @@ export class SupabaseStorageAdapter {
     return { size, contentType: response.headers.get("content-type") || "application/octet-stream" };
   }
 
-  async createReadStream(key, { start, end, highWaterMark = 64 * 1024 } = {}) {
+  async createReadStream(key, { start, end, partial = false, highWaterMark = 64 * 1024 } = {}) {
     const controller = new AbortController();
     const headers = this.#headers();
-    if (Number.isSafeInteger(start) && Number.isSafeInteger(end)) {
+    if (partial && Number.isSafeInteger(start) && Number.isSafeInteger(end)) {
       headers.Range = "bytes=" + start + "-" + end;
     }
     let response;
@@ -88,7 +88,7 @@ export class SupabaseStorageAdapter {
       controller.abort();
       throw error;
     }
-    const expectedPartial = Number.isSafeInteger(start) && Number.isSafeInteger(end);
+    const expectedPartial = partial;
     if (response.status !== (expectedPartial ? 206 : 200) || !response.body) {
       const status = response.status;
       await response.body?.cancel().catch(() => {});
