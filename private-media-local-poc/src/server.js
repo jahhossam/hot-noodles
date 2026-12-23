@@ -293,13 +293,13 @@ async function handle(request, response) {
       ensureAssetNotPublished(asset);
       authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
       const sessionId = randomUUID();
-      const expiresAt = new Date(FIXED_NOW.getTime() + PLAYBACK_SESSION_TTL_MS);
+      const expiresAt = new Date(Date.now() + PLAYBACK_SESSION_TTL_MS);
       playbackSessions.set(sessionId, {
         id: sessionId,
         actorId: actor,
         creatorId,
         assetId,
-        createdAt: FIXED_NOW.toISOString(),
+        createdAt: new Date().toISOString(),
         expiresAt,
         purpose: "playback",
       });
@@ -607,7 +607,7 @@ async function handle(request, response) {
             session.purpose !== "playback") {
           throw new HttpError(403, "A valid playback session for this viewer and video is required.");
         }
-        if (session.expiresAt <= FIXED_NOW) {
+        if (session.expiresAt <= new Date()) {
           playbackSessions.delete(sessionId);
           throw new HttpError(410, "Playback session expired; create a new session.");
         }
