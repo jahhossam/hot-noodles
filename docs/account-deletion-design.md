@@ -322,3 +322,12 @@ The reservation migration now adds `attempt_token` and `attempt_expires_at` to `
 Blocked-request lock release is now fenced by the exact attempt token. A stale request cannot release a lock after another retry has claimed a newer lease. If an invocation terminates unexpectedly, the lease expires and a later request can safely resume. The durable account lock remains in place during retryable failures.
 
 The lease is not a test-proven guarantee yet. Concurrency tests must cover simultaneous requests, stale-token release, lease expiry after a crashed invocation, and cleanup longer than one bounded request.
+
+
+### Unsupported-storage preflight (staged 2026-12-23)
+
+The database deletion-start RPC now checks for any external `storage_connections` row and for media metadata that the deletion handler cannot safely remove (non-Supabase provider, bucket other than `private-media`, missing/foreign user prefix, or traversal-like `..` path) before inserting a new deletion lock. This check runs after acquiring the profile row lock, so it is serialized against authenticated writes to `storage_connections` and `media_objects`.
+
+If unsupported storage is found, the RPC returns SQLSTATE `0A000`; the Edge Function responds with HTTP 409 and does not freeze the account. If a deletion lock already exists from an earlier attempt, the RPC permits recovery to continue rather than blocking it with the preflight error. The Edge Function retains its later media-path checks as defense in depth.
+
+This is static implementation only. The database RPC behavior and race with concurrent storage-connection writes still require integration tests before activation.
