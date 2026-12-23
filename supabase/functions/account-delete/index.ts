@@ -183,12 +183,26 @@ Deno.serve(async (req: Request) => {
   }
 
   // Refuse to silently orphan or delete data from providers this function cannot clean.
-  const { data: mediaRows, error: mediaError } = await admin
-    .from("media_objects")
-    .select("id, storage_provider, bucket_name, object_key")
-    .eq("owner_id", userId);
-  if (mediaError) return response({ error: "Could not inspect account media before deletion." }, 503);
-  const unsupportedMedia = (mediaRows ?? []).filter((media) =>
+  // Page the metadata query because PostgREST may cap a single response.
+  const mediaRows: Array<{
+    id: string;
+    storage_provider: string;
+    bucket_name: string;
+    object_key: string;
+  }> = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await admin
+      .from("media_objects")
+      .select("id, storage_provider, bucket_name, object_key")
+      .eq("owner_id", userId)
+      .order("id", { ascending: true })
+      .range(offset, offset + 499);
+    if (error) return response({ error: "Could not inspect account media before deletion." }, 503);
+    mediaRows.push(...(data ?? []));
+    if ((data?.length ?? 0) < 500) break;
+  }
+
+  const unsupportedMedia = mediaRows.filter((media) =>
     media.storage_provider !== "supabase" ||
     media.bucket_name !== "private-media" ||
     typeof media.object_key !== "string" ||
@@ -200,6 +214,28 @@ Deno.serve(async (req: Request) => {
       error: "This account has media in a storage location that this deletion process cannot safely remove. Contact support.",
       retryable: false,
     }, 409);
+  }
+
+  // Do not remove an owner's files if a different account's post still references
+  // one of their media rows. This check happens before any Storage deletion.
+  const mediaIds = mediaRows.map((media) => media.id);
+  for (let start = 0; start < mediaIds.length; start += 100) {
+    const batch = mediaIds.slice(start, start + 100);
+    const { data: foreignReferences, error: referenceError } = await admin
+      .from("posts")
+      .select("id")
+      .neq("owner_id", userId)
+      .in("media_id", batch)
+      .limit(1);
+    if (referenceError) {
+      return response({ error: "Could not verify whether account media is shared. No Storage objects were removed.", retryable: true }, 503);
+    }
+    if ((foreignReferences?.length ?? 0) > 0) {
+      return response({
+        error: "Some account media is still referenced by another account's post. Contact support before deleting this account.",
+        retryable: false,
+      }, 409);
+    }
   }
 
   const budget = { removed: 0 };
