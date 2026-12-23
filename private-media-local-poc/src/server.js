@@ -213,7 +213,7 @@ async function handle(request, response) {
     }
 
     if (request.method === "DELETE") {
-      const removeAssetId = matchPath(url.pathname, /^\\/api\\/assets\\/([^/]+)$/);
+      const removeAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)$/);
       if (removeAssetId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(removeAssetId);
@@ -235,7 +235,7 @@ async function handle(request, response) {
     }
 
     if (request.method === "POST") {
-      const validateAssetId = matchPath(url.pathname, /^\\/api\\/assets\\/([^/]+)\\/validate$/);
+      const validateAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\\/validate$/);
       if (validateAssetId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(validateAssetId);
@@ -274,7 +274,7 @@ async function handle(request, response) {
         return sendJson(response, 200, { assetId: asset.id, lifecycleState: asset.lifecycleState, validation: asset.validation });
       }
 
-      const publishAssetId = matchPath(url.pathname, /^\\/api\\/assets\\/([^/]+)\\/publish$/);
+      const publishAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\\/publish$/);
       if (publishAssetId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(publishAssetId);
@@ -367,6 +367,7 @@ async function handle(request, response) {
       if (clipId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(clipId);
+        if (asset) refreshAssetLifecycle(asset);
         if (!asset || asset.product !== "view_once" || asset.lifecycleState !== "published" ||
             asset.removedAt || asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
           throw new HttpError(404, "Clip is unavailable.");
@@ -394,6 +395,7 @@ async function handle(request, response) {
       if (completeClipId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(completeClipId);
+        if (asset) refreshAssetLifecycle(asset);
         if (!asset || asset.product !== "view_once" || asset.lifecycleState !== "published" ||
             asset.removedAt || asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
           throw new HttpError(404, "Clip is unavailable.");
@@ -411,7 +413,7 @@ async function handle(request, response) {
     }
 
     if (request.method === "GET") {
-      const assetStatusId = matchPath(url.pathname, /^\\/api\\/assets\\/([^/]+)$/);
+      const assetStatusId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)$/);
       if (assetStatusId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(assetStatusId);
