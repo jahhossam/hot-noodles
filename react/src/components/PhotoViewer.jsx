@@ -6,6 +6,7 @@ export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClos
   const [downloadState, setDownloadState] = useState('')
   const dialogRef = useRef(null)
   const closeButtonRef = useRef(null)
+  const swipeStartRef = useRef(null)
   useDialogAccessibility({ dialogRef, onClose, initialFocusRef: closeButtonRef })
 
   async function downloadImage() {
@@ -53,11 +54,29 @@ export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClos
         <button ref={closeButtonRef} type="button" className="photo-viewer-close" onClick={onClose} aria-label="Close photo">×</button>
       </div>
     </div>
-    <div className="photo-viewer-stage">
+    <div className="photo-viewer-stage"
+      onPointerDown={event => {
+        if (event.pointerType === 'mouse' || !event.isPrimary) return
+        swipeStartRef.current = { x: event.clientX, y: event.clientY, pointerId: event.pointerId }
+      }}
+      onPointerUp={event => {
+        const start = swipeStartRef.current
+        swipeStartRef.current = null
+        if (!start || start.pointerId !== event.pointerId || navigationDisabled) return
+        const dx = event.clientX - start.x
+        const dy = event.clientY - start.y
+        if (Math.abs(dx) < 55 || Math.abs(dx) < Math.abs(dy) * 1.25) return
+        if (dx < 0 && currentIndex < totalCount - 1) onNext?.()
+        if (dx > 0 && currentIndex > 0) onPrevious?.()
+      }}
+      onPointerCancel={() => { swipeStartRef.current = null }}
+      aria-label="Photo. Swipe left for next or right for previous."
+    >
       {totalCount > 1 && <button type="button" className="photo-viewer-nav photo-viewer-prev" onClick={onPrevious} disabled={currentIndex <= 0 || navigationDisabled} aria-label="Previous photo">‹</button>}
-      <img src={imageUrl} alt={caption || 'Shared moment'} />
+      <img src={imageUrl} alt={caption || 'Shared moment'} draggable="false" />
       {totalCount > 1 && <button type="button" className="photo-viewer-nav photo-viewer-next" onClick={onNext} disabled={currentIndex >= totalCount - 1 || navigationDisabled} aria-label="Next photo">›</button>}
     </div>
+    {navigationDisabled && <p className="photo-viewer-navigation-status" role="status">Loading next photo…</p>}
     {navigationError && <p className="photo-viewer-error" role="status">{navigationError}</p>}
     {downloadState === 'error' && <p className="photo-viewer-error">Could not download this image. Try opening it in a new tab.</p>}
     {footer}
