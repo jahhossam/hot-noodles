@@ -53,7 +53,8 @@ export default function App() {
   }, [routeView, profileRouteId, navigate])
 
   function handlePageTouchStart(event) {
-    if (event.touches.length !== 1 || window.matchMedia('(min-width: 701px)').matches || profileRouteId || composerOpen || profileSettingsOpen) return
+    const activeRoute = window.location.hash.slice(1).split('/').filter(Boolean)[0] || 'feed'
+    if (event.touches.length !== 1 || window.matchMedia('(min-width: 701px)').matches || activeRoute === 'profile' || document.querySelector('[role="dialog"], .notification-panel')) return
     const target = event.target
     if (target.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="dialog"], [data-no-page-swipe], .post-media, .comments-panel, .post-owner-menu, .photo-viewer, .notification-center, .notification-panel, .hn-mobile-nav, img')) return
     const touch = event.touches[0]
@@ -67,12 +68,13 @@ export default function App() {
     if (event.changedTouches.length !== 1 || event.defaultPrevented) return
     const endTarget = event.target
     if (endTarget.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="dialog"], [data-no-page-swipe], .post-media, .comments-panel, .post-owner-menu, .photo-viewer, .notification-center, .notification-panel, .hn-mobile-nav, img')) return
-    if (window.matchMedia('(min-width: 701px)').matches || profileRouteId || composerOpen || profileSettingsOpen) return
+    const activeRoute = window.location.hash.slice(1).split('/').filter(Boolean)[0] || 'feed'
+    if (window.matchMedia('(min-width: 701px)').matches || activeRoute === 'profile' || document.querySelector('[role="dialog"], .notification-panel')) return
     const touch = event.changedTouches[0]
     const deltaX = touch.clientX - start.x
     const deltaY = touch.clientY - start.y
     if (Math.abs(deltaX) < 72 || Math.abs(deltaX) < Math.abs(deltaY) * 1.35 || Date.now() - start.time > 800) return
-    const currentIndex = VIEWS.findIndex(item => item.id === view)
+    const currentIndex = VIEWS.findIndex(item => item.id === activeRoute)
     const nextIndex = Math.max(0, Math.min(VIEWS.length - 1, currentIndex + (deltaX < 0 ? 1 : -1)))
     if (nextIndex === currentIndex) return
     setSwipeDirection(deltaX < 0 ? 'next' : 'previous')
