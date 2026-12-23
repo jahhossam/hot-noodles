@@ -69,6 +69,18 @@ A Creator Library asset cannot enter `publishable` until every required automate
 
 Never process an object while the client can still mutate it. Do not accept arbitrary remote URLs as upload sources.
 
+### Supabase Storage upload constraints
+
+The upload design must use Supabase Storage's actual authorization semantics rather than treating an application upload-session expiry as sufficient revocation:
+
+- For video files larger than 6 MB, use the Storage TUS resumable-upload path. Supabase documents a 6 MB TUS chunk size; standard uploads are recommended for files up to 6 MB. Enforce both a bucket-level maximum object size and the application upload-session byte ceiling.
+- Prefer a user-JWT-authenticated resumable upload with Storage RLS checked on each upload request. The Storage policy must bind the opaque quarantine object path to the authenticated creator and a server-created upload-session row whose state is still open and whose expiry has not passed. Finalization closes the session. A client must not be able to list, read, overwrite or delete arbitrary quarantine objects.
+- A server-side upload-session expiry does not, by itself, invalidate an already issued Storage upload URL. The policy must reject subsequent TUS requests after the application session is closed or expires.
+- Do not use a signed upload URL for this flow if immediate per-session revocation is required. Supabase checks signed-upload authorization when the URL is created; policy changes do not revoke that individual URL, and signed upload URLs cannot be individually revoked. Signing-key rotation is global and is not an acceptable per-user revocation mechanism.
+- Treat Storage's upload completion signal as an input to finalization, not proof of valid media. The server independently checks the final object, byte count and checksum before changing the asset state.
+
+The TUS upload URL itself is a bearer capability. Keep it out of analytics, logs, support screenshots and application telemetry. Do not expose any service-role or secret key to the browser.
+
 ### Stage B — container and stream probing
 
 Run a pinned, patched FFprobe build inside an isolated worker. Parse structured output; do not shell-interpolate filenames or metadata.
@@ -153,6 +165,19 @@ The media gateway serves only the approved rendition. Every request, including H
 
 Never serve quarantine originals, intermediate outputs or unapproved thumbnails through the playback route.
 
+### Runtime boundary: Edge Functions versus worker and gateway
+
+Supabase Edge Functions may handle short, bounded operations such as authenticated upload-session creation/finalization, job enqueueing, status reads and moderation decisions. They are not the media-processing runtime and must not proxy long video responses.
+
+Current hosted Edge Function limits include 256 MB memory, 2 seconds CPU time per worker, a 150-second wall-clock limit on Free (400 seconds on Pro and above), and a 150-second request idle timeout. Those limits, plus the lack of a suitable isolated FFmpeg execution environment, make FFprobe/FFmpeg processing and long-lived byte streaming the wrong workload for Edge Functions. Recheck the live limits before implementation.
+
+The worker and playback gateway are separate deployable roles:
+- **Worker:** pulls a leased job, reads only its immutable quarantine source, probes/scans/transcodes in a constrained sandbox, writes only that job's output prefix, verifies output, and commits a compare-and-set result. Network egress is denied by default but must allow only the exact Storage and control-plane endpoints required for the job; an absolute no-network rule would prevent reading/writing remote objects.
+- **Playback gateway:** authenticates and authorizes each request, fetches only server-resolved private object references, forwards a single byte range, and streams with backpressure and client-abort propagation. It must not buffer entire videos in memory. It returns correct 200/206/416 semantics and private no-store headers. It is not an Edge Function by default.
+- **Control plane:** Postgres stores asset/job state and a durable outbox or equivalent transactional hand-off. Queue delivery is at-least-once; job processing must therefore be idempotent. A lease plus heartbeat and compare-and-set generation/version checks prevent stale workers from publishing after removal or newer processing attempts.
+
+No worker runtime, queue vendor, gateway host or paid resource is selected in this document. Those choices remain blocked on the zero-cost PoC and explicit cost approval.
+
 ## 6. Job, retry and concurrency contract
 
 Each processing job has a stable job ID and idempotency key derived from asset ID, immutable source object version/checksum and pipeline version. A duplicate queue delivery must not create duplicate renditions or duplicate moderation cases.
@@ -210,4 +235,4 @@ Do not implement or deploy this pipeline until all are true:
 8. Storage/egress and worker costs are measured and approved.
 9. Backup, incident response, retention and data-deletion procedures are documented.
 
-At the current zero-budget stage, this is a design artifact only. Do not create a paid project, branch, bucket, worker, queue, migration or deployment. Do not run tests until the owner explicitly reopens testing.
+At the current zero-budget stage, this is a design artifact only. Local synthetic mock tests are permitted under the separately reopened testing scope; they do not authorize a Supabase media PoC. Do not create a paid project, branch, bucket, worker, queue, migration or deployment.
