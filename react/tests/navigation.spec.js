@@ -204,8 +204,37 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/discover')
 
+  // Follow in Discover, consume the result in Following, then unfollow from the member profile.
+  await page.getByRole('button', { name: 'Follow', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Following', exact: true }).last()).toBeVisible()
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Following', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/following')
+  await expect(page.getByRole('button', { name: "Open Maya's profile" })).toBeVisible()
+  await page.getByRole('button', { name: "Open Maya's profile" }).click()
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
+  await expect(page.locator('.member-follow-button')).toHaveText('Following')
+  await page.locator('.member-follow-button').click()
+  await expect(page.locator('.member-follow-button')).toHaveText('Follow')
+  await page.getByRole('button', { name: 'Back to community' }).click()
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/following')
+  await expect(page.getByText('Your network starts here.')).toBeVisible()
+
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Discover', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/discover')
   await page.getByRole('button', { name: 'Home', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
+
+  // A save made on Home must appear on Saved and disappear after removal.
+  await page.getByRole('button', { name: 'Save moment' }).click()
+  await expect(page.getByRole('button', { name: 'Remove saved moment' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Saved', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/saved')
+  await expect(page.getByRole('button', { name: "Open Maya's profile" })).toBeVisible()
+  await page.getByRole('button', { name: 'Remove saved moment' }).click()
+  await expect(page.getByText('Nothing saved yet.')).toBeVisible()
+  await page.getByRole('button', { name: 'Home', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
+
   await page.getByRole('button', { name: "Open Maya's profile" }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
   await page.goBack()
