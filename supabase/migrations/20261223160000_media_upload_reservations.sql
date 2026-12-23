@@ -163,7 +163,7 @@ begin
   returning r.expires_at into v_expires_at;
 
   if v_expires_at is null then
-    raise exception 'Upload reservation expired or is invalid' using errcode = '55000';
+    raise exception 'Upload reservation expired or is invalid' using errcode = '22023';
   end if;
 
   return query select v_expires_at;
