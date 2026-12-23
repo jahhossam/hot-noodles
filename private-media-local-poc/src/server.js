@@ -204,7 +204,7 @@ async function getCookiePlaybackSession(request, sessionId, assetId) {
   const token = readPlaybackCookie(request);
   if (!token || !session.cookieHash || hashPlaybackToken(token) !== session.cookieHash) throw new HttpError(401, "A valid browser playback session cookie is required.");
   const now = new Date();
-  const active = await accessRepository.touchPlaybackSession({ sessionId, actorId: session.actorId, now: now.toISOString(), idleTtlMs: PLAYBACK_SESSION_IDLE_TTL_MS });
+  const active = await accessRepository.authorizePlaybackRequest({ sessionId, actorId: session.actorId, assetId, now: now.toISOString(), idleTtlMs: PLAYBACK_SESSION_IDLE_TTL_MS });
   if (!active) throw new HttpError(410, "Playback session expired or revoked.");
   request.authenticatedActor = active.actorId;
   return active;
