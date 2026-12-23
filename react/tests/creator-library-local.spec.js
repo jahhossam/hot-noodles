@@ -27,7 +27,7 @@ test.beforeEach(async ({ page }) => {
       user_metadata: {},
       created_at: '2026-01-01T00:00:00.000Z',
     }
-    localStorage.setItem('sb-uqtrujlkxkvercdcdwml-auth-token', JSON.stringify({
+    localStorage.setItem('sb-local-auth-test-auth-token', JSON.stringify({
       access_token: token,
       token_type: 'bearer',
       expires_in: 3600,
