@@ -200,3 +200,20 @@ A live read-only source inspection confirms the current production functions are
 - Live `account-delete` is not deployed.
 
 This is expected because the deletion-lock migration has not been applied. **Do not apply the lock migration or deploy account-delete by itself.** When activation is eventually approved, the rollout must be coordinated: apply the reviewed migrations, deploy the staged lock-aware `media-upload-url` and `media-finalize` functions with `verify_jwt = true`, then deploy `account-delete` with `verify_jwt = true`. The new handlers must be live before the UI is enabled. This avoids a window where service-role media finalization can bypass the new database write lock.
+
+
+### Auth-to-profile cascade prerequisite (staged 2026-12-23)
+
+A read-only live query found **0 orphan profiles** at review time. A new migration, `20261223150000_profiles_auth_user_cascade.sql`, has been added to the draft PR.
+
+The migration:
+- Rechecks for orphan profile rows at migration time and raises an exception if any exist.
+- Does not delete or rewrite orphan data.
+- Adds `public.profiles(id) REFERENCES auth.users(id) ON DELETE CASCADE` as `NOT VALID`, then validates the constraint.
+- Uses the Auth user's primary key, consistent with current Supabase guidance.
+
+This is required because the live schema previously had no Auth-to-profile foreign key. Without it, deleting the Auth user would not guarantee deletion of the application profile and the records that cascade from it. The existing `posts.media_id ON DELETE RESTRICT` is preserved; the Edge Function explicitly deletes the account's posts before deleting the Auth user.
+
+The orphan count is only a point-in-time read-only observation. The migration repeats the guard at execution time, so it fails closed if the database changes before activation.
+
+Supabase's current guidance recommends referencing `auth.users` from the application profile table with `ON DELETE CASCADE`; Postgres cascade semantics then remove dependent rows. See the Supabase User Management and Cascade Deletes documentation.
