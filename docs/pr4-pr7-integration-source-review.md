@@ -62,7 +62,7 @@ The live project has `security_invoker=true` on both `public.post_feed` and `pub
 - `anon` does not have SELECT on `private.account_boost_totals`.
 - `authenticated` does have SELECT on `private.account_boost_totals`.
 
-The private-account migration grants SELECT on `public.profile_boost_totals` to `anon`, but its view reads `private.account_boost_totals`. With invoker security, granting access to the view alone does not grant access to its underlying table. Anonymous reads of the feed/view chain may therefore fail.
+The private-account migration grants SELECT on `public.profile_boost_totals` to `anon`, but its view reads `private.account_boost_totals`. The replacement statement does not explicitly restate `WITH (security_invoker=true)` even though that is the live view option. If invoker security is retained, granting access to the view alone does not grant access to its underlying table, so anonymous reads may fail. If the option is not retained, the replacement may change the view's RLS execution semantics. Anonymous reads of the feed/view chain are therefore unresolved either way.
 
 **Required correction:** decide whether anonymous feed access is actually supported. If not, remove the unnecessary anonymous grants and document authenticated-only feed access. If it is supported, design a safe invoker-compatible projection and matching narrowly scoped RLS/table privileges. Preserve `security_invoker=true` explicitly when replacing the view.
 
