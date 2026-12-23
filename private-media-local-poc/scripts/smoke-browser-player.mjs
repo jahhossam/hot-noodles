@@ -107,7 +107,7 @@ try {
   }
   const statusText = await page.locator("#status").textContent();
   assert.match(statusText, /HttpOnly cookie/);
-  console.log(JSON.stringify({ result: "PASS", browser: "Chromium", viewport: "390x844", media: initial, cookie: { httpOnly: playbackCookie.httpOnly, sameSite: playbackCookie.sameSite, path: playbackCookie.path }, mediaRequests, mediaResponses: mediaResponses.map(({status,headers}) => ({status,contentType:headers["content-type"],cacheControl:headers["cache-control"]})) }, null, 2));
+  console.log(JSON.stringify({ result: "PASS", browser: "Google Chrome (Chromium engine)", viewport: "390x844", media: initial, cookie: { httpOnly: playbackCookie.httpOnly, sameSite: playbackCookie.sameSite, path: playbackCookie.path }, mediaRequests, mediaResponses: mediaResponses.map(({status,headers}) => ({status,contentType:headers["content-type"],cacheControl:headers["cache-control"]})) }, null, 2));
   await context.close();
 } catch (error) {
   console.error(error);
