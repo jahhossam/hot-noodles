@@ -34,6 +34,8 @@ const post = {
 }
 
 async function mockBackend(page) {
+  let isFollowing = false
+  let isSaved = false
   await page.route(SUPABASE + '/**', async route => {
     const request = route.request()
     const url = new URL(request.url())
@@ -73,6 +75,10 @@ async function mockBackend(page) {
 
     if (path.endsWith('/rest/v1/post_feed')) {
       if (method === 'HEAD') return route.fulfill({ status: 200, headers: { ...headers, 'content-range': '0-0/1' }, body: '' })
+      const ownerFilter = url.searchParams.get('owner_id') || ''
+      const idFilter = url.searchParams.get('id') || ''
+      if (ownerFilter.startsWith('in.') && !isFollowing) return route.fulfill({ status: 200, headers, body: JSON.stringify([]) })
+      if (idFilter.startsWith('in.') && !isSaved) return route.fulfill({ status: 200, headers, body: JSON.stringify([]) })
       return route.fulfill({ status: 200, headers, body: JSON.stringify([post]) })
     }
     if (path.endsWith('/rest/v1/profile_boost_totals')) {
@@ -91,8 +97,22 @@ async function mockBackend(page) {
         }]),
       })
     }
-    if (path.endsWith('/rest/v1/likes') || path.endsWith('/rest/v1/bookmarks') || path.endsWith('/rest/v1/follows')) {
-      if (method === 'HEAD') return route.fulfill({ status: 200, headers: { ...headers, 'content-range': '0-0/1' }, body: '' })
+    if (path.endsWith('/rest/v1/bookmarks')) {
+      if (method === 'POST') { isSaved = true; return route.fulfill({ status: 201, headers, body: '[]' }) }
+      if (method === 'DELETE') { isSaved = false; return route.fulfill({ status: 204, headers, body: '' }) }
+      if (method === 'HEAD') return route.fulfill({ status: 200, headers: { ...headers, 'content-range': isSaved ? '0-0/1' : '*/0' }, body: '' })
+      return route.fulfill({ status: 200, headers, body: JSON.stringify(isSaved ? [{ post_id: post.id, created_at: '2026-12-21T10:00:00.000Z' }] : []) })
+    }
+    if (path.endsWith('/rest/v1/follows')) {
+      if (method === 'POST') { isFollowing = true; return route.fulfill({ status: 201, headers, body: '[]' }) }
+      if (method === 'DELETE') { isFollowing = false; return route.fulfill({ status: 204, headers, body: '' }) }
+      if (method === 'HEAD') return route.fulfill({ status: 200, headers: { ...headers, 'content-range': isFollowing ? '0-0/1' : '*/0' }, body: '' })
+      const objectResponse = (request.headers()['accept'] || '').includes('vnd.pgrst.object')
+      const result = isFollowing ? [{ followed_id: MEMBER_ID }] : []
+      return route.fulfill({ status: 200, headers, body: JSON.stringify(objectResponse && isFollowing ? result[0] : result) })
+    }
+    if (path.endsWith('/rest/v1/likes')) {
+      if (method === 'HEAD') return route.fulfill({ status: 200, headers: { ...headers, 'content-range': '*/0' }, body: '' })
       return route.fulfill({ status: 200, headers, body: JSON.stringify([]) })
     }
     if (path.endsWith('/rest/v1/posts')) {
