@@ -108,6 +108,8 @@ from public.profiles pr
 left join private.account_boost_totals t on t.owner_id = pr.id
 where (select private.can_view_profile(pr.id));
 
+grant select on public.profile_boost_totals to anon, authenticated;
+
 create or replace view public.post_feed
 with (security_invoker = true)
 as
