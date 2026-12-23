@@ -1,7 +1,7 @@
 # PR #4 / PR #7 combined integration — source review
 
 **Initial review HEAD:** `209b5ed0ea086afc19c964581f8dc34c57943276`  
-**Current remediation HEAD:** `integration/pr4-pr7-reconciled` at `9878d43ead3c176cb08d6cff5038d84871a9d930`  
+**Current remediation HEAD:** `integration/pr4-pr7-reconciled` at `78986a73ec2eed378838f67fc31e45bd2caadbc5`  
 **Related branches:** PR #4 and PR #7 remain open, draft and unmerged.  
 **Review type:** source-only review plus read-only inspection of the live Supabase catalog, default privileges and function ACLs.  
 **Disposition:** **Remediation is staged but unvalidated. Do not merge or deploy yet.**
@@ -101,9 +101,18 @@ Static source inspection confirmed all 18 lock checks, the table ACL revocations
 
 The PL/pgSQL follow-request functions refer to `private.account_can_write`, which is created in the immediately following account-deletion-lock migration. Their EXECUTE grants are withheld until that helper exists. The full ordered migration set still needs isolated SQL validation before release.
 
-## Remaining privacy decision
+## Profile-banner signed URL revocation window — remediation staged
 
-The profile-banner UI issues Supabase signed URLs with a 1,800-second lifetime in both the owner settings preview and the member-profile data hook. The Storage RLS policy is checked when the signed URL is issued; a previously issued URL remains usable until it expires, even if the viewer is unfollowed or the profile becomes private in the meantime. This creates a potential 30-minute revocation delay for banner images. No change has been made because the acceptable revocation window is a product/security decision. If faster revocation is required, shorten the signed-URL lifetime (with corresponding refresh behavior) or serve banners through an authorization-checking proxy.
+The owner selected a shorter five-minute maximum signed-URL lifetime for profile banners. The integration branch now:
+
+- Issues member-profile banner URLs with a 300-second lifetime.
+- Refetches the member-profile query every four minutes while it is active, so an open profile receives a replacement URL before expiry.
+- Issues owner settings-preview URLs with the same 300-second lifetime and refreshes the preview every four minutes while the editor is open.
+- Sets the uploaded banner object's cache-control metadata to 300 seconds to align browser caching with the shorter URL window.
+
+This reduces the maximum validity window for an already-issued URL from 30 minutes to five minutes; it does not provide immediate revocation. Bytes already fetched or cached by a client cannot be recalled. The four-minute refresh interval is deliberately shorter than the five-minute URL lifetime. Source changes are staged on integration branch; no tests, builds or runtime checks have been run.
+
+**Code commits:** `26ca8d6cd9bf0f774547b34155d1b88793827575` (member profile) and `78986a73ec2eed378838f67fc31e45bd2caadbc5` (settings preview and upload cache control).
 
 ## Required sequence before integration PR or release
 
