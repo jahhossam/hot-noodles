@@ -115,3 +115,50 @@
 :root[data-theme="dark"] .hn-skeleton-line,
 :root[data-theme="dark"] .hn-skeleton-actions i,
 :root[data-theme="dark"] .hn-skeleton-media { background: #2a302c; }
+
+
+/* Member-selectable accent tokens. The core Hot-noodles brand red remains unchanged. */
+:root[data-accent="red"] {
+  --hn-brand-hover: #dc4c38;
+  --hn-brand-pressed: #c94030;
+  --hn-brand-soft: #fff1ed;
+  --hn-brand-soft-strong: #ffe5dd;
+  --hn-focus: #e66a53;
+  --hn-text-link: #c94b38;
+}
+:root[data-accent="violet"] {
+  --hn-brand-hover: #7045c4;
+  --hn-brand-pressed: #5c36aa;
+  --hn-brand-soft: #f2edfc;
+  --hn-brand-soft-strong: #e7def9;
+  --hn-focus: #8a68dc;
+  --hn-text-link: #7045c4;
+}
+:root[data-accent="blue"] {
+  --hn-brand-hover: #2168ad;
+  --hn-brand-pressed: #19558f;
+  --hn-brand-soft: #eaf3fc;
+  --hn-brand-soft-strong: #dceafa;
+  --hn-focus: #428bd0;
+  --hn-text-link: #2168ad;
+}
+:root[data-accent="emerald"] {
+  --hn-brand-hover: #13734f;
+  --hn-brand-pressed: #0e5e40;
+  --hn-brand-soft: #e8f5ee;
+  --hn-brand-soft-strong: #d8eee2;
+  --hn-focus: #329a70;
+  --hn-text-link: #13734f;
+}
+:root[data-accent="amber"] {
+  --hn-brand-hover: #9a5f0e;
+  --hn-brand-pressed: #7e4c09;
+  --hn-brand-soft: #fbf2df;
+  --hn-brand-soft-strong: #f5e7c5;
+  --hn-focus: #c38a31;
+  --hn-text-link: #9a5f0e;
+}
+:root[data-theme="dark"][data-accent="violet"] { --hn-brand-soft: #302641; --hn-brand-soft-strong: #403254; --hn-focus: #b39af1; --hn-text-link: #c4b1ff; }
+:root[data-theme="dark"][data-accent="blue"] { --hn-brand-soft: #1e3042; --hn-brand-soft-strong: #29415a; --hn-focus: #85b8ed; --hn-text-link: #9acaff; }
+:root[data-theme="dark"][data-accent="emerald"] { --hn-brand-soft: #1d382d; --hn-brand-soft-strong: #274a3b; --hn-focus: #77c8a5; --hn-text-link: #8cdbb8; }
+:root[data-theme="dark"][data-accent="amber"] { --hn-brand-soft: #3b3020; --hn-brand-soft-strong: #514027; --hn-focus: #e3b86d; --hn-text-link: #f0c77e; }
