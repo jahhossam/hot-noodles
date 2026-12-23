@@ -13,11 +13,12 @@ let server;
 let fixtureDir;
 const streamedFixture = Buffer.from(Array.from({ length: 256 * 1024 }, (_, index) => index % 251));
 
-async function request(path, { actor, method = "GET", headers = {}, body } = {}) {
+async function request(path, { actor, cookie, method = "GET", headers = {}, body } = {}) {
   const response = await fetch(BASE + path, {
     method,
     headers: {
       ...(actor ? { "X-Demo-User": actor } : {}),
+      ...(cookie ? { Cookie: cookie } : {}),
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...headers,
     },
@@ -123,8 +124,13 @@ test("creator catalogue and thumbnails are protected, with owner preview access"
     actor: "owner-1", method: "POST",
   });
   assert.equal(ownerSession.response.status, 201);
+  const ownerCookie = ownerSession.response.headers.get("set-cookie");
+  assert.match(ownerCookie, /HttpOnly/);
+  assert.match(ownerCookie, /SameSite=Lax/);
+  assert.match(ownerCookie, /Path=\/media\/library\/library-video-a\/sessions\//);
+  assert.equal("cookie" in ownerSession.data, false);
   const ownerPreview = await request(ownerSession.data.playbackPath, {
-    actor: "owner-1", headers: { Range: "bytes=0-15" },
+    cookie: ownerCookie.split(";")[0], headers: { Range: "bytes=0-15" },
   });
   assert.equal(ownerPreview.response.status, 206);
   assert.equal(ownerPreview.data.length, 16);
@@ -136,44 +142,84 @@ test("playback is session-bound, supports Range, and suspension revokes future d
   });
   assert.equal(created.response.status, 201);
   const path = created.data.playbackPath;
+  const cookie = created.response.headers.get("set-cookie").split(";")[0];
+  assert.match(created.response.headers.get("set-cookie"), /HttpOnly/);
+  assert.match(created.response.headers.get("set-cookie"), /SameSite=Lax/);
+  assert.match(created.response.headers.get("set-cookie"), /Path=\/media\/library\/library-video-a\/sessions\//);
+  assert.equal("cookie" in created.data, false);
 
-  const ranged = await request(path, { actor: "member-1", headers: { Range: "bytes=0-99" } });
+  const missingCookie = await request(path);
+  assert.equal(missingCookie.response.status, 401);
+  const wrongCookie = await request(path, { cookie: "hn_playback=not-the-session-token" });
+  assert.equal(wrongCookie.response.status, 401);
+
+  const ranged = await request(path, { cookie, headers: { Range: "bytes=0-99" } });
   assert.equal(ranged.response.status, 206);
   assert.equal(ranged.data.length, 100);
   assert.equal(ranged.response.headers.get("content-range"), "bytes 0-99/262144");
   assert.equal(ranged.response.headers.get("cache-control"), "private, no-store, max-age=0");
   assert.deepEqual(ranged.data, streamedFixture.subarray(0, 100));
 
-  const head = await request(path, { actor: "member-1", method: "HEAD" });
+  const head = await request(path, { cookie, method: "HEAD" });
   assert.equal(head.response.status, 200);
   assert.equal(head.response.headers.get("content-length"), String(streamedFixture.length));
   assert.equal(head.data.length, 0);
 
   const unsatisfiable = await request(path, {
-    actor: "member-1", headers: { Range: "bytes=999999-1000000" },
+    cookie, headers: { Range: "bytes=999999-1000000" },
   });
   assert.equal(unsatisfiable.response.status, 416);
   assert.equal(unsatisfiable.response.headers.get("content-range"), "bytes */262144");
 
   const malformedMultiRange = await request(path, {
-    actor: "member-1", headers: { Range: "bytes=0-1,4-5" },
+    cookie, headers: { Range: "bytes=0-1,4-5" },
   });
   assert.equal(malformedMultiRange.response.status, 400);
 
-  const stolen = await request(path, { actor: "owner-2" });
-  assert.equal(stolen.response.status, 404);
+  const stolen = await request(path, { cookie: "hn_playback=another-viewers-cookie" });
+  assert.equal(stolen.response.status, 401);
+
+  const renewed = await request("/api/playback-sessions/" + created.data.sessionId + "/renew", {
+    actor: "member-1", method: "POST",
+  });
+  assert.equal(renewed.response.status, 200);
+  assert.equal(renewed.data.previousSessionInvalidated, true);
+  const renewalCookies = renewed.response.headers.getSetCookie();
+  const renewedCookie = renewalCookies.find(value => value.startsWith("hn_playback="));
+  assert.ok(renewedCookie);
+  assert.ok(renewalCookies.some(value => value.includes("Max-Age=0") && value.includes("Path=" + path)));
+  const oldSession = await request(path, { cookie });
+  assert.equal(oldSession.response.status, 410);
+  const renewedPath = renewed.data.playbackPath;
+  const renewedMedia = await request(renewedPath, {
+    cookie: renewedCookie.split(";")[0], headers: { Range: "bytes=20-29" },
+  });
+  assert.equal(renewedMedia.response.status, 206);
+  assert.deepEqual(renewedMedia.data, streamedFixture.subarray(20, 30));
 
   const suspended = await request("/api/creators/owner-1/memberships/member-1/suspend", {
     actor: "owner-1", method: "POST",
   });
   assert.equal(suspended.response.status, 200);
-  const revoked = await request(path, { actor: "member-1" });
+  const revoked = await request(renewedPath, { cookie: renewedCookie.split(";")[0] });
   assert.equal(revoked.response.status, 410);
 
   const reinstated = await request("/api/creators/owner-1/memberships/member-1/reinstate", {
     actor: "owner-1", method: "POST",
   });
   assert.equal(reinstated.response.status, 200);
+
+  const fresh = await request("/api/creators/owner-1/library/library-video-a/playback-sessions", {
+    actor: "member-1", method: "POST",
+  });
+  const freshCookie = fresh.response.headers.get("set-cookie").split(";")[0];
+  const exited = await request("/api/playback-sessions/" + fresh.data.sessionId, {
+    actor: "member-1", method: "DELETE",
+  });
+  assert.equal(exited.response.status, 200);
+  assert.match(exited.response.headers.get("set-cookie"), /Max-Age=0/);
+  const afterExit = await request(fresh.data.playbackPath, { cookie: freshCookie });
+  assert.equal(afterExit.response.status, 410);
 });
 
 test("download grants remain separate and are revoked when the creator disables downloads", async () => {
