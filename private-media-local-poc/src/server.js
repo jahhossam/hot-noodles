@@ -194,6 +194,82 @@ async function handle(request, response) {
     }
 
     if (request.method === "POST") {
+      const validateAssetId = matchPath(url.pathname, /^\\/api\\/assets\\/([^/]+)\\/validate$/);
+      if (validateAssetId) {
+        const actor = resolveDemoActor(request);
+        const asset = assetById.get(validateAssetId);
+        if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
+        if (asset.lifecycleState === "published") throw new HttpError(409, "Published media cannot be revalidated.");
+        if (asset.lifecycleState === "rejected") throw new HttpError(409, "Rejected media cannot be validated.");
+        if (asset.lifecycleState === "validation_passed") {
+          return sendJson(response, 200, { assetId: asset.id, lifecycleState: asset.lifecycleState, validation: asset.validation });
+        }
+        if (asset.lifecycleState !== "awaiting_validation") throw new HttpError(409, "Asset is not awaiting validation.");
+
+        const metadata = storage.getMetadata(asset.objectKey);
+        const failures = [];
+        if (!metadata) failures.push("storage_object_missing");
+        if (!Number.isSafeInteger(asset.byteSize) || asset.byteSize < 1 || asset.byteSize > MAX_UPLOAD_BYTES) failures.push("byte_size_out_of_bounds");
+        if (metadata && metadata.size !== asset.byteSize) failures.push("stored_size_mismatch");
+        if (!Number.isInteger(asset.durationSeconds) ||
+            (asset.product === "view_once" && (asset.durationSeconds < 1 || asset.durationSeconds > 10)) ||
+            (asset.product === "creator_library" && (asset.durationSeconds < 1 || asset.durationSeconds > 3600))) {
+          failures.push("duration_out_of_bounds");
+        }
+        if (metadata && sha256(storage.readRange(asset.objectKey, 0, metadata.size - 1)) !== asset.sha256) {
+          failures.push("stored_checksum_mismatch");
+        }
+        asset.validation = {
+          checkedAt: new Date().toISOString(),
+          checks: ["storage_object_exists", "byte_size_matches", "sha256_matches", "declared_duration_within_mock_bounds"],
+          failures,
+          mediaProbePerformed: false,
+        };
+        if (failures.length) {
+          asset.lifecycleState = "rejected";
+          return sendJson(response, 422, { assetId: asset.id, lifecycleState: asset.lifecycleState, validation: asset.validation });
+        }
+        asset.lifecycleState = "validation_passed";
+        return sendJson(response, 200, { assetId: asset.id, lifecycleState: asset.lifecycleState, validation: asset.validation });
+      }
+
+      const publishAssetId = matchPath(url.pathname, /^\\/api\\/assets\\/([^/]+)\\/publish$/);
+      if (publishAssetId) {
+        const actor = resolveDemoActor(request);
+        const asset = assetById.get(publishAssetId);
+        if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
+        if (asset.lifecycleState === "published") {
+          return sendJson(response, 200, { assetId: asset.id, lifecycleState: asset.lifecycleState, publishedAt: asset.publishedAt, expiresAt: asset.expiresAt });
+        }
+        if (asset.lifecycleState !== "validation_passed") throw new HttpError(409, "Asset must pass validation before publishing.");
+        if (!storage.getMetadata(asset.objectKey)) throw new HttpError(409, "Validated storage object is no longer available.");
+
+        if (asset.product === "view_once") {
+          const activeCount = assets.filter((item) =>
+            item.ownerId === actor &&
+            item.product === "view_once" &&
+            item.lifecycleState === "published" &&
+            !item.removedAt &&
+            item.expiresAt &&
+            item.expiresAt > FIXED_NOW
+          ).length;
+          if (activeCount >= 6) throw new HttpError(409, "An owner can have at most six active View Once clips.");
+        }
+
+        asset.publishedAt = new Date(FIXED_NOW);
+        asset.expiresAt = asset.product === "view_once"
+          ? new Date(FIXED_NOW.getTime() + 12 * 60 * 60 * 1000)
+          : null;
+        asset.lifecycleState = "published";
+        return sendJson(response, 200, {
+          assetId: asset.id,
+          lifecycleState: asset.lifecycleState,
+          publishedAt: asset.publishedAt,
+          expiresAt: asset.expiresAt,
+          viewOnceExpiryHours: asset.product === "view_once" ? 12 : null,
+        });
+      }
+
       const finalizeId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/finalize$/);
       if (finalizeId) {
         const session = getOwnedUploadSession(request, finalizeId);
