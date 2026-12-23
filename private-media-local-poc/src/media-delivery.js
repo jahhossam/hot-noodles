@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { parseSingleRange } from "./range.js";
 import { HttpError } from "./policy.js";
 
-const fixtureFiles = new Map([["library-video-a", "landscape-720p-audio.mp4"]]);
+const fixtureFiles = new Map([["library-video-a", "landscape-720p-audio-normalized.mp4"]]);
 
 function fixturePathFor(assetId) {
   const directory = process.env.MEDIA_FIXTURE_DIR;
