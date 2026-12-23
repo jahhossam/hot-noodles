@@ -538,3 +538,22 @@
 .member-private-notice strong { color: var(--hn-text-primary); font-size: 14px; }
 .member-private-notice p { max-width: 360px; margin: 0; color: var(--hn-text-muted); font-size: 11px; line-height: 1.6; }
 @media (max-width: 420px) { .hn-follow-request { flex-wrap: wrap; } .hn-follow-request-copy { min-width: calc(100% - 55px); } .hn-request-accept,.hn-request-decline { flex: 1; } }
+
+
+/* Appearance preference controls */
+.hn-theme-control { display: grid; gap: 16px; }
+.hn-theme-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.hn-theme-options button { display: grid; justify-items: center; gap: 8px; min-width: 0; border: 1px solid var(--hn-border); border-radius: 13px; padding: 10px 8px; background: var(--hn-surface); color: var(--hn-text-secondary); font-size: 11px; font-weight: 700; }
+.hn-theme-options button.is-selected { border-color: var(--hn-brand); background: var(--hn-brand-soft); color: var(--hn-brand-hover); box-shadow: 0 0 0 1px var(--hn-brand) inset; }
+.hn-theme-options button:focus-visible { outline: 3px solid rgb(241 91 69 / 30%); outline-offset: 2px; }
+.hn-theme-options button:disabled { opacity: .6; cursor: wait; }
+.hn-theme-preview { width: 100%; max-width: 94px; height: 50px; display: flex; align-items: flex-end; gap: 4px; padding: 7px; border: 1px solid var(--hn-border); border-radius: 8px; background: #f8f7f4; }
+.hn-theme-preview i { display: block; height: 24px; flex: 1; border-radius: 3px; background: #fff; border: 1px solid #e7e3dc; }
+.hn-theme-preview i:first-child { height: 34px; flex: .7; background: #f15b45; border-color: #f15b45; }
+.hn-theme-preview-dark { background: #171918; border-color: #343936; }
+.hn-theme-preview-dark i { background: #292e2b; border-color: #414843; }
+.hn-theme-preview-dark i:first-child { background: #f15b45; border-color: #f15b45; }
+.hn-theme-preview-system { background: linear-gradient(90deg,#f8f7f4 0 50%,#171918 50%); }
+.hn-theme-preview-system i { background: linear-gradient(90deg,#fff 0 50%,#292e2b 50%); border-color: #a8a8a0; }
+.hn-theme-preview-system i:first-child { background: linear-gradient(90deg,#f15b45 0 50%,#f15b45 50%); }
+@media (max-width: 380px) { .hn-theme-options { gap: 6px; } .hn-theme-options button { padding: 8px 4px; } }
