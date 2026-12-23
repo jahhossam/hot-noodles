@@ -28,8 +28,8 @@ export class SupabaseStorageAdapter {
     this.#fetch = fetchImpl;
   }
 
-  #url(key, mode = "authenticated") {
-    return this.#base + "/" + mode + "/" + encodeURIComponent(this.#bucket) + "/" + encodeObjectPath(key);
+  #url(key, authenticated = true) {
+    return this.#base + (authenticated ? "/authenticated/" : "/") + encodeURIComponent(this.#bucket) + "/" + encodeObjectPath(key);
   }
 
   #headers(extra = {}) {
@@ -47,7 +47,7 @@ export class SupabaseStorageAdapter {
   }
 
   async deleteObject(key) {
-    const response = await this.#fetch(this.#url(key, ""), {
+    const response = await this.#fetch(this.#url(key, false), {
       method: "DELETE",
       headers: this.#headers(),
       cache: "no-store",
