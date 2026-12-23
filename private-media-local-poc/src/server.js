@@ -88,6 +88,25 @@ function getOwnedUploadSession(request, sessionId) {
   return session;
 }
 
+function refreshAssetLifecycle(asset) {
+  if (asset.lifecycleState === "published" &&
+      asset.product === "view_once" &&
+      asset.expiresAt &&
+      asset.expiresAt <= FIXED_NOW) {
+    asset.lifecycleState = "expired";
+  }
+  return asset;
+}
+
+function revokeAssetClaims(assetId) {
+  for (const [key, claim] of claims.entries()) {
+    if (key.startsWith(assetId + ":") && claim.state === "claimed") {
+      claim.state = "revoked";
+      claim.revokedAt = FIXED_NOW.toISOString();
+    }
+  }
+}
+
 function ensureAssetNotPublished(asset) {
   if (asset.lifecycleState !== "published") {
     throw new HttpError(409, "Media is not published; validation and publishing are separate steps.");
@@ -190,6 +209,28 @@ async function handle(request, response) {
           if (session.state === "receiving") session.state = "created";
           throw error;
         }
+      }
+    }
+
+    if (request.method === "DELETE") {
+      const removeAssetId = matchPath(url.pathname, /^\\/api\\/assets\\/([^/]+)$/);
+      if (removeAssetId) {
+        const actor = resolveDemoActor(request);
+        const asset = assetById.get(removeAssetId);
+        if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
+        if (asset.lifecycleState === "removed") {
+          return sendJson(response, 200, { assetId: asset.id, lifecycleState: asset.lifecycleState, removedAt: asset.removedAt });
+        }
+        asset.removedAt = new Date(FIXED_NOW);
+        asset.lifecycleState = "removed";
+        revokeAssetClaims(asset.id);
+        return sendJson(response, 200, {
+          assetId: asset.id,
+          lifecycleState: asset.lifecycleState,
+          removedAt: asset.removedAt,
+          storageCleanup: "deferred",
+          note: "New media requests are denied immediately; stored bytes remain for a later cleanup worker.",
+        });
       }
     }
 
@@ -366,6 +407,24 @@ async function handle(request, response) {
         claim.state = "completed";
         claim.completedAt = FIXED_NOW.toISOString();
         return sendJson(response, 200, { state: claim.state, completedAt: claim.completedAt });
+      }
+    }
+
+    if (request.method === "GET") {
+      const assetStatusId = matchPath(url.pathname, /^\\/api\\/assets\\/([^/]+)$/);
+      if (assetStatusId) {
+        const actor = resolveDemoActor(request);
+        const asset = assetById.get(assetStatusId);
+        if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
+        refreshAssetLifecycle(asset);
+        return sendJson(response, 200, {
+          assetId: asset.id,
+          product: asset.product,
+          lifecycleState: asset.lifecycleState,
+          publishedAt: asset.publishedAt,
+          expiresAt: asset.expiresAt,
+          removedAt: asset.removedAt,
+        });
       }
     }
 
