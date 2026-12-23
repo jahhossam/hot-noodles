@@ -9,6 +9,7 @@ export default defineConfig({
   use: {
     ...devices['Pixel 7'],
     baseURL: 'http://127.0.0.1:4173',
+    launchOptions: { channel: 'chrome' },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
@@ -31,6 +32,7 @@ export default defineConfig({
         VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_creator_library_test_key',
         VITE_CREATOR_LIBRARY_LOCAL_MOCK: 'true',
         VITE_CREATOR_LIBRARY_DEMO_ACTOR: 'member-1',
+        MEDIA_FIXTURE_DIR: '../private-media-local-poc/.normalized-media-fixtures',
       },
     },
   ],
