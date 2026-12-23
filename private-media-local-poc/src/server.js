@@ -217,7 +217,7 @@ async function handle(request, response) {
         status: "local-mock-only",
         fixedClock: FIXED_NOW.toISOString(),
         productionConnected: false,
-        storageProvider: "in-memory-fake",
+        storageProvider: process.env.MEDIA_FIXTURE_DIR ? "local-file-fixture-plus-in-memory-fake" : "in-memory-fake",
         uploadLimitBytes: MAX_UPLOAD_BYTES,
       });
     }
