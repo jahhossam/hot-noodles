@@ -139,7 +139,7 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       : post))
   }
 
-  async function deletePost(postId) {
+  async function deletePost(postId, mediaId) {
     const snapshot = snapshotCommunity()
     updateCachedCommunity(previous => ({ ...previous, posts: (previous.posts || []).filter(post => post.id !== postId) }))
     try {
