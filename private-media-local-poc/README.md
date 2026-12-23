@@ -83,7 +83,7 @@ The normalization script checks source duration, byte size, orientation-aware di
 | `moderator-1` | Synthetic platform moderator for the local report workflow |
 | `member-load-1` through `member-load-8` | Eight independent active synthetic memberships used for concurrent seeking tests |
 
-Every request must include one of these values in `X-Demo-User`. Unknown values are denied. New uploads belong to the authenticated demo actor; clients cannot choose an owner or storage key.
+Mock control-plane requests use one of these values in `X-Demo-User`; unknown values are denied. New uploads belong to the authenticated demo actor; clients cannot choose an owner or storage key. Creator Library media delivery is deliberately different: native browser GET, HEAD and Range requests authenticate with a path-scoped HttpOnly playback cookie, not a custom header.
 
 ## Existing media examples
 
@@ -114,30 +114,44 @@ curl -X POST -H 'X-Demo-User: member-1' http://localhost:4179/api/view-once/clip
 Create a short-lived Creator Library playback session as an active member:
 
 ```sh
-curl -X POST -H 'X-Demo-User: member-1' \
+curl -c /tmp/hn-playback.cookies -X POST -H 'X-Demo-User: member-1' \
   http://localhost:4179/api/creators/owner-1/library/library-video-a/playback-sessions
 ```
 
 Use the returned `playbackPath` for media delivery (replace the placeholder with the returned path):
 
 ```sh
-curl -H 'X-Demo-User: member-1' -H 'Range: bytes=0-99' -i \
+curl -b /tmp/hn-playback.cookies -H 'Range: bytes=0-99' -i \
   http://localhost:4179<playback-path>
 ```
 
 Renew an active session before its idle deadline (the returned path replaces the old one):
 
 ```sh
-curl -X POST -H 'X-Demo-User: member-1' \
+curl -b /tmp/hn-playback.cookies -c /tmp/hn-playback.cookies -X POST -H 'X-Demo-User: member-1' \
   http://localhost:4179/api/playback-sessions/<session-id>/renew
 ```
 
 Revoke the current viewer's session when leaving the player or logging out:
 
 ```sh
-curl -X DELETE -H 'X-Demo-User: member-1' \
+curl -X DELETE -b /tmp/hn-playback.cookies -c /tmp/hn-playback.cookies -H 'X-Demo-User: member-1' \
   http://localhost:4179/api/playback-sessions/<session-id>
 ```
+
+### Browser-native playback authentication
+
+The mock now issues a random opaque `hn_playback` cookie when a playback session is created. Only its SHA-256 hash is stored with the server-side session. The cookie is `HttpOnly; SameSite=Lax` and scoped to that one asset/session media path; the raw token is never returned in JSON, URLs or browser storage. Native `<video>` requests automatically include the cookie for full GET, HEAD and Range requests, so no custom media-request header is required. Every request still rechecks the session, asset state and current creator membership.
+
+Open the same-origin local browser smoke page after starting the server:
+
+```text
+http://localhost:4179/__local/player?actor=member-1
+```
+
+It creates the mock session with the demo identity header, then assigns the returned path to a native `<video controls playsinline>` element. The media element itself sends only normal browser media requests with the HttpOnly cookie. This page is a local test harness, not a production player or authentication flow.
+
+Renewal rotates the session ID and cookie, clearing the old path-scoped cookie. Explicit session revocation clears its cookie. Membership suspension/revocation and asset removal invalidate the server-side session immediately even if a browser still holds the cookie. The loopback-only mock omits `Secure` so it can run on local HTTP; production must use HTTPS and `Secure; HttpOnly; SameSite=Lax`, a host-only cookie with no `Domain`, CSRF/Origin checks on session creation and renewal, and a same-origin media route. Never copy the mock `X-Demo-User` identity mechanism into production.
 
 Creator Library playback uses an opaque session bound to one viewer and one video. It has a 10-minute idle timeout and a 60-minute absolute lifetime. Successful authorized media requests refresh only the idle deadline; they never extend the absolute deadline. The session is not a signed storage URL and does not grant download permission.
 
