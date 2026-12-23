@@ -154,7 +154,7 @@ The eight overlapping React files now have a separate [file-by-file integration 
 - No database writes or schema changes were made during this reconciliation.
 - No manual tests or builds were run. Automated GitHub Actions were triggered unintentionally by updates to PR #4/#7: both React build checks succeeded, PR #4 navigation E2E succeeded, and PR #7 navigation E2E failed. Do not rerun or investigate until testing is explicitly reopened. See the four workflow runs linked in the shared React integration map.
 - No Edge Functions deployed; no Storage bucket/policy changes made.
-- Integration branch `integration/pr4-pr7-reconciled` exists at `523ef0da218e3d9de70d93a3697147629c1d7f29`; no integration PR has been opened.
+- Integration branch `integration/pr4-pr7-reconciled` currently points to `209b5ed0ea086afc19c964581f8dc34c57943276`; primary PR4/PR7 integration merge is `523ef0da218e3d9de70d93a3697147629c1d7f29`. The latest PR4 checklist-only correction is included; no integration PR has been opened.
 - No PR merged or production deployment performed.
 - Verification badges and admin issuance/review remain deferred.
 - Payments, membership sales, earnings, payouts, wallets and boost-token economy remain deferred.
