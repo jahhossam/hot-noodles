@@ -198,7 +198,7 @@ function refreshAssetLifecycle(asset) {
 async function revokeAssetClaims(assetId) {
   const asset = assetById.get(assetId);
   if (asset?.product === "view_once") {
-    await viewOnceRepository.removeClip({ ownerId: asset.ownerId, clipId: assetId, now: new Date().toISOString() });
+    await viewOnceRepository.removeClip({ ownerId: asset.ownerId, clipId: assetId, now: FIXED_NOW.toISOString() });
   }
 }
 
