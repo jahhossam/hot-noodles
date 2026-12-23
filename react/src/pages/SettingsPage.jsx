@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
@@ -18,6 +18,7 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
   const privacyReady = typeof profile?.is_private === 'boolean'
   const themeReady = ['system', 'light', 'dark'].includes(profile?.theme_preference)
   const accentReady = ['red', 'violet', 'blue', 'emerald', 'amber'].includes(profile?.accent_preference)
+  useEffect(() => { document.documentElement.dataset.feedDensity = feedDensity }, [feedDensity])
   const accessibilityReady = ['system', 'reduce', 'full'].includes(profile?.motion_preference)
     && ['standard', 'large', 'largest'].includes(profile?.text_size_preference)
     && ['standard', 'high'].includes(profile?.contrast_preference)
