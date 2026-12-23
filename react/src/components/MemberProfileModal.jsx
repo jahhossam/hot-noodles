@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Avatar } from './CommunityComponents'
 import { memberProfileKey, useMemberProfile } from '../hooks/useMemberProfile'
@@ -58,7 +59,7 @@ function MemberMoment({ moment, ownerView }) {
   </article>
 }
 
-export default function MemberProfileModal({ memberId, viewerId, onClose }) {
+export default function MemberProfileModal({ memberId, viewerId, onClose, onOpenProfile }) {
   const queryClient = useQueryClient()
   const { data, isLoading, error } = useMemberProfile(viewerId, memberId)
   const [actionError, setActionError] = useState('')
@@ -68,6 +69,27 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
   const [hasMoreMoments, setHasMoreMoments] = useState(false)
   const [activeSection, setActiveSection] = useState('posts')
   const [shareMessage, setShareMessage] = useState('')
+  const [audienceList, setAudienceList] = useState('')
+
+  const audienceQuery = useQuery({
+    queryKey: ['profile-audience', memberId, audienceList],
+    enabled: Boolean(audienceList && data?.hasPrivateAccess),
+    queryFn: async () => {
+      const column = audienceList === 'followers' ? 'follower_id' : 'followed_id'
+      const matchColumn = audienceList === 'followers' ? 'followed_id' : 'follower_id'
+      const { data: links, error: linksError } = await supabase.from('follows')
+        .select(column).eq(matchColumn, memberId).order('created_at', { ascending: false }).limit(100)
+      if (linksError) throw linksError
+      const ids = [...new Set((links || []).map(item => item[column]).filter(Boolean))]
+      if (!ids.length) return []
+      const { data: profiles, error: profilesError } = await supabase.from('profiles')
+        .select('id,username,display_name,avatar_url,bio,is_private').in('id', ids)
+      if (profilesError) throw profilesError
+      const byId = new Map((profiles || []).map(profile => [profile.id, profile]))
+      return ids.map(id => byId.get(id)).filter(Boolean)
+    },
+    staleTime: 15_000,
+  })
 
   useEffect(() => {
     setMoments(data?.moments || [])
@@ -185,8 +207,8 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
         {activeSection === 'posts' ? <>
         <div className="member-profile-stats">
           <div className="member-profile-stat"><strong>{data.momentCount.toLocaleString()}</strong><span>Moments</span></div>
-          <div className="member-profile-stat"><strong>{data.followerCount.toLocaleString()}</strong><span>Followers</span></div>
-          <div className="member-profile-stat"><strong>{data.followingCount.toLocaleString()}</strong><span>Following</span></div>
+          <button type="button" className="member-profile-stat member-profile-stat-button" onClick={() => setAudienceList('followers')} aria-label={`View ${data.followerCount} followers`}><strong>{data.followerCount.toLocaleString()}</strong><span>Followers</span></button>
+          <button type="button" className="member-profile-stat member-profile-stat-button" onClick={() => setAudienceList('following')} aria-label={`View ${data.followingCount} following`}><strong>{data.followingCount.toLocaleString()}</strong><span>Following</span></button>
           <div className="member-profile-stat"><strong>{Number(data.totalBoosts || 0).toLocaleString()}</strong><span>Boosts received</span></div>
         </div>
         <div className="member-moments-section-heading">
@@ -216,5 +238,23 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
 
       </>}
       </div>
+        {audienceList && <div className="member-audience-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setAudienceList('') }}>
+          <section className="member-audience-panel" role="dialog" aria-modal="true" aria-labelledby="member-audience-title">
+            <header><h2 id="member-audience-title">{audienceList === 'followers' ? 'Followers' : 'Following'}</h2><button type="button" onClick={() => setAudienceList('')} aria-label="Close list">×</button></header>
+            {audienceQuery.isLoading ? <p className="member-profile-message">Loading people…</p>
+              : audienceQuery.isError ? <p className="member-profile-message error-text">{audienceQuery.error.message || 'Could not load this list.'}</p>
+              : audienceQuery.data?.length ? <div className="member-audience-list">
+                {audienceQuery.data.map(person => {
+                  const name = person.display_name || person.username || 'Member'
+                  return <button type="button" className="member-audience-person" key={person.id} onClick={() => { setAudienceList(''); onOpenProfile?.(person.id) }}>
+                    <Avatar url={person.avatar_url} name={name} />
+                    <span><strong>{name}</strong><small>{person.username ? `@${person.username}` : 'Hot-noodles member'}</small></span>
+                    <span className="member-audience-chevron">›</span>
+                  </button>
+                })}
+                {audienceQuery.data.length === 100 && <p className="member-profile-message">Showing the latest 100 accounts.</p>}
+              </div> : <p className="member-profile-message">No {audienceList} yet.</p>}
+          </section>
+        </div>}
     </section>
 }
