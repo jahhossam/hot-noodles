@@ -4,9 +4,47 @@ import { usePostComments, useAddPostComment, useDeletePostComment } from '../hoo
 import PhotoViewer from './PhotoViewer'
 import PostManagementDialog from './PostManagementDialog'
 
+function getAvatarDeliveryUrl(url, size) {
+  if (!url) return ''
+  try {
+    const parsed = new URL(url)
+    const marker = '/storage/v1/object/public/profile-avatars/'
+    const position = parsed.pathname.indexOf(marker)
+    // Only transform known public profile-avatar objects. External and signed
+    // URLs are left untouched so their existing access signatures remain valid.
+    if (position < 0) return url
+    const objectPath = parsed.pathname.slice(position + marker.length)
+    if (!objectPath) return url
+    parsed.pathname = parsed.pathname.slice(0, position) +
+      '/storage/v1/render/image/public/profile-avatars/' + objectPath
+    parsed.search = ''
+    parsed.searchParams.set('width', String(size))
+    parsed.searchParams.set('height', String(size))
+    parsed.searchParams.set('resize', 'cover')
+    parsed.searchParams.set('quality', '72')
+    return parsed.toString()
+  } catch {
+    return url
+  }
+}
+
 export const Avatar = memo(function Avatar({ url, name = 'Member', large = false }) {
+  const [useOriginal, setUseOriginal] = useState(false)
+  useEffect(() => setUseOriginal(false), [url])
+  const size = large ? 192 : 96
+  const optimizedUrl = useOriginal ? url : getAvatarDeliveryUrl(url, size)
   return <div className={large ? 'avatar avatar-large' : 'avatar'}>
-    {url ? <img src={url} alt="" loading="lazy" decoding="async" /> : (name.trim().slice(0, 1).toUpperCase() || 'H')}
+    {url ? <img
+      src={optimizedUrl}
+      alt=""
+      width={size}
+      height={size}
+      loading="lazy"
+      decoding="async"
+      onError={() => {
+        if (!useOriginal && optimizedUrl !== url) setUseOriginal(true)
+      }}
+    /> : (name.trim().slice(0, 1).toUpperCase() || 'H')}
   </div>
 })
 
