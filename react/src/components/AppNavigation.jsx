@@ -109,6 +109,60 @@ function NotificationCenter({ userId, onOpenProfile }) {
   </div>
 }
 
+function MobileAccountMenu({ profile, displayName, onOpenProfile, onEditProfile, onSignOut }) {
+  const menuRef = useRef(null)
+  const triggerRef = useRef(null)
+  const [open, setOpen] = useState(false)
+
+  useEffect(() => {
+    if (!open) return undefined
+    function handlePointerDown(event) {
+      if (!menuRef.current?.contains(event.target)) setOpen(false)
+    }
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
+
+  function runAction(action) {
+    setOpen(false)
+    action?.()
+  }
+
+  return <div className="hn-mobile-account-menu" ref={menuRef}>
+    <button
+      ref={triggerRef}
+      className="hn-mobile-account-trigger"
+      type="button"
+      aria-label={`Open account menu for ${displayName}`}
+      aria-haspopup="true"
+      aria-expanded={open}
+      aria-controls="hn-mobile-account-panel"
+      onClick={() => setOpen(value => !value)}
+    >
+      <Avatar url={profile?.avatar_url} name={displayName} />
+    </button>
+    {open && <div id="hn-mobile-account-panel" className="hn-account-menu-panel" aria-label="Account options">
+      <div className="hn-account-menu-identity">
+        <strong>{displayName}</strong>
+        {profile?.username && <span>@{profile.username}</span>}
+      </div>
+      <button type="button" onClick={() => runAction(onOpenProfile)}>Your profile</button>
+      <button type="button" onClick={() => runAction(onEditProfile)}>Edit profile</button>
+      <button type="button" className="is-danger" onClick={() => runAction(onSignOut)}>Sign out</button>
+    </div>}
+  </div>
+}
+
 export function AppHeader({ profile, displayName, userId, onSignOut, onNavigateHome, onCreatePost, onEditProfile, onOpenProfile }) {
   return <header className="hn-header">
     <div className="hn-header-inner">
@@ -126,6 +180,7 @@ export function AppHeader({ profile, displayName, userId, onSignOut, onNavigateH
         </button>
         <button className="hn-icon-button hn-edit-profile" type="button" onClick={onEditProfile} aria-label="Edit profile" title="Edit profile"><Icon name="edit" size={18} /></button>
         <button className="hn-icon-button hn-signout" type="button" onClick={onSignOut} aria-label="Sign out" title="Sign out"><Icon name="logout" size={18} /></button>
+        <MobileAccountMenu profile={profile} displayName={displayName} onOpenProfile={() => onOpenProfile(userId)} onEditProfile={onEditProfile} onSignOut={onSignOut} />
       </div>
     </div>
   </header>
