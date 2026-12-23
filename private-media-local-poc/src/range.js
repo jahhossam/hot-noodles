@@ -6,7 +6,7 @@ export function parseSingleRange(header, size) {
     throw new HttpError(400, "Only one valid byte range is supported.");
   }
 
-  const match = /^bytes=(\\d*)-(\\d*)$/.exec(header);
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header);
   if (!match || (!match[1] && !match[2])) {
     throw new HttpError(400, "Malformed byte range.");
   }
@@ -28,6 +28,5 @@ export function parseSingleRange(header, size) {
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= size || end < start) {
     throw new HttpError(416, "Requested range is not satisfiable.");
   }
-
   return { start, end: Math.min(end, size - 1) };
 }
