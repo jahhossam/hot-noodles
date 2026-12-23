@@ -187,3 +187,6 @@ The 26-hour drain is therefore a conservative wait based on the published lifeti
 The current React authentication screen exposes email/password sign-up and sign-in only. Password reauthentication is therefore consistent with the app's current supported login UI. If external identity providers are added later, the deletion flow must add provider-appropriate recent reauthentication or a support-assisted alternative before enabling those providers for accounts that can self-delete.
 
 Supabase's December 2026 changelog was reviewed. The Dec 2 signed-URL expiry-claim breaking change concerns custom-generated signed URL tokens; this implementation uses Storage's `createSignedUploadUrl` API rather than constructing tokens itself, so no code change is indicated by that item.
+
+
+The account-deletion handler now performs a second bounded Storage sweep after owned posts are removed and immediately before deleting the Auth user. This is a late-object reconciliation pass; it reduces the chance that an upload completing during the first cleanup pass leaves an orphan object. If the per-request deletion budget is reached, the function returns a retryable response and does not delete the Auth user in that request. This remains a mitigation, not a substitute for end-to-end expiry/race testing.
