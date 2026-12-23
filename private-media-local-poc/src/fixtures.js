@@ -8,6 +8,7 @@ export const identities = new Set([
   "non-member-1",
   "owner-2",
   "moderator-1",
+  ...Array.from({ length: 8 }, (_, index) => `member-load-${index + 1}`),
 ]);
 
 function syntheticBytes(seed, length = 64 * 1024) {
@@ -79,6 +80,18 @@ export const memberships = new Map([
     suspendedAt: new Date("2026-12-22T10:00:00.000Z"),
     revokedAt: null,
   }],
+  ...Array.from({ length: 8 }, (_, index) => {
+    const memberId = `member-load-${index + 1}`;
+    return [memberId + ":owner-1", {
+      memberId,
+      creatorId: "owner-1",
+      status: "active",
+      startedAt: new Date("2026-12-20T10:00:00.000Z"),
+      expiresAt: new Date("2027-01-20T10:00:00.000Z"),
+      suspendedAt: null,
+      revokedAt: null,
+    }];
+  }),
 ]);
 
 export const creatorProfiles = new Map([
