@@ -352,6 +352,8 @@ These items are intentionally postponed until the dedicated administrator consol
 
 - [Private Media — RLS and Authorization Policy Matrix](private-media-authorization-matrix.md) — proposed per-relation grants, RLS, API and Storage authorization, reconciled against the live Supabase project.
 
+- [Private Media — Migration-by-Migration Security and Release Sequence](private-media-migration-by-migration-sequence.md) — ordered schema, upload, job/outbox, moderation, entitlement, View Once, Storage and function migrations, plus a separate hardening plan for existing photo/social tables.
+
 ## 4. Prioritization rules
 
 1. Complete missing core journeys before adding peripheral features.
