@@ -306,6 +306,10 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 
 
 
+## Media-processing pipeline design
+
+The production processing design is documented in [`docs/creator-library-media-processing-pipeline.md`](docs/creator-library-media-processing-pipeline.md). It specifies quarantine, probing, sandboxed scanning, transcoding, output verification, thumbnail generation, moderator review, publication hand-off, retries, observability, retention and production acceptance gates. It is documentation only; no processing worker or production infrastructure is implemented.
+
 ## Creator Library pre-publication moderation gate
 
 Creator Library uploads now have two separate gates:
