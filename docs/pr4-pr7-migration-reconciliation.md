@@ -84,8 +84,8 @@ This is a dependency order, not a set of new timestamp filenames. Exact versions
 | 2 | PR #7 private account visibility | Establishes the profile audience helper and private-account policies required by later profile features. |
 | 3 | PR #4 account deletion lock | Establishes the durable account freeze and serialized write guard. |
 | 4 | PR #7 theme preference | Independent profile preference. |
-| 5 | PR #7 accent preference | Independent profile preference; assign a unique generated version. |
-| 6 | PR #4 media upload reservations | Must follow the account-deletion-lock migration; assign a unique generated version. |
+| 5 | PR #4 media upload reservations (`20261223160000`) | Must follow the account-deletion-lock migration. |
+| 6 | PR #7 accent preference (`20261223164958`) | Independent profile preference; CLI-generated unique version follows upload reservations. |
 | 7 | PR #7 accessibility preferences | Independent profile preference. |
 | 8 | PR #7 website URL | Independent profile field. |
 | 9 | PR #7 featured posts | Depends on the privacy helper and existing posts. |
@@ -96,7 +96,7 @@ This is a dependency order, not a set of new timestamp filenames. Exact versions
 | 14 | PR #7 bio highlights | Depends on the privacy helper. |
 | 15 | PR #7 profile banners | Depends on the privacy helper; separate private Storage bucket/policy review required. |
 
-The theme/accent/accessibility/website migrations are not functionally dependent on each other. Their relative order can be changed if the generated migration versions require it, provided every version is unique and the private-profile foundation precedes the dependent profile features.
+The theme/accent/accessibility/website migrations are not functionally dependent on each other, but their actual filename order is authoritative for migration execution. The accent preference migration now follows media-upload reservations because its CLI-generated unique version is `20261223164958`.
 
 ## 6. Cross-PR policy and object interactions
 
@@ -154,7 +154,7 @@ The eight overlapping React files now have a separate [file-by-file integration 
 - No database writes or schema changes were made during this reconciliation.
 - No manual tests or builds were run. Automated GitHub Actions were triggered unintentionally by updates to PR #4/#7: both React build checks succeeded, PR #4 navigation E2E succeeded, and PR #7 navigation E2E failed. Do not rerun or investigate until testing is explicitly reopened. See the four workflow runs linked in the shared React integration map.
 - No Edge Functions deployed; no Storage bucket/policy changes made.
-- Integration branch `integration/pr4-pr7-reconciled` currently points to `49e12ef64727f7c36c545a27c193a63abebea6b7`; primary PR4/PR7 integration merge is `523ef0da218e3d9de70d93a3697147629c1d7f29`. Source-review remediation is staged on this branch; no integration PR has been opened.
+- Integration branch `integration/pr4-pr7-reconciled` currently points to `9878d43ead3c176cb08d6cff5038d84871a9d930`; primary PR4/PR7 integration merge is `523ef0da218e3d9de70d93a3697147629c1d7f29`. Source-review remediation is staged on this branch; no integration PR has been opened.
 - No PR merged or production deployment performed.
 - Verification badges and admin issuance/review remain deferred.
 - Payments, membership sales, earnings, payouts, wallets and boost-token economy remain deferred.
@@ -171,9 +171,9 @@ The eight overlapping React files now have a separate [file-by-file integration 
 
 ## Combined integration source review
 
-A source-only review of `integration/pr4-pr7-reconciled` found release blockers involving SECURITY DEFINER write RPCs bypassing the account-deletion lock, the new `profile-banners` bucket missing from account deletion, widened `private` schema privileges, anonymous view/table privilege mismatch, and deletion-worker lease fencing. See [PR #4 / PR #7 integration source review](pr4-pr7-integration-source-review.md) for evidence, affected functions and remediation sequence. No source changes or tests were made during this review.
+A source-only review of `integration/pr4-pr7-reconciled` found and staged corrections for SECURITY DEFINER write RPCs bypassing the account-deletion lock, missing `profile-banners` cleanup, private-schema function ACLs, anonymous boost-total view privileges, inherited table privileges (including TRUNCATE), and deletion-worker lease renewal. See [PR #4 / PR #7 integration source review](pr4-pr7-integration-source-review.md) for evidence and the final remediation inventory. These changes remain unvalidated and have not been applied to Supabase.
 
 
 ## Source-review remediation status
 
-The initial source review and the staged corrections are recorded in [PR #4 / PR #7 integration source review](pr4-pr7-integration-source-review.md). Current integration HEAD is `49e12ef64727f7c36c545a27c193a63abebea6b7`. The account-deletion lock checks, banner-bucket cleanup, explicit private-function ACLs, invoker-safe anonymous boost totals, and worker-lease renewal are staged in source only. No SQL, tests, builds, deployments or production changes have been run.
+The initial source review and the staged corrections are recorded in [PR #4 / PR #7 integration source review](pr4-pr7-integration-source-review.md). Current integration HEAD is `9878d43ead3c176cb08d6cff5038d84871a9d930`. The account-deletion lock checks, banner-bucket cleanup, explicit private-function ACLs, invoker-safe anonymous boost totals, six-table privilege revocations, deferred follow-RPC grants, and worker-lease renewal are staged in source only. No SQL, tests, builds, deployments or production changes have been run.
