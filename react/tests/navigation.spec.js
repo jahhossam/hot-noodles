@@ -69,7 +69,7 @@ async function mockBackend(page) {
       if (method === 'PATCH') return route.fulfill({ status: 204, headers, body: '' })
       const id = url.searchParams.get('id') || ''
       const objectResponse = (request.headers()['accept'] || '').includes('vnd.pgrst.object')
-      const result = id.includes(MEMBER_ID) ? memberProfile : id.includes(USER_ID) ? selfProfile : objectResponse ? null : [memberProfile]
+      const result = id.startsWith('eq.') && id.includes(MEMBER_ID) ? memberProfile : id.startsWith('eq.') && id.includes(USER_ID) ? selfProfile : objectResponse ? null : [memberProfile]
       return route.fulfill({ status: 200, headers, body: JSON.stringify(objectResponse ? result : Array.isArray(result) ? result : [result]) })
     }
 
