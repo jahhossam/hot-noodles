@@ -1,0 +1,57 @@
+import { test, expect } from '@playwright/test'
+
+test('local Creator Library uses a path-scoped HttpOnly cookie for native media requests', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/#/__local/creator-library/owner-1')
+
+  await expect(page.getByRole('heading', { name: 'Creator Library' })).toBeVisible()
+  await expect(page.getByText('Private sample lesson')).toBeVisible()
+
+  const apiRequest = page.waitForRequest(request =>
+    request.url().includes('/playback-sessions') && request.method() === 'POST')
+  const mediaRequest = page.waitForRequest(request =>
+    request.url().includes('/media/library/library-video-a/sessions/') && request.method() === 'GET')
+
+  await page.getByRole('button', { name: 'Watch' }).click()
+  const [sessionRequest, mediaRequestSeen] = await Promise.all([apiRequest, mediaRequest])
+
+  expect(sessionRequest.headers()['x-demo-user']).toBe('member-1')
+  expect(mediaRequestSeen.headers()['x-demo-user']).toBeUndefined()
+
+  await expect.poll(async () => {
+    const cookies = await context.cookies('http://127.0.0.1:4173')
+    return cookies.some(cookie =>
+      cookie.name === 'hn_playback' &&
+      cookie.httpOnly &&
+      cookie.sameSite === 'Lax' &&
+      cookie.path.startsWith('/media/library/library-video-a/sessions/'))
+  }).toBe(true)
+
+  const cookies = await context.cookies('http://127.0.0.1:4173')
+  const playbackCookie = cookies.find(cookie => cookie.name === 'hn_playback')
+  expect(playbackCookie).toBeTruthy()
+  expect(await page.evaluate(() => document.cookie)).not.toContain('hn_playback')
+
+  const protectedHead = await page.evaluate(async () => {
+    const video = document.querySelector('video')
+    const response = await fetch(video.src, { method: 'HEAD', credentials: 'same-origin' })
+    return { status: response.status, type: response.headers.get('content-type'), cache: response.headers.get('cache-control') }
+  })
+  expect(protectedHead.status).toBe(200)
+  expect(protectedHead.type).toContain('video/mp4')
+  expect(protectedHead.cache).toContain('private')
+  expect(protectedHead.cache).toContain('no-store')
+
+  const denied = await page.evaluate(async () => {
+    const response = await fetch('/api/creators/owner-1/library/catalogue', {
+      headers: { 'X-Demo-User': 'expired-member-1' },
+    })
+    return response.status
+  })
+  expect(denied).toBe(403)
+})
+
+test('local Creator Library route is not required for the production app', async ({ page }) => {
+  await page.goto('/#/__local/creator-library/owner-1')
+  await expect(page.getByRole('heading', { name: 'Creator Library' })).toBeVisible()
+})
