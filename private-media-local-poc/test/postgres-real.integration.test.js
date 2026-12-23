@@ -28,8 +28,15 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
       END
       $role$;
       GRANT private_media_gateway TO postgres;
+      DO $api_roles$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
+      END
+      $api_roles$;
       CREATE SCHEMA IF NOT EXISTS ${schema};
-      REVOKE ALL ON SCHEMA ${schema} FROM PUBLIC;
+      REVOKE ALL ON SCHEMA ${schema} FROM PUBLIC, anon, authenticated, service_role;
       GRANT USAGE ON SCHEMA ${schema} TO private_media_gateway;
     `);
     await pool.query(`
@@ -89,6 +96,31 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         ON private_media.creator_memberships, private_media.playback_sessions
         TO private_media_gateway;
     `);
+
+    const roleAudit = await pool.query(`
+      SELECT
+        (SELECT rolbypassrls FROM pg_roles WHERE rolname='private_media_gateway') AS gateway_bypassrls,
+        has_schema_privilege('anon', 'private_media', 'USAGE') AS anon_schema_usage,
+        has_schema_privilege('authenticated', 'private_media', 'USAGE') AS authenticated_schema_usage,
+        has_schema_privilege('service_role', 'private_media', 'USAGE') AS service_schema_usage,
+        has_table_privilege('anon', 'private_media.playback_sessions', 'SELECT') AS anon_select,
+        has_table_privilege('authenticated', 'private_media.playback_sessions', 'SELECT') AS authenticated_select,
+        has_table_privilege('service_role', 'private_media.playback_sessions', 'SELECT') AS service_select,
+        has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'DELETE') AS gateway_delete,
+        (SELECT relrowsecurity AND relforcerowsecurity FROM pg_class
+         WHERE oid='private_media.playback_sessions'::regclass) AS forced_rls
+    `);
+    assert.deepEqual(roleAudit.rows[0], {
+      gateway_bypassrls: false,
+      anon_schema_usage: false,
+      authenticated_schema_usage: false,
+      service_schema_usage: false,
+      anon_select: false,
+      authenticated_select: false,
+      service_select: false,
+      gateway_delete: false,
+      forced_rls: true,
+    });
 
     await pool.query(
       `INSERT INTO private_media.creator_memberships
