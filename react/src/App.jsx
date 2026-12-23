@@ -59,7 +59,7 @@ export default function App() {
       if (Date.now() - lastFreshnessCheck.current < 60_000) return
       lastFreshnessCheck.current = Date.now()
       const main = document.querySelector('.hn-main-content')
-      const nearTop = window.scrollY < 140 && (!main || main.scrollTop < 140)
+      const nearTop = window.scrollY < 2 && (!main || main.scrollTop < 2)
       if (nearTop) {
         void handleRefreshCommunity()
       } else {
