@@ -40,7 +40,7 @@ export default defineConfig({
       timeout: 30_000,
       env: {
         VITE_BASE_PATH: '/',
-        VITE_SUPABASE_URL: 'https://uqtrujlkxkvercdcdwml.supabase.co',
+        VITE_SUPABASE_URL: 'https://local-auth-test.supabase.co',
         VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_integration_key',
         VITE_CREATOR_LIBRARY_LOCAL_MOCK: 'true',
         VITE_CREATOR_LIBRARY_SUPABASE_AUTH: 'true',
