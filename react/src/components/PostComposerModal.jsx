@@ -269,8 +269,9 @@ async function uploadFileResumable({ userId, file, onProgress, onStage, signal }
   } catch (error) {
     if (signal?.aborted || error.name === 'AbortError') {
       onStage('Cancelling upload…')
-      await deleteTusUpload(uploadUrl)
+      const sessionRemoved = await deleteTusUpload(uploadUrl)
       clearResume(key)
+      if (!sessionRemoved && uploadUrl) onStage('Upload cancelled. Temporary upload data will expire automatically.')
       throw new DOMException('Upload cancelled.', 'AbortError')
     }
     throw error
@@ -301,7 +302,6 @@ async function publishMoment({ userId, file, caption, visibility, threshold, onP
     })
     if (error) throw error
   } catch (publishError) {
-    if (publishError.name === 'AbortError') throw publishError
     if (prepared?.bucket && prepared?.object_key) {
       let canCleanUp = true
       if (finalized?.media?.id) {
@@ -353,6 +353,7 @@ export default function PostComposerModal({ userId, onClose }) {
   const mutation = useMutation({
     mutationFn: async () => {
       const controller = new AbortController()
+      setUploadCancelled(false)
       uploadAbortRef.current = controller
       try {
         return await publishMoment({
@@ -417,7 +418,7 @@ export default function PostComposerModal({ userId, onClose }) {
           <div className="composer-upload-status-top"><strong>{uploadStage || "Preparing upload…"}</strong><span>{uploadStage === "Uploading photo…" ? uploadProgress + "%" : "Please wait"}</span></div>
           <div className="composer-upload-track" role="progressbar" aria-label="Photo upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={uploadStage === "Uploading photo…" ? uploadProgress : 0}><span style={{ width: uploadStage === "Uploading photo…" ? uploadProgress + "%" : "100%" }} className={uploadStage === "Uploading photo…" ? "" : "is-indeterminate"} /></div>
           <small>Your original photo is uploaded without quality reduction. If the connection drops, retry with the same photo to resume.</small>
-          {uploadStage !== 'Publishing your moment…' && <button className="button button-light" type="button" onClick={cancelUpload}>Cancel upload</button>}
+          {uploadStage !== 'Publishing your moment…' && <button className="button button-light" type="button" onClick={cancelUpload} disabled={uploadCancelled}>Cancel upload</button>}
         </div>}
         {uploadCancelled && <p className="composer-error" role="status">Upload cancelled. You can publish this photo again whenever you are ready.</p>}
         <label className="composer-label">CAPTION
