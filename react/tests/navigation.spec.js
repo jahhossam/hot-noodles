@@ -185,11 +185,11 @@ test('direct routes and unknown routes recover without leaving a blank page', as
   await page.getByLabel('EMAIL').fill('tester@example.com')
   await page.getByLabel('PASSWORD').fill('not-a-real-password')
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page).toHaveURL(/#\\/saved$/)
+  await expect(page).toHaveURL(/#\/saved$/)
   await expect(page.getByRole('heading', { name: 'Saved moments' })).toBeVisible()
 
   await page.goto('/#/not-a-real-page')
-  await expect(page).toHaveURL(/#\\/feed$/)
+  await expect(page).toHaveURL(/#\/feed$/)
   await expect(page.getByRole('heading', { name: 'Your feed' })).toBeVisible()
 })
 
