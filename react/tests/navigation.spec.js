@@ -127,7 +127,7 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
 
   await page.getByRole('button', { name: 'Discover' }).click()
   await expect(page).toHaveURL(/#\/discover$/)
-  await expect(page.getByRole('heading', { name: 'Discover' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Discover', exact: true })).toBeVisible()
 
   await page.getByLabel('Search members or moments').fill('maya')
   await expect(page.getByRole('button', { name: "Open Maya's profile" }).first()).toBeVisible()
@@ -137,7 +137,7 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect(page).toHaveURL(/#\/discover$/)
 
-  await page.getByRole('button', { name: 'Home' }).click()
+  await page.getByRole('button', { name: 'Home', exact: true }).click()
   await expect(page).toHaveURL(/#\/feed$/)
   await page.getByRole('button', { name: "Open Maya's profile" }).click()
   await expect(page).toHaveURL(new RegExp(`#/profile/${MEMBER_ID}$`))
@@ -208,7 +208,7 @@ test('mobile: bottom navigation, safe swipe paging, profile return, and viewport
   await page.getByRole('button', { name: 'Discover' }).click()
   await expect(page).toHaveURL(/#\/discover$/)
 
-  await page.getByRole('button', { name: 'Home' }).click()
+  await page.getByRole('button', { name: 'Home', exact: true }).click()
   await expect(page).toHaveURL(/#\/feed$/)
   await page.evaluate(() => {
     const target = document.querySelector('.hn-main-content')
