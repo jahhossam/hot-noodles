@@ -78,7 +78,7 @@ The first backend implementation is now staged in PR #4. It is not deployed or e
   - Adds and validates `profiles.id -> auth.users.id ON DELETE CASCADE`.
   - A read-only live preflight on 2026-12-23 returned zero orphan profiles. The migration itself remains unapplied.
 - Edge Function: `supabase/functions/account-delete/index.ts`.
-  - POST-only; platform JWT verification remains at its default enabled setting (there is no project `config.toml` override).
+  - POST-only; platform JWT verification is explicitly enabled in the repository's `supabase/config.toml`.
   - Revalidates the bearer token with Auth, derives the target user only from the validated session, requires `auth_time` within the last ten minutes, and requires the exact confirmation string `DELETE`.
   - Refuses media metadata outside the currently supported Supabase `private-media` owner prefix rather than silently orphaning external-provider media.
   - Recursively lists and removes only the caller's objects in `private-media` and `profile-avatars`, using bounded batches. It caps work at 1,000 objects per invocation and returns a retryable response if another invocation is needed.
@@ -102,9 +102,9 @@ The React UI is intentionally untouched. No function was deployed, no migration 
 The lock is now staged in `supabase/migrations/20261223140000_account_deletion_lock.sql`.
 
 - Adds a service-only `public.account_deletion_locks` table keyed to the Auth user. The first confirmed deletion request creates a timestamped lock; retries do not reset it. RLS is enabled and all direct anon/authenticated table privileges are revoked.
-- Adds `private.account_can_write(uuid)`, a narrowly scoped security-definer predicate with a fixed empty search path and RLS disabled for its internal profile lookup.
+- Adds `private.account_can_write(uuid)`, a narrowly scoped VOLATILE security-definer guard with a fixed empty search path. It locks the caller's profile row with `SELECT ... FOR UPDATE` before checking the deletion lock, serializing ordinary writes against deletion start.
 - Adds restrictive RLS policies to profiles, rooms, posts, comments, likes, bookmarks, follows, media_objects, storage_connections, notifications, post_unlocks, and boost_contributions. Existing ownership and visibility policies remain in place; the restrictive policy additionally freezes the pending account.
-- Adds a restrictive Storage policy for authenticated users. It blocks new private-media uploads, avatar uploads, object updates, and client-side deletion while the account is pending.
+- Adds restrictive Storage policies for authenticated users. The staged `private.account_can_write_storage(uuid)` guard takes the same profile-row lock and blocks new uploads, avatar uploads, object updates, and client-side deletion while the account is pending.
 - Updates the SECURITY DEFINER boost implementation to check the deletion lock explicitly, because it bypasses ordinary RLS policies.
 
 ### Upload token drain
@@ -112,9 +112,9 @@ The lock is now staged in `supabase/migrations/20261223140000_account_deletion_l
 The composer uses signed TUS upload tokens. Supabase documents that signed upload tokens are valid for up to two hours and TUS upload URLs can remain resumable for up to 24 hours. A token issued before the account is locked may therefore still create or finish an upload after the lock begins.
 
 To avoid racing the final Storage sweep:
-- The new `media-upload-url` Edge Function refuses to issue new signed upload tokens once the deletion lock exists.
+- The new `media-upload-url` Edge Function reserves permission, creates the token server-side, then confirms the reservation under the same profile-row lock before returning the token. If deletion wins first, the token is not returned.
 - `media-finalize` also refuses to register media for a locked account.
-- `account-delete` keeps the account frozen for 26 hours from the first lock timestamp before it begins permanent cleanup. It returns HTTP 202 with a retry delay during this drain period. The 26-hour interval covers the documented two-hour token validity plus the 24-hour TUS session window.
+- `account-delete` keeps the account frozen until the later of 26 hours after the original lock timestamp (covering legacy tokens) or the latest confirmed upload reservation expiry. New reservations expire 26 hours after token confirmation. It returns HTTP 202 with a server-calculated retry delay during this drain period.
 - After the drain period, the function performs the existing bounded Storage cleanup, removes owned posts, and deletes the Auth user. Transient failures leave the account locked so the same deletion can be retried. Unsupported/shared media is detected before Storage removal and releases the lock for support intervention.
 
 This is intentionally conservative and means permanent deletion is not immediate: the account is locked first, then cleanup can be completed after the upload-drain window. The staged React settings panel explains this delay and provides a password re-verification and retry flow after the safety period.
@@ -151,7 +151,7 @@ Additional hardening:
 
 The workflow is **not approved for production activation yet**. Remaining gates:
 - Apply neither migration nor Edge Function until the draft is reviewed and testing is reopened.
-- Confirm the deployment configuration keeps JWT verification enabled for `account-delete`, `media-upload-url`, and `media-finalize` (Supabase Edge Functions default to JWT verification unless explicitly disabled).
+- Confirm the deployment configuration explicitly keeps JWT verification enabled for all five user-facing functions: `account-delete`, `media-upload-url`, `media-finalize`, `media-cleanup`, and `media-url`.
 - Validate the 26-hour upload-drain assumption against the exact deployed Storage/TUS configuration and ensure no alternate upload path issues tokens.
 - Decide how to support account reauthentication for users who cannot use email/password (for example, provider-only identities without a password).
 - Review cleanup failure recovery and external-storage support operationally.
@@ -165,6 +165,8 @@ A repository-level `supabase/config.toml` now explicitly sets `verify_jwt = true
 - `account-delete`
 - `media-upload-url`
 - `media-finalize`
+- `media-cleanup`
+- `media-url`
 
 Supabase documents `verify_jwt` as defaulting to true, but explicit per-function configuration reduces the chance of an unsafe deployment override. The deployment workflow must not use `--no-verify-jwt` for these functions.
 
@@ -199,7 +201,7 @@ A live read-only source inspection confirms the current production functions are
 - Live `media-finalize` is version 2, validates the caller token with `auth.getUser(token)`, but has no deletion-lock check and currently has platform `verify_jwt = false`.
 - Live `account-delete` is not deployed.
 
-This is expected because the deletion-lock migration has not been applied. **Do not apply the lock migration or deploy account-delete by itself.** When activation is eventually approved, the rollout must be coordinated: apply the reviewed migrations, deploy the staged lock-aware `media-upload-url` and `media-finalize` functions with `verify_jwt = true`, then deploy `account-delete` with `verify_jwt = true`. The new handlers must be live before the UI is enabled. This avoids a window where service-role media finalization can bypass the new database write lock.
+This is expected because the deletion-lock migration has not been applied. **Do not apply the lock migration or deploy account-delete by itself.** When activation is eventually approved, apply all four reviewed migrations in timestamp order (`20261223092500_media_cleanup.sql`, `20261223130000_profiles_auth_user_cascade.sql`, `20261223140000_account_deletion_lock.sql`, and `20261223160000_media_upload_reservations.sql`). Then deploy and verify `media-cleanup`, `media-url`, the lock-aware `media-upload-url` and `media-finalize`, and finally `account-delete`, all with `verify_jwt = true`. Release the React frontend only after these backend components are active. This avoids a window where the frontend calls an unavailable cleanup function or service-role media finalization bypasses the new database write lock.
 
 
 ### Auth-to-profile cascade prerequisite (staged 2026-12-23)
@@ -298,3 +300,14 @@ This is the same row lock acquired by `begin_account_deletion`, upload reservati
 - The boost SECURITY DEFINER implementation calls the same function explicitly and therefore participates in this serialization.
 
 The function is intentionally VOLATILE because it takes a row lock. This adds a per-account lock operation to each affected write statement; performance and deadlock behavior must be assessed during the deferred integration tests. This remains staged and has not been applied to production.
+
+
+### Full-PR integration audit update (2026-12-23)
+
+The complete PR review identified an additional race in the original write guard: `private.account_can_write` only read the deletion-lock table, so an ordinary authenticated write could pass the policy check before deletion installed its lock and commit afterward. The staged migration now makes this function VOLATILE and takes the same profile-row `FOR UPDATE` lock used by deletion start and upload reservations. The staged avatar Storage policy uses its own matching lock-aware function.
+
+The audit also confirmed that the live public schema currently has 12 writable/readable application tables covered by the restrictive write-policy loop. The only user-invoked SECURITY DEFINER write path identified in the live schema is the boost implementation, which is explicitly guarded. Trigger-based writes are reached through their parent writes or Auth lifecycle.
+
+The repository config now explicitly enables JWT verification for all five user-facing Edge Functions. The rollout checklist and media-cleanup runbook now include all four staged migrations and require the cleanup function to be active before the React cleanup queue is released.
+
+These are static source and read-only schema findings only. No migrations were applied, no functions deployed, and no tests run.
