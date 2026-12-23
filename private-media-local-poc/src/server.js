@@ -198,7 +198,7 @@ function refreshAssetLifecycle(asset) {
 async function revokeAssetClaims(assetId) {
   const asset = assetById.get(assetId);
   if (asset?.product === "view_once") {
-    await viewOnceRepository.removeClip({ ownerId: asset.ownerId, clipId: assetId, now: FIXED_NOW.toISOString() });
+    await viewOnceRepository.removeClip({ ownerId: asset.ownerId, clipId: assetId, now: new Date().toISOString() });
   }
 }
 
@@ -1178,7 +1178,7 @@ async function handle(request, response) {
         }
         const leaseId = randomUUID();
         const claim = await viewOnceRepository.claimClip({
-          viewerId: actor, clipId, leaseId, now: new Date().toISOString(), leaseMs: 30_000,
+          viewerId: actor, clipId, leaseId, now: FIXED_NOW.toISOString(), leaseMs: 30_000,
         });
         if (!claim) {
           const previous = await viewOnceRepository.getClaim({ viewerId: actor, clipId });
@@ -1200,7 +1200,7 @@ async function handle(request, response) {
 
     if (request.method === "GET" && url.pathname === "/api/view-once/rail") {
       const actor = resolveActor(request);
-      const rail = await viewOnceRepository.listRail({ viewerId: actor, now: new Date().toISOString() });
+      const rail = await viewOnceRepository.listRail({ viewerId: actor, now: FIXED_NOW.toISOString() });
       return sendJson(response, 200, { statuses: rail });
     }
 
@@ -1211,7 +1211,7 @@ async function handle(request, response) {
         const leaseId = url.searchParams.get("leaseId");
         if (!leaseId) throw new HttpError(400, "leaseId is required.");
         const released = await viewOnceRepository.releaseInterruptedClaim({
-          viewerId: actor, clipId: releaseClipId, leaseId, now: new Date().toISOString(),
+          viewerId: actor, clipId: releaseClipId, leaseId, now: FIXED_NOW.toISOString(),
         });
         return sendJson(response, released ? 200 : 409, { released });
       }
@@ -1243,7 +1243,7 @@ async function handle(request, response) {
         if (!asset) throw new HttpError(404, "Media not found.");
         ensureAssetNotPublished(asset);
         const activeClaim = await viewOnceRepository.getActiveClaim({
-          viewerId: actor, clipId: asset.id, now: new Date().toISOString(),
+          viewerId: actor, clipId: asset.id, now: FIXED_NOW.toISOString(),
         });
         if (!activeClaim) throw new HttpError(403, "A live, viewer-specific playback lease is required.");
         return await sendMedia(request, response, asset, { storage });
