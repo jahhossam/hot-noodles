@@ -229,6 +229,28 @@ test("playback is session-bound, supports Range, and suspension revokes future d
   assert.equal(afterExit.response.status, 410);
 });
 
+test("concurrent playback renewals have exactly one winner", async () => {
+  const created = await request("/api/creators/owner-1/library/library-video-a/playback-sessions", {
+    actor: "member-1", method: "POST",
+  });
+  assert.equal(created.response.status, 201);
+  const renewPath = "/api/playback-sessions/" + created.data.sessionId + "/renew";
+  const results = await Promise.all([
+    request(renewPath, { actor: "member-1", method: "POST" }),
+    request(renewPath, { actor: "member-1", method: "POST" }),
+  ]);
+  assert.deepEqual(results.map(item => item.response.status).sort(), [200, 409]);
+  const winner = results.find(item => item.response.status === 200);
+  const winnerCookie = winner.response.headers.getSetCookie()
+    .find(value => value.startsWith("hn_playback=") && !value.startsWith("hn_playback=;"));
+  assert.ok(winnerCookie);
+  const media = await request(winner.data.playbackPath, {
+    cookie: winnerCookie.split(";")[0], headers: { Range: "bytes=5-14" },
+  });
+  assert.equal(media.response.status, 206);
+  assert.deepEqual(media.data, streamedFixture.subarray(5, 15));
+});
+
 test("download grants remain separate and are revoked when the creator disables downloads", async () => {
   const denied = await request("/api/creators/owner-1/library/library-video-a/downloads", {
     actor: "member-1", method: "POST",
