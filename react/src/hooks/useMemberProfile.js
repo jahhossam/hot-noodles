@@ -64,6 +64,13 @@ async function loadMemberProfile(viewerId, memberId) {
       coverMoment: postsById.get(collection.cover_post_id) || null,
     }))
   }
+  const socialLinksQuery = hasPrivateAccess
+    ? await supabase.from('profile_social_links')
+      .select('service_key,handle,position')
+      .eq('profile_id', memberId).order('position', { ascending: true })
+    : { data: [], error: null }
+  if (socialLinksQuery.error) throw socialLinksQuery.error
+  const socialLinks = socialLinksQuery.data || []
   const featuredRows = hasPrivateAccess ? featuredResult.data || [] : []
   let featuredMoments = []
   if (featuredRows.length) {
@@ -77,6 +84,7 @@ async function loadMemberProfile(viewerId, memberId) {
     badges: badgesResult.data || [],
     featuredMoments,
     collections,
+    socialLinks,
     featuredPostIds: featuredMoments.map(moment => moment.id),
     hasPrivateAccess,
     momentCount: hasPrivateAccess ? momentCountResult.count || 0 : 0,
