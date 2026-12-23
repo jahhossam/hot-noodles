@@ -65,17 +65,18 @@ The redundant PR #4 profile/Auth FK migration and deferred PR #7 trust-badge mig
 ## Safe integration sequence
 
 1. Resolve the duplicate migration version using the repository's Supabase CLI environment; preserve PR #4 upload reservations after account-deletion lock.
-2. Build the combined React branch from the exact current PR #4 and PR #7 heads, not from stale snapshots.
-3. Reconcile the eight shared files according to the table above; do not discard either branch's distinct functionality.
+2. The combined branch has been prepared from PR #4 head `cc3c9db8534d77fc7b36c2465d73bf77c7620ad2` and PR #7 head `87d4eef50ab26cdb908238f04242fece50857244`.
+3. Four files required manual conflict resolution: `App.jsx`, `MemberProfileModal.jsx`, `PhotoViewer.jsx`, and `styles.css`. The remaining four shared files merged automatically. All eight still require code review; do not discard either branch's distinct functionality.
 4. Carry all non-overlapping files from both branches and confirm imports/routes/assets remain internally consistent.
 5. Review the combined diff for accidental unrelated changes, duplicate CSS rules, dead imports, missing props and schema-to-client mismatches.
-6. Keep the integration PR draft. Do not merge PR #4, PR #7 or the integration PR.
-7. Testing remains closed until the owner explicitly reopens it. No build, tests, deployment or production database change is authorized by this document.
+6. Keep `integration/pr4-pr7-reconciled` as a branch only. Do not open an integration PR yet: existing pull-request workflows automatically start builds and E2E tests, while testing remains closed. Do not merge PR #4, PR #7 or the integration branch.
+7. Testing remains closed until the owner explicitly reopens it. No manual build or test was initiated for the integration branch. Note: updating PR #4/#7 earlier triggered existing CI workflows automatically; both build checks succeeded, PR #4 navigation E2E succeeded, and PR #7 navigation E2E failed. Do not rerun or investigate until testing is reopened.
 
 ## Current state
 
 - PR #4 and PR #7 remain open, draft and unmerged.
 - PR #6 remains open, draft and unmerged.
-- No integration branch or combined code commit has been created.
-- The migration version collision remains unresolved.
-- No tests, builds, Edge Function deployments, migrations or production changes were performed.
+- Integration branch: `integration/pr4-pr7-reconciled`, merge commit `523ef0da218e3d9de70d93a3697147629c1d7f29`. It is a draft branch only; no integration PR has been opened.
+- The migration version collision is resolved using the CLI-generated PR #7 filename.
+- Automated CI caveat: PR #4/#7 updates triggered existing GitHub Actions automatically. PR #4 build and navigation E2E succeeded; PR #7 build succeeded and navigation E2E failed. No manual tests were started, and the failure is not being investigated until testing is reopened.
+- No Edge Function deployments, migrations or production changes were performed.
