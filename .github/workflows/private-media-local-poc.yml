@@ -1,0 +1,27 @@
+name: Private media local mock tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "private-media-local-poc/**"
+      - ".github/workflows/private-media-local-poc.yml"
+  push:
+    branches: [feature/private-media-local-mock]
+    paths:
+      - "private-media-local-poc/**"
+      - ".github/workflows/private-media-local-poc.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  local-mock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test
+        working-directory: private-media-local-poc
