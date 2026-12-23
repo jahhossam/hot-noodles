@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Avatar } from './CommunityComponents'
 import { memberProfileKey, useMemberProfile } from '../hooks/useMemberProfile'
@@ -24,25 +24,48 @@ async function requestSignedMedia(mediaId) {
 }
 
 function MemberMoment({ moment, ownerView }) {
+  const cardRef = useRef(null)
+  const [nearViewport, setNearViewport] = useState(false)
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
   const [viewerOpen, setViewerOpen] = useState(false)
   const unlocked = ownerView || Boolean(moment.image_unlocked_at) || moment.visibility === 'public' ||
     Number(moment.boost_total) >= Number(moment.boost_threshold)
 
+  // Start signed-URL work shortly before the gallery card enters view.
+  // Browsers without IntersectionObserver retain the safe eager fallback.
+  useEffect(() => {
+    const node = cardRef.current
+    if (!node || !unlocked || !moment.media_id) return undefined
+    if (!('IntersectionObserver' in window)) {
+      setNearViewport(true)
+      return undefined
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setNearViewport(true)
+        observer.disconnect()
+      }
+    }, { rootMargin: '500px 0px' })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [moment.media_id, unlocked])
+
   useEffect(() => {
     let cancelled = false
-    if (!unlocked || !moment.media_id) return undefined
+    setImageUrl('')
+    setImageError('')
+    if (!nearViewport || !unlocked || !moment.media_id) return undefined
     requestSignedMedia(moment.media_id)
       .then(url => { if (!cancelled) setImageUrl(url) })
       .catch(error => { if (!cancelled) setImageError(error.message || 'Media unavailable.') })
     return () => { cancelled = true }
-  }, [moment.media_id, unlocked])
+  }, [moment.media_id, nearViewport, unlocked])
 
-  return <article className="member-moment">
+  return <article ref={cardRef} className="member-moment">
     {unlocked && imageUrl
       ? <button type="button" className="member-moment-media" onClick={() => setViewerOpen(true)} aria-label="Open moment">
-          <img src={imageUrl} alt="" loading="lazy" />
+          <img src={imageUrl} alt="" loading="lazy" decoding="async" />
           <span className="member-moment-open-hint">View</span>
         </button>
       : <div className={`member-moment-cover ${unlocked ? 'is-loading' : 'is-locked'}`}>
