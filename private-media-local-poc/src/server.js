@@ -732,6 +732,23 @@ async function handle(request, response) {
         return sendMedia(request, response, { ...asset, objectKey: item.thumbnailObjectKey, contentType: "application/octet-stream" });
       }
 
+      const downloadMediaMatch = /^\/media\/library\/([^/]+)\/downloads\/([^/]+)$/.exec(url.pathname);
+      if (downloadMediaMatch) {
+        const actor = resolveDemoActor(request);
+        const assetId = decodeURIComponent(downloadMediaMatch[1]);
+        const downloadId = decodeURIComponent(downloadMediaMatch[2]);
+        const asset = assetById.get(assetId);
+        if (!asset || asset.product !== "creator_library") throw new HttpError(404, "Media not found.");
+        const grant = getActiveDownloadGrant(downloadId, actor);
+        if (grant.assetId !== assetId || grant.purpose !== "download") throw new HttpError(403, "Download authorization is not bound to this video.");
+        refreshAssetLifecycle(asset);
+        ensureAssetNotPublished(asset);
+        if (asset.ownerId !== grant.creatorId) throw new HttpError(403, "Download authorization creator binding is invalid.");
+        authorizeCreatorLibrary({ actor, asset, operation: "download", now: FIXED_NOW });
+        grant.lastRequestAt = new Date().toISOString();
+        grant.requestCount = (grant.requestCount || 0) + 1;
+        return sendMedia(request, response, asset, { attachment: true });
+      }
       const playbackMediaMatch = /^\/media\/library\/([^/]+)\/sessions\/([^/]+)$/.exec(url.pathname);
       if (playbackMediaMatch) {
         const actor = resolveDemoActor(request);
@@ -759,7 +776,7 @@ async function handle(request, response) {
     if (error instanceof HttpError) {
       if (error.status === 416) {
         const pathname = new URL(request.url, "http://" + HOST + ":" + PORT).pathname;
-        const mediaPath = /^\/media\/(?:view-once\/([^/]+)|library\/([^/]+)(?:\/sessions\/[^/]+)?)$/.exec(pathname);
+        const mediaPath = /^\/media\/(?:view-once\/([^/]+)|library\/([^/]+)(?:\/(?:sessions|downloads)\/[^/]+)?)$/.exec(pathname);
         const assetId = mediaPath ? (mediaPath[1] || mediaPath[2]) : null;
         const asset = assetId ? assetById.get(assetId) : null;
         const metadata = asset ? storage.getMetadata(asset.objectKey) : null;
