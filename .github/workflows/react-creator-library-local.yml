@@ -53,6 +53,10 @@ jobs:
             echo 'Local mock implementation leaked into the production bundle.'
             exit 1
           fi
+      - name: Retrieve the pinned isolated mock source
+        run: |
+          git fetch --no-tags origin 62d16e9015eb4b3f054cbd1b50c11d87831cf352
+          git archive 62d16e9015eb4b3f054cbd1b50c11d87831cf352 private-media-local-poc | tar -x
       - name: Test cookie-authenticated local Creator Library player
         working-directory: react
         env:
