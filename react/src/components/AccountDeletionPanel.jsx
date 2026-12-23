@@ -82,8 +82,16 @@ export default function AccountDeletionPanel() {
         email: user.email,
         password,
       })
-      if (authError) throw new Error('Password verification failed. Check your password and try again.')
-      if (authData.user?.id !== user.id) throw new Error('The verified account does not match the account currently open.')
+      // If a previous deletion attempt may already have removed the Auth user
+      // but its response was lost, password sign-in can no longer succeed.
+      // Allow the server's signed-session reconciliation path only for an
+      // account that already has a locally recorded deletion deadline.
+      if (authError && deadline <= 0) {
+        throw new Error('Password verification failed. Check your password and try again.')
+      }
+      if (!authError && authData.user?.id !== user.id) {
+        throw new Error('The verified account does not match the account currently open.')
+      }
 
       const result = await invokeDeletion()
       if (result.deleted) {
