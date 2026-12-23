@@ -11,3 +11,9 @@ verify_jwt = true
 
 [functions.media-finalize]
 verify_jwt = true
+
+[functions.media-cleanup]
+verify_jwt = true
+
+[functions.media-url]
+verify_jwt = true
