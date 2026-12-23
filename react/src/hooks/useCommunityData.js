@@ -155,9 +155,21 @@ export function useCommunityData(user, view, searchTerm = '') {
     const freshPage = await loadCommunityView(user, view, searchTerm, 0, cachedFollowingIds)
     queryClient.setQueryData(queryKey, previous => {
       if (!previous?.pages?.length) return previous
+      const cachedFirstPage = previous.pages[0]
+      const mergeById = (freshItems = [], cachedItems = []) => Array.from(
+        new Map([...freshItems, ...cachedItems].map(item => [item.id, item])).values(),
+      )
+      const refreshedFirstPage = {
+        ...cachedFirstPage,
+        ...freshPage,
+        posts: mergeById(freshPage.posts, cachedFirstPage.posts),
+        people: mergeById(freshPage.people, cachedFirstPage.people),
+        likedIds: [...new Set([...(freshPage.likedIds || []), ...(cachedFirstPage.likedIds || [])])],
+        savedIds: [...new Set([...(freshPage.savedIds || []), ...(cachedFirstPage.savedIds || [])])],
+      }
       return {
         ...previous,
-        pages: [freshPage, ...previous.pages.slice(1)],
+        pages: [refreshedFirstPage, ...previous.pages.slice(1)],
         pageParams: previous.pageParams,
       }
     })
