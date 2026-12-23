@@ -1,5 +1,5 @@
 name: Private media local mock tests
-# Re-run hosted TLS verification after hardening node-postgres connection config.
+# Re-run hosted TLS verification after correcting database URL parsing.
 
 on:
   pull_request:
