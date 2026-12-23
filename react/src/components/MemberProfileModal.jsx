@@ -379,7 +379,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) }),
-        queryClient.invalidateQueries({ queryKey: communityKeys.all }),
+        queryClient.invalidateQueries({ queryKey: communityKeys.all(viewerId) }),
       ])
       setMomentsError('')
     },
