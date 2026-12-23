@@ -95,7 +95,7 @@ CREATE POLICY private_media_gateway_sessions_update
 REVOKE ALL ON TABLE
   private_media.creator_memberships,
   private_media.playback_sessions
-FROM PUBLIC, anon, authenticated, service_role;
+FROM PUBLIC, anon, authenticated, service_role, private_media_gateway;
 GRANT SELECT, INSERT, UPDATE ON TABLE
   private_media.creator_memberships,
   private_media.playback_sessions
