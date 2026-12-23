@@ -24,6 +24,23 @@ async function requestSignedMedia(mediaId) {
   return payload.signed_url
 }
 
+function filterAndSortMoments(items, { query, filter, sort, memberId, viewerId }) {
+  const normalizedQuery = query.trim().toLocaleLowerCase()
+  return items
+    .filter(moment => !normalizedQuery || (moment.caption || '').toLocaleLowerCase().includes(normalizedQuery))
+    .filter(moment => {
+      if (filter === 'all') return true
+      const unlocked = memberId === viewerId || Boolean(moment.image_unlocked_at) ||
+        moment.visibility === 'public' || Number(moment.boost_total) >= Number(moment.boost_threshold)
+      return filter === 'unlocked' ? unlocked : !unlocked
+    })
+    .sort((a, b) => {
+      if (sort === 'oldest') return new Date(a.published_at || a.created_at) - new Date(b.published_at || b.created_at)
+      if (sort === 'boosted') return Number(b.boost_total || 0) - Number(a.boost_total || 0)
+      return new Date(b.published_at || b.created_at) - new Date(a.published_at || a.created_at)
+    })
+}
+
 function MemberMoment({ moment, ownerView, onOpenViewer }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
@@ -184,22 +201,13 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
     staleTime: 15_000,
   })
 
-  const visibleMoments = useMemo(() => {
-    const query = gallerySearch.trim().toLocaleLowerCase()
-    return moments
-      .filter(moment => !query || (moment.caption || '').toLocaleLowerCase().includes(query))
-      .filter(moment => {
-        if (galleryFilter === 'all') return true
-        const unlocked = memberId === viewerId || Boolean(moment.image_unlocked_at) ||
-          moment.visibility === 'public' || Number(moment.boost_total) >= Number(moment.boost_threshold)
-        return galleryFilter === 'unlocked' ? unlocked : !unlocked
-      })
-      .sort((a, b) => {
-        if (gallerySort === 'oldest') return new Date(a.published_at || a.created_at) - new Date(b.published_at || b.created_at)
-        if (gallerySort === 'boosted') return Number(b.boost_total || 0) - Number(a.boost_total || 0)
-        return new Date(b.published_at || b.created_at) - new Date(a.published_at || a.created_at)
-      })
-  }, [moments, gallerySearch, galleryFilter, gallerySort, memberId, viewerId])
+  const visibleMoments = useMemo(() => filterAndSortMoments(moments, {
+    query: gallerySearch,
+    filter: galleryFilter,
+    sort: gallerySort,
+    memberId,
+    viewerId,
+  }), [moments, gallerySearch, galleryFilter, gallerySort, memberId, viewerId])
 
   useEffect(() => {
     setMoments(data?.moments || [])
@@ -260,13 +268,21 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
 
   async function moveMomentViewer(direction) {
     if (!selectedMoment || viewerLoading) return
-    const currentIndex = moments.findIndex(item => item.id === selectedMoment.moment.id)
-    const nextIndex = currentIndex + direction
-    if (nextIndex < 0) return
-    let nextMoment = moments[nextIndex]
-    if (!nextMoment && direction > 0 && hasMoreMoments) {
+    const currentId = selectedMoment.moment.id
+    let orderedMoments = visibleMoments
+    let currentIndex = orderedMoments.findIndex(item => item.id === currentId)
+    let nextMoment = orderedMoments[currentIndex + direction]
+    if (!nextMoment && direction > 0 && hasMoreMoments && !loadingMore) {
       const added = await loadMoreMoments()
-      nextMoment = added[0]
+      orderedMoments = filterAndSortMoments([...moments, ...added], {
+        query: gallerySearch,
+        filter: galleryFilter,
+        sort: gallerySort,
+        memberId,
+        viewerId,
+      })
+      currentIndex = orderedMoments.findIndex(item => item.id === currentId)
+      nextMoment = orderedMoments[currentIndex + direction]
     }
     if (!nextMoment) return
     const unlocked = memberId === viewerId || Boolean(nextMoment.image_unlocked_at) ||
@@ -423,7 +439,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
               </div> : <p className="member-profile-message">No {audienceList} yet.</p>}
           </section>
         </div>}
-      {selectedMoment && <PhotoViewer imageUrl={selectedMoment.imageUrl} mediaId={selectedMoment.moment.media_id} postId={selectedMoment.moment.id} caption={selectedMoment.moment.caption} currentIndex={moments.findIndex(item => item.id === selectedMoment.moment.id)} totalCount={moments.length} onPrevious={() => moveMomentViewer(-1)} onNext={() => moveMomentViewer(1)} navigationDisabled={viewerLoading} navigationError={viewerError} onClose={() => { setSelectedMoment(null); setViewerError(''); setViewerActionMessage('') }} footer={<div className="photo-viewer-social">
+      {selectedMoment && <PhotoViewer imageUrl={selectedMoment.imageUrl} mediaId={selectedMoment.moment.media_id} postId={selectedMoment.moment.id} caption={selectedMoment.moment.caption} currentIndex={visibleMoments.findIndex(item => item.id === selectedMoment.moment.id)} totalCount={visibleMoments.length} onPrevious={() => moveMomentViewer(-1)} onNext={() => moveMomentViewer(1)} navigationDisabled={viewerLoading} navigationError={viewerError} onClose={() => { setSelectedMoment(null); setViewerError(''); setViewerActionMessage('') }} footer={<div className="photo-viewer-social">
           <div className="photo-viewer-actions">
             <button type="button" className={likedQuery.data ? 'is-liked' : ''} onClick={() => likeMutation.mutate()} disabled={likedQuery.isLoading || likeMutation.isPending} aria-pressed={Boolean(likedQuery.data)}>♥ {likedQuery.data ? 'Liked' : 'Like'}</button>
             <span>{Number(likesCountQuery.data || 0).toLocaleString()} likes</span>
