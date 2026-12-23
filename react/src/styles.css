@@ -62,7 +62,7 @@
 .composer-label textarea,.composer-label select,.composer-label input{width:100%;border:1px solid var(--line);border-radius:11px;padding:12px;background:#fff;color:var(--ink);font:400 12px 'DM Sans',sans-serif;letter-spacing:0;outline:none}
 .composer-label textarea:focus,.composer-label select:focus,.composer-label input:focus{border-color:var(--accent)}
 .composer-label textarea{resize:vertical;line-height:1.5}
-.composer-error{font-size:11px;color:#b34c31;margin:0}
+.composer-error{font-size:calc(11px * var(--hn-font-scale, 1));color:#b34c31;margin:0}
 .composer-upload-resume{margin:0;padding:11px 12px;border:1px solid #e9d9b5;border-radius:10px;background:#fffaf0;color:#68552d;font-size:11px;line-height:1.55}.composer-upload-resume strong{display:block;margin-bottom:3px;color:#493b20}
 .composer-submit{padding:14px}
 @media(max-width:480px){.top-actions{gap:7px}.create-post-button{padding:9px 10px;font-size:10px}.composer-dialog{padding:16px;border-radius:17px}}
@@ -175,7 +175,7 @@
 .auth-text-button:hover{text-decoration:underline;text-underline-offset:3px}
 .auth-form .status{line-height:1.5}
 .auth-form .status-success{color:#21845b}
-.auth-card .muted{font-size:12px;line-height:1.6;margin:8px 0 0}
+.auth-card .muted{font-size:calc(12px * var(--hn-font-scale, 1));line-height:1.6;margin:8px 0 0}
 @media(max-width:480px){.auth-screen{padding:16px}.auth-card{padding:24px 21px;border-radius:22px}.auth-card h1{font-size:29px}.auth-secondary-actions{align-items:flex-start;flex-direction:column}}
 
 
