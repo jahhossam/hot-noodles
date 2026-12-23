@@ -807,3 +807,25 @@
   .member-gallery-control-row { align-items: flex-start; flex-direction: column; }
   .member-gallery-sort { align-self: flex-end; }
 }
+
+
+/* Touch-first gallery viewer navigation */
+.photo-viewer-stage {
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.photo-viewer-stage > img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+.photo-viewer-navigation-status {
+  width: min(100%, 760px);
+  margin: 0;
+  padding: 7px 14px;
+  background: rgb(12 12 12 / 94%);
+  color: rgb(255 255 255 / 78%);
+  font-size: 11px;
+  text-align: center;
+}
