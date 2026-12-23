@@ -85,10 +85,20 @@ export default function ProfileSettingsModal({ onClose }) {
   const [avatarPreview, setAvatarPreview] = useState(profile?.avatar_url || '')
   const [removeAvatar, setRemoveAvatar] = useState(false)
   const [avatarError, setAvatarError] = useState('')
+  const [bannerFile, setBannerFile] = useState(null)
+  const [bannerExistingUrl, setBannerExistingUrl] = useState('')
+  const [bannerFilePreview, setBannerFilePreview] = useState('')
+  const [bannerPositionX, setBannerPositionX] = useState(profile?.banner_position_x ?? 50)
+  const [bannerPositionY, setBannerPositionY] = useState(profile?.banner_position_y ?? 50)
+  const [removeBanner, setRemoveBanner] = useState(false)
+  const [bannerLoading, setBannerLoading] = useState(Boolean(profile?.banner_path))
+  const [bannerError, setBannerError] = useState('')
+  const bannerPreview = bannerFile ? bannerFilePreview : removeBanner ? '' : bannerExistingUrl
   const dialogRef = useRef(null)
   const normalizedPreviewUsername = username.trim().toLowerCase().replace(/^@/, '')
   const completionItems = [
     { label: 'Profile photo', complete: Boolean(avatarPreview) },
+    { label: 'Profile banner', complete: Boolean(bannerPreview) },
     { label: 'Display name', complete: Boolean(displayName.trim()) },
     { label: 'Username', complete: /^[a-z0-9_]{3,24}$/.test(normalizedPreviewUsername) },
     { label: 'About you', complete: Boolean(bio.trim()) },
@@ -133,6 +143,36 @@ export default function ProfileSettingsModal({ onClose }) {
   }, [user.id])
 
   useEffect(() => {
+    let cancelled = false
+    async function loadBannerPreview() {
+      if (!profile?.banner_path) {
+        setBannerExistingUrl('')
+        setBannerLoading(false)
+        return
+      }
+      setBannerLoading(true)
+      const { data, error } = await supabase.storage.from('profile-banners')
+        .createSignedUrl(profile.banner_path, 1800)
+      if (cancelled) return
+      if (error) setBannerError(error.message || 'Could not load your current banner.')
+      else setBannerExistingUrl(data.signedUrl)
+      setBannerLoading(false)
+    }
+    loadBannerPreview()
+    return () => { cancelled = true }
+  }, [profile?.banner_path])
+
+  useEffect(() => {
+    if (!bannerFile) {
+      setBannerFilePreview('')
+      return undefined
+    }
+    const preview = URL.createObjectURL(bannerFile)
+    setBannerFilePreview(preview)
+    return () => URL.revokeObjectURL(preview)
+  }, [bannerFile])
+
+  useEffect(() => {
     if (!avatarFile) {
       setAvatarPreview(removeAvatar ? '' : profile?.avatar_url || '')
       return undefined
@@ -168,7 +208,10 @@ export default function ProfileSettingsModal({ onClose }) {
 
       const oldAvatarPath = ownedAvatarPath(profile?.avatar_url, user.id)
       let nextAvatarUrl = removeAvatar ? null : profile?.avatar_url || null
+      const oldBannerPath = profile?.banner_path || null
+      let nextBannerPath = removeBanner ? null : oldBannerPath
       let uploadedPath = null
+      let uploadedBannerPath = null
       let profileUpdated = false
 
       try {
@@ -187,12 +230,29 @@ export default function ProfileSettingsModal({ onClose }) {
           nextAvatarUrl = data.publicUrl
         }
 
+        if (bannerFile) {
+          const extension = AVATAR_TYPES[bannerFile.type]
+          uploadedBannerPath = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`
+          const { error: bannerUploadError } = await supabase.storage
+            .from('profile-banners')
+            .upload(uploadedBannerPath, bannerFile, {
+              contentType: bannerFile.type,
+              cacheControl: '1800',
+              upsert: false,
+            })
+          if (bannerUploadError) throw bannerUploadError
+          nextBannerPath = uploadedBannerPath
+        }
+
         const { error } = await supabase.from('profiles').update({
           display_name: displayName.trim(),
           username: normalizedUsername || null,
           bio: bio.trim(),
           website_url: normalizedWebsite || null,
           avatar_url: nextAvatarUrl,
+          banner_path: nextBannerPath,
+          banner_position_x: bannerPositionX,
+          banner_position_y: bannerPositionY,
           updated_at: new Date().toISOString(),
         }).eq('id', user.id)
         if (error) {
@@ -212,11 +272,16 @@ export default function ProfileSettingsModal({ onClose }) {
         if ((avatarFile || removeAvatar) && oldAvatarPath && oldAvatarPath !== uploadedPath) {
           await supabase.storage.from('profile-avatars').remove([oldAvatarPath])
         }
+        if ((bannerFile || removeBanner) && oldBannerPath && oldBannerPath !== uploadedBannerPath) {
+          const { error: oldBannerDeleteError } = await supabase.storage.from('profile-banners').remove([oldBannerPath])
+          if (oldBannerDeleteError) setBannerError('Banner saved, but the previous image could not be removed.')
+        }
         await refreshProfile(user)
         await queryClient.invalidateQueries()
       } catch (error) {
-        if (uploadedPath && !profileUpdated) {
-          await supabase.storage.from('profile-avatars').remove([uploadedPath])
+        if (!profileUpdated) {
+          if (uploadedPath) await supabase.storage.from('profile-avatars').remove([uploadedPath])
+          if (uploadedBannerPath) await supabase.storage.from('profile-banners').remove([uploadedBannerPath])
         }
         throw error
       }
@@ -225,6 +290,23 @@ export default function ProfileSettingsModal({ onClose }) {
   })
 
   useDialogAccessibility({ dialogRef, onClose, busy: mutation.isPending })
+
+  function selectBanner(event) {
+    const selected = event.target.files?.[0] || null
+    setBannerError('')
+    if (selected && !Object.hasOwn(AVATAR_TYPES, selected.type)) {
+      setBannerFile(null)
+      setBannerError('Choose a JPEG, PNG, WebP, or AVIF image.')
+      return
+    }
+    if (selected && selected.size > 8 * 1024 * 1024) {
+      setBannerFile(null)
+      setBannerError('Your profile banner must be 8 MB or smaller.')
+      return
+    }
+    setBannerFile(selected)
+    setRemoveBanner(false)
+  }
 
   function selectAvatar(event) {
     const selected = event.target.files?.[0] || null
@@ -253,7 +335,7 @@ export default function ProfileSettingsModal({ onClose }) {
         <section className="profile-editor-preview" aria-label="Live profile preview">
           <div className="profile-editor-preview-heading">
             <span>PROFILE PREVIEW</span>
-            <small>{completionCount} of 5 details completed</small>
+            <small>{completionCount} of 6 details completed</small>
           </div>
           <div className="profile-editor-preview-card">
             <Avatar url={avatarPreview} name={displayName || 'Member'} large />
@@ -284,6 +366,24 @@ export default function ProfileSettingsModal({ onClose }) {
           <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={selectAvatar} />
         </label>
         {avatarError && <p className="composer-error">{avatarError}</p>}
+        <section className="profile-banner-editor" aria-labelledby="profile-banner-editor-title">
+          <div className="profile-social-editor-heading"><div><strong id="profile-banner-editor-title">PROFILE BANNER</strong><small>A wide cover image at the top of your profile. Visible only to people allowed to view your profile.</small></div></div>
+          <div className="profile-banner-preview">
+            {bannerPreview ? <img src={bannerPreview} alt="Profile banner preview" style={{ objectPosition: `${bannerPositionX}% ${bannerPositionY}%` }} /> : <span>{bannerLoading ? 'Loading current banner…' : 'No profile banner selected'}</span>}
+          </div>
+          <label className="upload-field profile-banner-upload">
+            <span>{bannerFile ? bannerFile.name : 'Choose a profile banner'}</span>
+            <small>JPEG, PNG, WebP or AVIF · up to 8 MB. Wide images work best.</small>
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={selectBanner} />
+          </label>
+          {bannerPreview && <div className="profile-banner-crop-controls">
+            <label>Horizontal crop <input type="range" min="0" max="100" value={bannerPositionX} onChange={event => setBannerPositionX(Number(event.target.value))} /></label>
+            <label>Vertical crop <input type="range" min="0" max="100" value={bannerPositionY} onChange={event => setBannerPositionY(Number(event.target.value))} /></label>
+          </div>}
+          {profile?.banner_path && !removeBanner && !bannerFile && <button className="avatar-remove-button" type="button" onClick={() => { setRemoveBanner(true); setBannerError('') }}>Remove banner</button>}
+          {removeBanner && <button className="avatar-remove-button" type="button" onClick={() => setRemoveBanner(false)}>Undo banner removal</button>}
+          {bannerError && <p className="composer-error" role="alert">{bannerError}</p>}
+        </section>
         <label className="composer-label">DISPLAY NAME
           <input value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={60} required />
           <small>{displayName.length}/60 characters. Use the name people should recognise.</small>
@@ -342,8 +442,8 @@ export default function ProfileSettingsModal({ onClose }) {
           </>}
         </section>
         {mutation.isError && <p className="composer-error">{mutation.error.message || 'Could not save your profile.'}</p>}
-        <button className="button button-primary composer-submit" type="submit" disabled={mutation.isPending || socialLinksLoading || Boolean(socialLinksError) || bioHighlightsLoading || Boolean(bioHighlightsError)}>
-          {mutation.isPending ? 'Saving profile…' : socialLinksLoading || bioHighlightsLoading ? 'Loading profile details…' : 'Save profile'}
+        <button className="button button-primary composer-submit" type="submit" disabled={mutation.isPending || socialLinksLoading || Boolean(socialLinksError) || bioHighlightsLoading || Boolean(bioHighlightsError) || bannerLoading}>
+          {mutation.isPending ? 'Saving profile…' : socialLinksLoading || bioHighlightsLoading || bannerLoading ? 'Loading profile details…' : 'Save profile'}
         </button>
       </form>
     </section>
