@@ -308,7 +308,7 @@ language plpgsql
 security definer
 set search_path = ''
 set row_security = off
-as $
+as $$
 declare
   v_expires_at timestamptz;
 begin
@@ -329,7 +329,7 @@ begin
 
   return v_expires_at;
 end;
-$;
+$$;
 
 revoke all on function public.renew_account_deletion_attempt(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.renew_account_deletion_attempt(uuid, uuid) to service_role;
