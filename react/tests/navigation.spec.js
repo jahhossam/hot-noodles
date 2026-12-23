@@ -120,8 +120,9 @@ async function dispatchSwipe(page, selector, direction = 'left', axis = 'horizon
   const centerY = box.y + box.height * 0.5
   const startY = box.y + box.height * 0.2
   const endY = box.y + box.height * 0.8
-  const fromX = direction === 'left' ? startX : endX
-  const toX = direction === 'left' ? endX : startX
+  const centerX = box.x + box.width * 0.5
+  const fromX = axis === 'vertical' ? centerX : direction === 'left' ? startX : endX
+  const toX = axis === 'vertical' ? centerX + 4 : direction === 'left' ? endX : startX
   const fromY = axis === 'vertical' ? startY : centerY
   const toY = axis === 'vertical' ? endY : centerY + 4
   const client = await page.context().newCDPSession(page)
