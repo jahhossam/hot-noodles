@@ -23,5 +23,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node --test
+      - name: Install FFmpeg for real-media integration smoke test
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ffmpeg
+      - name: Run local authorization and HTTP tests
+        run: node --test
+        working-directory: private-media-local-poc
+      - name: Generate and normalize synthetic MP4 fixtures
+        run: |
+          npm run fixtures:media
+          npm run fixtures:normalize
+        working-directory: private-media-local-poc
+      - name: Stream and decode a real MP4 through the local gateway
+        run: npm run gateway:smoke
         working-directory: private-media-local-poc
