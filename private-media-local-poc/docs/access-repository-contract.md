@@ -6,7 +6,7 @@
 
 The local gateway currently keeps creator memberships and playback sessions in process memory. That is useful for deterministic tests, but it loses state on restart and cannot coordinate multiple gateway instances. Production authorization must not depend on a process-local Map.
 
-The repository boundary separates access policy from persistence. The current in-memory adapter is a reference implementation for contract tests, not durable storage.
+The repository boundary separates access policy from persistence. The current in-memory adapter is wired into the local HTTP gateway and is a reference implementation for contract tests, not durable storage.
 
 ## Required repository operations
 
@@ -14,8 +14,10 @@ The repository boundary separates access policy from persistence. The current in
 |---|---|
 | `getMembership(memberId, creatorId)` | Read one creator-scoped membership. Following a creator never grants membership. |
 | `getPlaybackSession(sessionId)` | Read session state without exposing cookie secrets. |
-| `createPlaybackSession(session)` | Insert a unique viewer/creator/asset-bound session. Persist only a hash of the opaque cookie token. |
+| `createAuthorizedPlaybackSession(session, now)` | Atomically check current creator-scoped membership and insert a unique viewer/creator/asset-bound session. Persist only a hash of the opaque cookie token. |
+| `createPlaybackSession(session)` | Low-level fixture/contract insertion only; gateway requests must use the authorized creation operation. |
 | `touchPlaybackSession(...)` | Atomically verify viewer, active state, idle expiry and absolute expiry, then extend idle expiry without exceeding absolute expiry. |
+| `authorizePlaybackRequest(...)` | For every GET/HEAD/Range request, atomically verify session binding, current creator membership, expiry and advance idle expiry. |
 | `rotatePlaybackSession(...)` | In one transaction, revoke the old session and insert the replacement. Concurrent renewals must yield one winner. |
 | `revokePlaybackSession(...)` | Revoke only the requesting viewer's own session. |
 | `revokePlaybackSessions(filters)` | Revoke matching sessions after creator suspension/revocation, asset removal or account/session invalidation. |
@@ -35,7 +37,7 @@ For every GET, HEAD and Range request, the production gateway must execute one s
 6. Atomically advances the idle deadline to `min(now + idle_ttl, absolute_expires_at)`.
 7. Returns only the server-side object reference needed by the storage adapter.
 
-Do not cache entitlement decisions between requests. A signed URL or previously authorized Range request is not a continuing entitlement. The database transaction must complete before any media bytes are opened or streamed.
+Do not cache entitlement decisions between requests. A signed URL or previously authorized Range request is not a continuing entitlement. The database transaction must complete before any media bytes are opened or streamed. Session creation and each media authorization must serialize against membership suspension/revocation; the local adapter exercises this with one serialized critical section.
 
 ## Proposed relational model (not a migration)
 
