@@ -12,6 +12,14 @@ if (!databaseUrl) throw new Error("DATABASE_URL is required for the PostgreSQL g
 const pool = new Pool({ connectionString: databaseUrl, max: 4 });
 const memberId = randomUUID();
 const creatorId = randomUUID();
+const publishableKey = "sb_publishable_local_gateway_smoke_key";
+function testBearer(subject) {
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return [encode({ alg: "HS256", typ: "JWT" }), encode({
+    sub: subject, aud: "authenticated", role: "authenticated",
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  }), "local-test-signature"].join(".");
+}
 const gatewayUrl = new URL(databaseUrl);
 gatewayUrl.username = "private_media_gateway_login";
 gatewayUrl.password = "ci-only-private-media-gateway-password";
@@ -42,7 +50,10 @@ async function startGateway(port) {
       ACCESS_REPOSITORY: "postgres",
       DATABASE_URL: gatewayUrl.toString(),
       DATABASE_ROLE: "private_media_gateway",
-      SUPABASE_AUTH_MODE: "false",
+      SUPABASE_AUTH_MODE: "true",
+      SUPABASE_AUTH_TEST_STUB: "true",
+      SUPABASE_AUTH_URL: "http://127.0.0.1:" + port,
+      SUPABASE_PUBLISHABLE_KEY: publishableKey,
       MEDIA_FIXTURE_DIR: "",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -100,7 +111,7 @@ try {
 
   const create = await fetch(base + `/api/creators/${creatorId}/library/library-video-a/playback-sessions`, {
     method: "POST",
-    headers: { "X-Demo-User": memberId },
+    headers: { Authorization: "Bearer " + testBearer(memberId), apikey: publishableKey },
   });
   await expectStatus(create, 201);
   const created = await create.json();
@@ -122,7 +133,7 @@ try {
 
   const suspend = await fetch(base + `/api/creators/${creatorId}/memberships/${memberId}/suspend`, {
     method: "POST",
-    headers: { "X-Demo-User": creatorId },
+    headers: { Authorization: "Bearer " + testBearer(creatorId), apikey: publishableKey },
   });
   await expectStatus(suspend, 200);
   const denied = await fetch(base + mediaPath, {
