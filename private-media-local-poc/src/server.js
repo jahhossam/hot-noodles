@@ -483,7 +483,6 @@ async function handle(request, response) {
           membership.status = "suspended";
           membership.suspendedAt = new Date(FIXED_NOW);
           revokePlaybackSessions({ actorId: memberId, creatorId });
-        revokeDownloadGrants({ actorId: memberId, creatorId });
           revokeDownloadGrants({ actorId: memberId, creatorId });
         } else {
           membership.status = "active";
@@ -508,6 +507,7 @@ async function handle(request, response) {
         membership.status = "revoked";
         membership.revokedAt = new Date(FIXED_NOW);
         revokePlaybackSessions({ actorId: memberId, creatorId });
+        revokeDownloadGrants({ actorId: memberId, creatorId });
         membership.suspendedAt = null;
         return sendJson(response, 200, { creatorId, memberId, status: "revoked", revokedAt: membership.revokedAt });
       }
