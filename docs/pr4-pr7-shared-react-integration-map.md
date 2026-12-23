@@ -1,0 +1,81 @@
+# PR #4 + PR #7 — Shared React File Integration Map
+
+**Status:** Read-only integration design. The two feature branches remain independent. No integration branch, merge commit, PR merge, build, test or deployment was performed.
+
+## Why a single integration review is required
+
+PR #4 adds community data efficiency, resilient feed pagination, media loading/cleanup and account deletion. PR #7 adds the account/settings route, profile controls, privacy-aware discovery, profile customization and accessibility preferences. Both branches started from the same main commit, but they modify eight of the same React files. Their changes are complementary in several places and cannot be safely resolved by choosing one branch wholesale.
+
+## Eight shared files and required combined behavior
+
+| Shared file | PR #4 contribution | PR #7 contribution | Required integration |
+|---|---|---|---|
+| `react/src/App.jsx` | Media-cleanup queue, feed freshness refresh, deduplicated paginated data, load-more retry/error handling | Settings route, route-aware data query suppression, profile Escape behavior, settings navigation and page rendering | Keep both route model and cleanup queue. Keep PR #4's memoized/deduplicated data and refresh/retry callbacks. Suppress community queries on the settings route without changing the hook call order. Preserve settings and profile route navigation. Pass cleanup queue into community actions. |
+| `react/src/components/MemberProfileModal.jsx` | Near-viewport signed-media request, thumbnail-first loading, original-image fallback and failure state | Full profile experience: searchable/filterable/sortable moments, featured posts, collection/gallery management, social links, bio highlights and profile interactions | Preserve the full PR #7 profile feature set while incorporating PR #4's near-viewport loading and thumbnail/original fallback into its moment card. Keep all owner-only mutation controls behind existing owner checks. No trust-badge UI or query should return. |
+| `react/src/components/PhotoViewer.jsx` | Original-image load state, one-time signed-URL refresh after expiry, clear failure state | Multi-photo navigation, keyboard arrows, touch swipe, navigation loading/error states, optional footer and download confirmation | Combine image URL refresh/error handling with multi-photo navigation. Reset refresh state when the active image/media ID changes. Ensure navigation cannot leave stale image state attached to the next photo. Keep existing download permission behavior. |
+| `react/src/components/ProfileSettingsModal.jsx` | Account deletion panel and separate destructive-action flow | Website URL, social links, bio highlights, profile banner, completion indicators and associated loading/save behavior | Retain PR #7's complete profile editor and add PR #4's account-deletion panel as a distinct section. Do not mix account deletion into ordinary profile-save mutation. |
+| `react/src/feed.css` | Stable 4:3 media stage, skeleton/thumbnail/original layering, reduced-motion handling, freshness notice and content-visibility | Font-scale-aware typography across feed components | Apply PR #7 font scaling to PR #4's resulting selectors, preserving media layers, intrinsic sizing, loading states and reduced-motion rules. Avoid duplicate or contradictory `.post-media` / `.post-image` declarations. |
+| `react/src/hooks/useCommunityData.js` | Bounded following-ID pagination, batched owner queries, globally sorted/deduplicated feed, page-scoped interaction queries and explicit first-page refresh | Adds `is_private` to the Discover people projection | Keep the complete PR #4 query/pagination implementation and add `is_private` to the profile projection used by Discover. Verify private-account filtering is enforced by RLS and not inferred solely from client data. |
+| `react/src/pages/DiscoverPage.jsx` | Stops observer retries on pagination error; accessible retry control | Replaces Follow with “Private · View profile” for private non-followed accounts | Keep both: private-account CTA logic and the retryable pagination footer. Preserve profile navigation and ensure the retry action remains available after a failed page fetch. |
+| `react/src/styles.css` | Upload resume/progress UI, photo viewer loading/error states, account-deletion styles | Base style/font-scale adjustments | Preserve PR #4 upload and deletion styles, and PR #7 typography/theme scaling. Avoid resetting or duplicating global variables already moved into PR #7's theme/surface stylesheets. |
+
+## PR #7-only files to retain
+
+These files do not overlap PR #4 and should be carried into the eventual combined feature branch after their dependencies are reviewed:
+
+- `react/src/app/providers.jsx`
+- `react/src/components/AppNavigation.jsx`
+- `react/src/hooks/useMemberProfile.js`
+- `react/src/main.jsx`
+- `react/src/pages/SettingsPage.jsx`
+- `react/src/profiles.css`
+- `react/src/shell.css`
+- `react/src/surfaces.css`
+- `react/src/theme.css`
+
+The trust-badge migration and its profile UI dependency have already been removed from PR #7. Do not reintroduce them.
+
+## PR #4-only files to retain
+
+- `react/src/components/AccountDeletionPanel.jsx`
+- `react/src/hooks/useMediaCleanupQueue.js`
+- `supabase/functions/account-delete/index.ts`
+- `supabase/functions/media-cleanup/index.ts`
+- `supabase/functions/media-finalize/index.ts`
+- `supabase/functions/media-upload-url/index.ts`
+- `supabase/functions/media-url/index.ts`
+- `supabase/sql/media-cleanup.sql`
+- `supabase/sql/media-cleanup-deployment.md`
+- `supabase/config.toml`
+- The three retained PR #4 database migrations and account-deletion documentation.
+
+These are staged only. No Edge Function or migration is approved for production deployment by this map.
+
+## Database migration collision still blocks a complete combined release
+
+The remaining duplicate version is:
+
+- PR #4: `20261223160000_media_upload_reservations.sql`
+- PR #7: `20261223160000_profile_accent_preference.sql`
+
+Do not include both under the same version in a combined migration directory. A unique version must be generated using the Supabase CLI in the repository's normal migration-authoring environment, then the resulting file path and migration ordering must be checked against the live history. The CLI is not available through the current GitHub/Supabase connector execution tools, so this report deliberately does not invent a replacement timestamp.
+
+The redundant PR #4 profile/Auth FK migration and deferred PR #7 trust-badge migration remain removed.
+
+## Safe integration sequence
+
+1. Resolve the duplicate migration version using the repository's Supabase CLI environment; preserve PR #4 upload reservations after account-deletion lock.
+2. Build the combined React branch from the exact current PR #4 and PR #7 heads, not from stale snapshots.
+3. Reconcile the eight shared files according to the table above; do not discard either branch's distinct functionality.
+4. Carry all non-overlapping files from both branches and confirm imports/routes/assets remain internally consistent.
+5. Review the combined diff for accidental unrelated changes, duplicate CSS rules, dead imports, missing props and schema-to-client mismatches.
+6. Keep the integration PR draft. Do not merge PR #4, PR #7 or the integration PR.
+7. Testing remains closed until the owner explicitly reopens it. No build, tests, deployment or production database change is authorized by this document.
+
+## Current state
+
+- PR #4 and PR #7 remain open, draft and unmerged.
+- PR #6 remains open, draft and unmerged.
+- No integration branch or combined code commit has been created.
+- The migration version collision remains unresolved.
+- No tests, builds, Edge Function deployments, migrations or production changes were performed.
