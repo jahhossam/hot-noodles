@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { communityKeys } from './useCommunityData'
 import { memberProfileKey } from './useMemberProfile'
@@ -6,11 +7,11 @@ import { supabase } from '../lib/supabase'
 export function useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError }) {
   const queryClient = useQueryClient()
 
-  function updateCachedCommunity(updater) {
+  const updateCachedCommunity = useCallback((updater) => {
     if (!user) return
     queryClient.setQueriesData({ queryKey: communityKeys.all(user.id) }, previous =>
       previous?.pages ? { ...previous, pages: previous.pages.map((page, index) => updater(page, index)) } : previous ? updater(previous) : previous)
-  }
+  }, [queryClient, user?.id])
 
   function snapshotCommunity() {
     return queryClient.getQueriesData({ queryKey: communityKeys.all(user.id) })
@@ -20,9 +21,9 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
     for (const [key, data] of snapshot) queryClient.setQueryData(key, data)
   }
 
-  function updateCachedPosts(updater) {
+  const updateCachedPosts = useCallback((updater) => {
     updateCachedCommunity(previous => ({ ...previous, posts: updater(previous.posts || []) }))
-  }
+  }, [updateCachedCommunity])
 
   async function toggleLike(postId) {
     const wasLiked = likedIds.has(postId)
@@ -173,9 +174,9 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
     }
   }
 
-  function updateCommentCount(postId, count) {
+  const updateCommentCount = useCallback((postId, count) => {
     updateCachedPosts(previous => previous.map(post => post.id === postId ? { ...post, comment_count: count } : post))
-  }
+  }, [updateCachedPosts])
 
   return { toggleLike, toggleSave, boostPost, toggleFollow, editCaption, editBoostTarget, deletePost, updateCommentCount }
 }
