@@ -137,6 +137,11 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
     });
 
     await pool.query(
+      "INSERT INTO auth.users (id) VALUES ($1), ($2) ON CONFLICT (id) DO NOTHING",
+      [memberId, creatorId],
+    );
+
+    await pool.query(
       `INSERT INTO private_media.creator_memberships
        (member_id, creator_id, status, started_at, expires_at)
        VALUES ($1,$2,'active',$3,$4)`,
