@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useDialogAccessibility } from '../hooks/useDialogAccessibility'
 
-export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClose, currentIndex = 0, totalCount = 1, onPrevious, onNext, navigationDisabled = false, navigationError = '' }) {
+export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClose, currentIndex = 0, totalCount = 1, onPrevious, onNext, navigationDisabled = false, navigationError = '', footer = null }) {
   const [downloadState, setDownloadState] = useState('')
   const dialogRef = useRef(null)
   const closeButtonRef = useRef(null)
@@ -60,5 +60,6 @@ export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClos
     </div>
     {navigationError && <p className="photo-viewer-error" role="status">{navigationError}</p>}
     {downloadState === 'error' && <p className="photo-viewer-error">Could not download this image. Try opening it in a new tab.</p>}
+    {footer}
   </div>
 }
