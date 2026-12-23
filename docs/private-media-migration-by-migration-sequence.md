@@ -36,6 +36,11 @@ These are prerequisites, not migrations.
 
 **Exit:** unique ordered release manifest with each item marked live, staged, excluded or newly proposed.
 
+
+### P0.1 — Existing staged PR migration reconciliation
+
+Before any SQL is prepared, follow [PR #4 / PR #7 — Migration Collision and Dependency Reconciliation](pr4-pr7-migration-reconciliation.md). It records the live validated profile-to-Auth cascade FK, excludes the redundant PR #4 FK migration, defers PR #7 trust badges, resolves duplicate migration versions, and orders the remaining migrations by dependency. It also records the overlapping React files that require one integration review. No staged migration is authorized for application by that reconciliation.
+
 ### P1 — Environment and cost approval
 
 - The live Hot-noodles project is not a PoC environment.
