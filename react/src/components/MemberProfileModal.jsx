@@ -894,7 +894,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
         </> : activeSection === 'collections' ? <section className="member-collections-section" aria-label="Profile collections">
           <div className="member-collections-heading">
             <div><span className="eyebrow">CURATED GALLERIES</span><h3>{selectedCollection ? selectedCollection.name : 'Collections'}</h3></div>
-            {memberId === viewerId && !selectedCollection && <button type="button" className="button button-primary" onClick={() => { setCollectionFormOpen(value => !value); setCollectionError('') }}>{collectionFormOpen ? 'Close' : '+ New collection'}</button>}
+            {memberId === viewerId && !selectedCollection && <button type="button" className="button button-primary" onClick={() => { setCollectionFormOpen(value => value || collections.length < 12); setCollectionError('') }} disabled={collections.length >= 12}>{collectionFormOpen ? 'Close' : collections.length >= 12 ? '12 collections reached' : '+ New collection'}</button>}
           </div>
           {memberId === viewerId && collectionFormOpen && !selectedCollection && <form className="profile-collection-form" onSubmit={event => { event.preventDefault(); createCollectionMutation.mutate({ name: collectionName, description: collectionDescription }) }}>
             <label>Collection name<input value={collectionName} onChange={event => setCollectionName(event.target.value)} maxLength={40} placeholder="e.g. Travel, Portraits, Behind the scenes" required /></label>
