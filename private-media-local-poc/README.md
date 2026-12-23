@@ -194,6 +194,24 @@ Download authorizations are separate from playback sessions, are bound to one vi
 
 A successful response uses `Content-Disposition: attachment`, private no-store caching and byte-range support. This controls the app's download flow; it cannot prevent copying or redistribution after a member has legitimately received the file. The mock uses synthetic non-playable bytes and does not demonstrate a production download experience.
 
+## Creator Library file-backed gateway prototype
+
+The local server can stream an actual normalized MP4 from disk instead of the synthetic in-memory fixture. The server maps the opaque demo asset ID `library-video-a` to one fixed filename; no URL parameter or client-supplied key is used as a filesystem path.
+
+Run the complete local smoke test:
+
+```sh
+npm run fixtures:media
+npm run fixtures:normalize
+npm run gateway:smoke
+```
+
+Or start the server manually with `MEDIA_FIXTURE_DIR=.normalized-media-fixtures npm start`. In this mode, Creator Library playback and download delivery for the sample asset use Node's `createReadStream` with a 64 KiB high-water mark. Node stream piping provides backpressure; request aborts and premature response closure destroy the file stream. Every GET, HEAD and Range request still passes through the existing identity, playback-session, asset-state and current-membership checks before opening the media stream.
+
+The gateway returns `200` for a full GET/HEAD, `206` for a valid single byte range, `416` with `Content-Range: bytes */size` for an unsatisfiable range, and `400` for malformed or multi-range requests. Responses use private/no-store headers. A membership suspension invalidates the session and blocks the next request; it cannot recall bytes already delivered or buffered by the client.
+
+The integration test creates a temporary 256 KiB file to exercise file-backed streaming and Range behavior without FFmpeg. The smoke command above uses the generated, normalized playable MP4. Neither test proves production load behavior, real browser/Android decoding, CDN behavior, storage-provider semantics, or the ability to retract bytes already delivered. The memory adapter remains in place for the other synthetic fixtures.
+
 ## Creator Library access audit
 
 The mock records both allowed and denied access decisions for protected Creator Library operations, including:
