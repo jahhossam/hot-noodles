@@ -1,32 +1,8 @@
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
-import { resolve, join } from "node:path";
-import { Readable } from "node:stream";
 import { parseSingleRange } from "./range.js";
 import { HttpError } from "./policy.js";
 
-const fixtureFiles = new Map([["library-video-a", "landscape-720p-audio-normalized.mp4"]]);
-
-function fixturePathFor(assetId) {
-  const directory = process.env.MEDIA_FIXTURE_DIR;
-  const filename = fixtureFiles.get(assetId);
-  return directory && filename ? join(resolve(directory), filename) : null;
-}
-
 export async function sendMedia(request, response, asset, { storage, attachment = false } = {}) {
-  const filePath = fixturePathFor(asset.id);
-  let metadata;
-  if (filePath) {
-    try {
-      const file = await stat(filePath);
-      if (!file.isFile()) throw new Error("Fixture is not a regular file.");
-      metadata = { size: file.size };
-    } catch {
-      throw new HttpError(404, "Media object not found.");
-    }
-  } else {
-    metadata = storage.getMetadata(asset.objectKey);
-  }
+  const metadata = await storage.getObjectMetadata(asset.objectKey);
   if (!metadata || metadata.size < 1) {
     throw Object.assign(new Error("Media object not found."), { status: 404 });
   }
@@ -62,9 +38,7 @@ export async function sendMedia(request, response, asset, { storage, attachment 
     return;
   }
 
-  const stream = filePath
-    ? createReadStream(filePath, { start, end, highWaterMark: 64 * 1024 })
-    : Readable.from([storage.readRange(asset.objectKey, start, end)]);
+  const stream = storage.createReadStream(asset.objectKey, { start, end, highWaterMark: 64 * 1024 });
   const stopOnDisconnect = () => {
     if (!response.writableEnded) stream.destroy();
   };
