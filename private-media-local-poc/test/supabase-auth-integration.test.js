@@ -58,6 +58,10 @@ before(async () => {
     authServer.once('error', reject)
     authServer.listen(AUTH_PORT, '127.0.0.1', resolve)
   })
+  const authProbe = await fetch(AUTH_BASE + '/auth/v1/user', {
+    headers: { apikey: PUBLISHABLE_KEY, Authorization: 'Bearer ' + VALID_TOKEN },
+  })
+  assert.equal(authProbe.status, 200, 'Auth stub must be reachable before gateway startup')
 
   gatewayProcess = spawn(process.execPath, ['src/server.js'], {
     cwd: new URL('..', import.meta.url),
@@ -83,10 +87,10 @@ test('gateway derives actor from Supabase Auth and rejects client-supplied demo 
   assert.equal(demoHeaderOnly.response.status, 401)
 
   const invalidToken = await api('/api/creators/owner-1/library/catalogue', { token: 'wrong-access-token-123456789' })
-  assert.equal(invalidToken.response.status, 401)
+  assert.equal(invalidToken.response.status, 401, JSON.stringify(invalidToken.data))
 
   const catalogue = await api('/api/creators/owner-1/library/catalogue', { token: VALID_TOKEN })
-  assert.equal(catalogue.response.status, 200)
+  assert.equal(catalogue.response.status, 200, JSON.stringify(catalogue.data))
   assert.equal(catalogue.data.items[0].title, 'Private sample lesson')
 })
 
