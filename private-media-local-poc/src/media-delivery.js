@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { Readable } from "node:stream";
 import { parseSingleRange } from "./range.js";
+import { HttpError } from "./policy.js";
 
 const fixtureFiles = new Map([["library-video-a", "landscape-720p-audio.mp4"]]);
 
@@ -21,7 +22,7 @@ export async function sendMedia(request, response, asset, { storage, attachment 
       if (!file.isFile()) throw new Error("Fixture is not a regular file.");
       metadata = { size: file.size };
     } catch {
-      throw Object.assign(new Error("Media object not found."), { status: 404 });
+      throw new HttpError(404, "Media object not found.");
     }
   } else {
     metadata = storage.getMetadata(asset.objectKey);
