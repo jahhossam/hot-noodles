@@ -6,7 +6,7 @@ export const memberProfileKey = (viewerId, memberId) => ['member-profile', viewe
 async function loadMemberProfile(viewerId, memberId) {
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
-    .select('id,username,display_name,bio,avatar_url,website_url,created_at,is_private')
+    .select('id,username,display_name,bio,avatar_url,website_url,created_at,is_private,banner_path,banner_position_x,banner_position_y')
     .eq('id', memberId)
     .maybeSingle()
   if (profileError) throw profileError
@@ -29,6 +29,12 @@ async function loadMemberProfile(viewerId, memberId) {
   }
   const isFollowing = ownProfile || Boolean(follow.data)
   const hasPrivateAccess = ownProfile || !profile.is_private || isFollowing
+  let bannerUrl = null
+  if (hasPrivateAccess && profile.banner_path) {
+    const { data: signedBanner } = await supabase.storage.from('profile-banners')
+      .createSignedUrl(profile.banner_path, 1800)
+    bannerUrl = signedBanner?.signedUrl || null
+  }
   const collectionsQuery = hasPrivateAccess
     ? await supabase.from('profile_collections')
       .select('id,profile_id,name,description,cover_post_id,position,created_at')
@@ -88,6 +94,7 @@ async function loadMemberProfile(viewerId, memberId) {
   }
   return {
     profile,
+    bannerUrl,
     badges: badgesResult.data || [],
     featuredMoments,
     collections,
