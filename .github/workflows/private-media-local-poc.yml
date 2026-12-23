@@ -42,7 +42,7 @@ jobs:
       - name: Stream and decode a real MP4 through the local gateway
         run: npm run gateway:smoke
         working-directory: private-media-local-poc
-      - name: Install Chromium for native browser media smoke test
+      - name: Install Google Chrome for native browser media smoke test
         run: |
           npm install --no-save playwright@1.56.1
           npx playwright install --with-deps chrome
