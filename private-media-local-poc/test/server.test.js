@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { FileFixtureStorageAdapter, MemoryStorageAdapter } from "../src/storage.js";
 
 const PORT = 4187;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -52,6 +53,39 @@ before(async () => {
 after(async () => {
   server?.kill("SIGTERM");
   if (fixtureDir) await rm(fixtureDir, { recursive: true, force: true });
+});
+
+test("storage adapter streams fixed fixture objects and falls back to memory objects", async () => {
+  const memory = new MemoryStorageAdapter([{ key: "memory/object", bytes: Buffer.from("memory-bytes") }]);
+  const adapter = new FileFixtureStorageAdapter(memory, {
+    directory: fixtureDir,
+    objects: { "fixture/object": "landscape-720p-audio-normalized.mp4" },
+  });
+
+  const fileMetadata = await adapter.getObjectMetadata("fixture/object");
+  assert.equal(fileMetadata.size, streamedFixture.length);
+  const fileChunks = [];
+  for await (const chunk of adapter.createReadStream("fixture/object", { start: 10, end: 19 })) {
+    fileChunks.push(chunk);
+  }
+  assert.deepEqual(Buffer.concat(fileChunks), streamedFixture.subarray(10, 20));
+
+  const memoryMetadata = await adapter.getObjectMetadata("memory/object");
+  assert.equal(memoryMetadata.size, 12);
+  const memoryChunks = [];
+  for await (const chunk of adapter.createReadStream("memory/object", { start: 0, end: 5 })) {
+    memoryChunks.push(chunk);
+  }
+  assert.equal(Buffer.concat(memoryChunks).toString(), "memory");
+
+  assert.throws(() => new FileFixtureStorageAdapter(memory, {
+    directory: fixtureDir,
+    objects: { "unsafe/object": "../outside.mp4" },
+  }), /fixed filenames/);
+  assert.throws(() => new FileFixtureStorageAdapter(memory, {
+    directory: fixtureDir,
+    objects: { "unsafe/dot": ".." },
+  }), /fixed filenames/);
 });
 
 test("health identifies the isolated in-memory mock and rejects no-auth protected access", async () => {
