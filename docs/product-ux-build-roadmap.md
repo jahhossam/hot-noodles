@@ -258,24 +258,14 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Keep visual theme implementation behind a reusable token system.
 - Defer the final detailed visual redesign until the product UX is complete.
 
-### Phase 6 — Official verification and badges
-- Define verification eligibility and evidence requirements.
-- Build application, review, approval, rejection and appeal workflows.
-- Add server-controlled verification status and badge rendering.
-- Prevent users from assigning themselves official status.
-- Define distinct official badges versus optional decorative profile badges.
-- Add audit history and administrator permissions.
+### Deferred future phase — Admin panel and business systems
+These items are intentionally postponed until the dedicated administrator console and related business systems are designed together. Do not build isolated placeholders beforehand.
 
-### Phase 7 — Boost-token economy management
-- Define token issuance, purchase, spending, reversal, expiry (if any), and creator allocation.
-- Build a wallet with available, reserved and spent balances.
-- Build immutable transaction history and idempotent ledger operations.
-- Define payment provider integration and reconciliation before accepting money.
-- Add creator earnings and withdrawal rules only after the financial model is settled.
-- Add administrative economy controls, limits and fraud monitoring.
-- Never treat a client-side balance as authoritative.
+- Official verification applications, evidence review, approval, rejection, appeals, administrator badge issuance/revocation and audit history.
+- Credits/boost-token economy: wallet balances, issuance, purchases, spending, reversals, immutable transaction ledger, creator allocation/earnings, payment reconciliation, limits and fraud controls.
+- Central administrator permissions, operational audit trails and system-wide controls required by these workflows.
 
-### Phase 8 — View Once status feature (separate from the photo feed)
+### Phase 6 — View Once status architecture and feature
 - Keep the ordinary Home/Following/Discover/Saved post feeds strictly photo-only. Do not add video posts, video cards or video autoplay to those feeds.
 - Introduce a distinct **View Once** status capability, presented as a vertical stack/rail of small floating cubes along the left edge above the feed. The cube rail is an overlay, not part of the feed layout, and has its own independent vertical scroll and selection/navigation state; scrolling the rail must not scroll the feed and vice versa.
 - Each owner's cube uses that owner's profile picture as its persistent cube thumbnail. Use an animated, living glow outline rather than a static border colour. Respect reduced-motion preferences and avoid obscuring feed controls.
@@ -285,14 +275,14 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Enforce one successful view per viewer per clip. A clip becomes unavailable to that viewer after they complete watching it. Merely rendering, preloading or buffering must not consume the view. Define interruption, replay, app-close, network-loss, multiple-device and concurrent-claim behavior before implementation.
 - When a viewer has watched all currently available clips in a cube, remove that cube from that viewer's active rail with a short pop/shatter-away animation. Expired clips disappear for everyone; a cube remains while it has at least one unexpired clip the viewer has not consumed. The owner can still see their own status-management state until expiry.
 - Allow viewers to send private, owner-directed replies to a status. Replies are visible to the status owner and the sender only; they are not shown to other viewers. Treat this as an individual account-to-account interaction, not a public comment thread, group chat or chatroom. Define delivery, notification (notifications remain deferred), retention, deletion, blocking and abuse-reporting rules before implementation.
-- Add boost interaction in the status viewer: a double-tap anywhere on the visible status surface starts boost input, and continued intentional tapping/holding gesture input may register repeated boosts until the finger is released. Show immediate tap-position feedback. Preserve an accessible explicit boost alternative and use the same server-authoritative, queued/batched, idempotent accounting rules as Phase 3. Prevent accidental boosts from ordinary swipes, replies or navigation.
+- Add boost interaction in the status viewer: a double-tap anywhere on the visible status surface starts boost input, and continued intentional tapping/holding gesture input may register repeated boosts until the finger is released. Show immediate tap-position feedback. Preserve an accessible explicit boost alternative and use the same server-authoritative, queued/batched, idempotent accounting rules as Phase 3. Do not introduce a separate client-authoritative balance or build token wallet controls in this phase. Status boosting remains gated on a settled, approved boost-accounting model.
 - Do not provide a download action for View Once clips. Apply best-effort platform capture restrictions, but clearly disclose that browser/PWA clients cannot guarantee screenshot or screen-recording prevention. Native Android secure-window controls may reduce capture in a native wrapper but cannot prevent external cameras or every capture path.
 - Do not persist a reusable video asset in normal post storage. Evaluate transient relay/in-memory delivery first; if reliable playback requires temporary encrypted staging, document TTL, deletion guarantees, cache controls, backup exclusions and operational trade-offs. Use short-lived viewer-bound authorisation; never expose a permanent public video URL.
 - Prevent video bytes, signed URLs and playback tokens from entering analytics, logs, crash reports or shared caches. Define moderation/reporting and abuse handling without assuming permanent video retention.
 - Set strict upload, duration, file-size, codec, resolution and bitrate limits after device/network profiling. Compress/transcode for mobile delivery, lazy-load only the selected/near-to-play clip, avoid preloading the entire six-clip collection, pause playback when hidden and expire media promptly. View-once is a retention/replay rule, not a first-play bandwidth optimisation.
 - Build only after a dedicated threat model, media-delivery/storage decision, privacy review, interaction specification and rollout plan are approved.
 
-### Phase 9 — Private creator video library ("Download my private videos")
+### Phase 7 — Private creator video library ("Download my private videos")
 - Add a separate **Private videos** area on a creator's profile, surfaced as a clearly named section such as **Download my private videos**. This is a persistent, access-controlled media library, not a View Once status and never part of the ordinary photo feed.
 - The library landing view displays lightweight thumbnails, title/metadata only where appropriate, and pagination. Do not download full video files or create playable media elements until a viewer deliberately opens a video. Fetch/authorize the selected video on demand; pause/stop delivery when playback closes or the app backgrounds.
 - Let creators upload and manage longer videos, set thumbnails, reorder or remove items, and choose the eligible audience. Access is restricted to the creator and users with a valid exclusive-member entitlement; a follow alone must not grant access. Define membership plans, billing/renewal, cancellation, grace periods, refunds, entitlement expiry and creator/admin controls before enabling paid access. Do not imply a membership/payment system already exists.
@@ -304,7 +294,7 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Define what happens when membership expires during playback, a creator removes a video, an account is blocked/deleted, or a payment is refunded/disputed. Ensure access revocation and media deletion are consistent.
 - Build only after architecture, threat model, entitlement/billing specification, privacy review, storage/delivery proof-of-concept and rollout plan are approved.
 
-### Phase 10 — Final visual and motion design system
+### Phase 8 — Final visual and motion design system
 - Revisit brand identity, typography, color, spacing, radii, shadows and iconography.
 - Curate feed, profile, discovery, composer, viewer and settings surfaces as one coherent product.
 - Add polished skeletons, empty states, errors and success states.
@@ -312,7 +302,7 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Respect reduced-motion settings.
 - Verify visual consistency across small phones, tablets and desktop.
 
-### Phase 11 — Public release readiness
+### Phase 9 — Public release readiness
 - Reopen testing only when explicitly authorized.
 - Run functional, security, privacy, accessibility and performance validation.
 - Validate rapid boost accounting under concurrency and network failure.
@@ -346,4 +336,4 @@ A feature is not "done" merely because a button or table exists. It must have:
 
 ## 6. Current planning decision
 
-The next implementation work is **Phase 1: Navigation and core UX completeness**, beginning with a complete screen-by-screen journey map. The main feed remains photo-only; the separate View Once status feature is planned for Phase 8. The final UI/theme overhaul remains later, after feature and UX completeness. Profile collections and icon-only social links are included in Phase 4; the private creator video library is a separate Phase 9 capability, distinct from View Once.
+The next product feature phase is **Phase 6: View Once status architecture and feature**. Official verification/badge administration and the boost-token economy are deferred together until the future Admin Panel and business-systems phase. The main feed remains photo-only; View Once is a separate ephemeral status capability. The private creator video library is Phase 7 and remains distinct from View Once. Final visual polish and release readiness follow later.
