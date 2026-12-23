@@ -43,12 +43,19 @@ function decodeJwtClaims(token: string): Record<string, unknown> | null {
   }
 }
 
-function isRecentAuthentication(token: string): boolean {
-  const claims = decodeJwtClaims(token);
+function isRecentAuthentication(claims: Record<string, unknown> | null): boolean {
   const authTime = Number(claims?.auth_time);
   if (!Number.isFinite(authTime)) return false;
   const age = Math.floor(Date.now() / 1000) - authTime;
   return age >= -60 && age <= RECENT_AUTH_SECONDS;
+}
+
+function isMissingAuthUser(error: unknown): boolean {
+  const candidate = error as { status?: number; message?: string } | null;
+  return Boolean(candidate && (
+    candidate.status === 404 ||
+    /user not found|user does not exist/i.test(candidate.message ?? "")
+  ));
 }
 
 function validSegment(name: string): boolean {
@@ -144,14 +151,24 @@ Deno.serve(async (req: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
+  // The platform's default verify_jwt check validates the JWT signature before
+  // this handler runs. Decode only the signed subject here so a retry can
+  // reconcile the narrow case where Auth deletion succeeded but its response was lost.
+  const claims = decodeJwtClaims(token);
+  const claimedUserId = typeof claims?.sub === "string" ? claims.sub : "";
+  if (!claimedUserId) return response({ error: "Invalid session token." }, 401);
+
   const { data: authData, error: authError } = await admin.auth.getUser(token);
   if (authError || !authData.user) {
-    return response({ error: "Invalid or expired session. Sign in again before retrying." }, 401);
+    const { data: lookup, error: lookupError } = await admin.auth.admin.getUserById(claimedUserId);
+    if (isMissingAuthUser(lookupError)) return response({ deleted: true });
+    if (lookupError) return response({ error: "Could not confirm account status. Retry shortly." }, 503);
+    if (lookup?.user) return response({ error: "Invalid or expired session. Sign in again before retrying." }, 401);
+    return response({ error: "Could not confirm account status. Retry shortly." }, 503);
   }
 
   const userId = authData.user.id;
-  const claims = decodeJwtClaims(token);
-  if (claims?.sub !== userId || !isRecentAuthentication(token)) {
+  if (claims?.sub !== userId || !isRecentAuthentication(claims)) {
     return response({ error: "For security, sign in again before deleting your account." }, 403);
   }
 
@@ -236,12 +253,7 @@ Deno.serve(async (req: Request) => {
   if (deleteUserError) {
     // Reconcile an ambiguous Auth response before telling the client to retry.
     const { data: lookup, error: lookupError } = await admin.auth.admin.getUserById(userId);
-    const userIsConfirmedMissing = Boolean(
-      lookupError &&
-      (lookupError as { status?: number }).status === 404
-    ) || Boolean(
-      lookupError?.message?.toLowerCase().includes("user not found")
-    );
+    const userIsConfirmedMissing = isMissingAuthUser(lookupError);
     if (!userIsConfirmedMissing && (lookupError || lookup?.user)) {
       return response({ error: "Account data cleanup completed, but Auth deletion could not be confirmed. Retry or contact support.", retryable: true }, 503);
     }
