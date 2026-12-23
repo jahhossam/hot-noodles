@@ -10,6 +10,7 @@
     "start": "node src/server.js",
     "test": "node --test",
     "fixtures:media": "bash scripts/generate-media-fixtures.sh",
-    "fixtures:normalize": "bash scripts/normalize-media-fixtures.sh"
+    "fixtures:normalize": "bash scripts/normalize-media-fixtures.sh",
+    "gateway:smoke": "bash scripts/smoke-file-gateway.sh"
   }
 }
