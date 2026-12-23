@@ -175,3 +175,62 @@
 :root[data-theme="dark"][data-accent="blue"] { --hn-brand-hover: #9acaff; --hn-brand-pressed: #b8dcff; }
 :root[data-theme="dark"][data-accent="emerald"] { --hn-brand-hover: #8cdbb8; --hn-brand-pressed: #a9e8cc; }
 :root[data-theme="dark"][data-accent="amber"] { --hn-brand-hover: #f0c77e; --hn-brand-pressed: #f7d99f; }
+
+
+/* Accessibility preferences: account-level settings, synchronized across devices. */
+:root[data-text-size="large"] { font-size: 112.5%; }
+:root[data-text-size="largest"] { font-size: 125%; }
+
+:root[data-contrast="high"] {
+  --hn-text-primary: #080a08;
+  --hn-text-secondary: #343a35;
+  --hn-text-muted: #555d56;
+  --hn-border: #777f78;
+  --hn-border-strong: #4e5750;
+  --hn-focus: #064fbd;
+}
+:root[data-theme="dark"][data-contrast="high"] {
+  --hn-text-primary: #ffffff;
+  --hn-text-secondary: #f0f3f0;
+  --hn-text-muted: #d2d9d3;
+  --hn-border: #929d94;
+  --hn-border-strong: #c0c9c1;
+  --hn-focus: #9bc7ff;
+}
+:root[data-contrast="high"] :focus-visible {
+  outline: 3px solid var(--hn-focus) !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 2px var(--hn-canvas) !important;
+}
+:root[data-contrast="high"] button,
+:root[data-contrast="high"] input,
+:root[data-contrast="high"] textarea,
+:root[data-contrast="high"] select,
+:root[data-contrast="high"] .post-card,
+:root[data-contrast="high"] .hn-settings-section {
+  border-color: var(--hn-border-strong);
+}
+:root[data-contrast="high"] .hn-settings-note,
+:root[data-contrast="high"] .hn-settings-section p,
+:root[data-contrast="high"] .hn-privacy-copy small {
+  color: var(--hn-text-secondary);
+}
+
+:root[data-motion="reduce"] *,
+:root[data-motion="reduce"] *::before,
+:root[data-motion="reduce"] *::after {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) *,
+  :root:not([data-motion="full"]) *::before,
+  :root:not([data-motion="full"]) *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
