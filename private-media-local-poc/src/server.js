@@ -147,7 +147,8 @@ function playbackCookiePath(session) {
 function issuePlaybackCookie(session) {
   const token = randomBytes(32).toString("base64url");
   session.cookieHash = hashPlaybackToken(token);
-  const maxAge = Math.max(0, Math.floor((session.expiresAt.getTime() - Date.now()) / 1000));
+  // The browser cookie may live for the absolute session lifetime; the server still enforces the shorter idle timeout on every request.
+  const maxAge = Math.max(0, Math.floor((session.absoluteExpiresAt.getTime() - Date.now()) / 1000));
   return {
     token,
     header: PLAYBACK_COOKIE_NAME + "=" + token + "; Path=" + playbackCookiePath(session) +
