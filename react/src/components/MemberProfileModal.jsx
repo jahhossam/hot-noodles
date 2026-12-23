@@ -560,7 +560,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
       setMomentsError(added ? `${added} moment${added === 1 ? '' : 's'} added to collection.` : 'Those moments are already in this collection.')
       await queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) })
     },
-    onError: error => setCollectionError(error.message || 'Could not add selected moments.'),
+    onError: error => setMomentsError(error.message || 'Could not add selected moments.'),
   })
 
   const removeCollectionPostMutation = useMutation({
