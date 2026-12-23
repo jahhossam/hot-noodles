@@ -1,0 +1,13 @@
+project_id = "uqtrujlkxkvercdcdwml"
+
+# These user-facing functions require a valid Supabase user JWT at the platform
+# boundary. Their handlers also validate the bearer token where privileged
+# service-role operations are used.
+[functions.account-delete]
+verify_jwt = true
+
+[functions.media-upload-url]
+verify_jwt = true
+
+[functions.media-finalize]
+verify_jwt = true
