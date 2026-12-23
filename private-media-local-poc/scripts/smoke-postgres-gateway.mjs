@@ -99,7 +99,7 @@ try {
   const port = await freePort();
   let base = await startGateway(port);
 
-  const create = await fetch(base + "/api/creators/${creatorId}/library/library-video-a/playback-sessions", {
+  const create = await fetch(base + `/api/creators/${creatorId}/library/library-video-a/playback-sessions`, {
     method: "POST",
     headers: { "X-Demo-User": memberId },
   });
@@ -121,7 +121,7 @@ try {
   assert.equal(firstRange.headers.get("content-range"), "bytes 0-31/262144");
   assert.equal((await firstRange.arrayBuffer()).byteLength, 32);
 
-  const suspend = await fetch(base + "/api/creators/${creatorId}/memberships/${memberId}/suspend", {
+  const suspend = await fetch(base + `/api/creators/${creatorId}/memberships/${memberId}/suspend`, {
     method: "POST",
     headers: { "X-Demo-User": creatorId },
   });
@@ -145,7 +145,7 @@ try {
     [memberId, creatorId],
   ).catch(() => {});
   await pool.query(
-    "UPDATE private_media.creator_memberships SET status='active', suspended_at=NULL, revoked_at=NULL, updated_at=now() WHERE member_id='${memberId}' AND creator_id='${creatorId}'",
+    "UPDATE private_media.creator_memberships SET status='active', suspended_at=NULL, revoked_at=NULL, updated_at=now() WHERE member_id=$1 AND creator_id=$2",
   ).catch(() => {});
   await pool.end();
 }
