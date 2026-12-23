@@ -35,13 +35,16 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [search])
 
-  const { data: communityData, isLoading: loading, error: queryError, refetch: loadView, fetchNextPage, hasNextPage, isFetchingNextPage } = useCommunityData(user, view, debouncedSearch)
+  const { data: communityData, isLoading: loading, error: queryError, refetch: loadView, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = useCommunityData(user, view, debouncedSearch)
   const handleLoadMore = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage()
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage()
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError])
+  const handleRetryLoadMore = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false })
   }, [fetchNextPage, hasNextPage, isFetchingNextPage])
   const pages = communityData?.pages || []
-  const posts = pages.flatMap(page => page.posts || [])
-  const people = pages.flatMap(page => page.people || [])
+  const posts = Array.from(new Map(pages.flatMap(page => page.posts || []).map(post => [post.id, post])).values())
+  const people = Array.from(new Map(pages.flatMap(page => page.people || []).map(person => [person.id, person])).values())
   const likedIds = new Set(pages.flatMap(page => page.likedIds || []))
   const savedIds = new Set(pages.flatMap(page => page.savedIds || []))
   const followingIds = new Set(pages.flatMap(page => page.followingIds || []))
@@ -137,7 +140,7 @@ export default function App() {
         {profileRouteId ? <MemberProfileModal memberId={profileRouteId} viewerId={user.id} onClose={() => navigate(location.state?.from || `/${view}`, { replace: true })} /> : <>
         <CommunitySectionHeader view={view} loading={loading} onRefresh={() => loadView()} />
         <ErrorBanner message={error} onDismiss={() => setError('')} />
-        {view === 'discover' ? <DiscoverPage people={people} posts={posts} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} onOpenProfile={handleOpenProfile} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={handleLoadMore} /> : <CommunityFeedPage view={view} posts={posts} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onOpenProfile={handleOpenProfile} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={handleLoadMore} />}
+        {view === 'discover' ? <DiscoverPage people={people} posts={posts} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} onOpenProfile={handleOpenProfile} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} loadMoreError={isFetchNextPageError} onLoadMore={handleLoadMore} onRetryLoadMore={handleRetryLoadMore} /> : <CommunityFeedPage view={view} posts={posts} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onOpenProfile={handleOpenProfile} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} loadMoreError={isFetchNextPageError} onLoadMore={handleLoadMore} onRetryLoadMore={handleRetryLoadMore} />}
         {loading && <p className="loading-note">Loading {VIEWS.find(item => item.id === view)?.label.toLowerCase()}…</p>}
         </>}
       </main>
