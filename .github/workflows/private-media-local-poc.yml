@@ -7,7 +7,7 @@ on:
       - "private-media-local-poc/**"
       - ".github/workflows/private-media-local-poc.yml"
   push:
-    branches: [feature/private-media-local-mock, feature/private-media-access-repository-contract, feature/private-media-repository-integration]
+    branches: [feature/private-media-local-mock, feature/private-media-access-repository-contract, feature/private-media-repository-integration, feature/private-media-postgres-repository-adapter]
     paths:
       - "private-media-local-poc/**"
       - ".github/workflows/private-media-local-poc.yml"

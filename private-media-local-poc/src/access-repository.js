@@ -89,8 +89,9 @@ export class InMemoryAccessRepository {
       }
       if (session.actorId !== session.creatorId) {
         const membership = this.#memberships.get(membershipKey(session.actorId, session.creatorId));
+        const membershipStart = membership?.startedAt ? new Date(membership.startedAt).getTime() : -Infinity;
         const membershipExpiry = membership?.expiresAt ? new Date(membership.expiresAt).getTime() : Infinity;
-        if (!membership || membership.status !== "active" || membershipExpiry <= instant) return null;
+        if (!membership || membership.status !== "active" || membershipStart > instant || membershipExpiry <= instant) return null;
       }
       this.#sessions.set(session.id, clone(session));
       return clone(session);
@@ -119,8 +120,9 @@ export class InMemoryAccessRepository {
 
       if (actorId !== session.creatorId) {
         const membership = this.#memberships.get(membershipKey(actorId, session.creatorId));
+        const membershipStart = membership?.startedAt ? new Date(membership.startedAt).getTime() : -Infinity;
         const membershipExpiry = membership?.expiresAt ? new Date(membership.expiresAt).getTime() : Infinity;
-        if (!membership || membership.status !== "active" || membershipExpiry <= instant) return null;
+        if (!membership || membership.status !== "active" || membershipStart > instant || membershipExpiry <= instant) return null;
       }
 
       session.lastActivityAt = new Date(instant).toISOString();
@@ -200,6 +202,10 @@ export class InMemoryAccessRepository {
       if (!membership) return null;
       if (membership.status === "revoked" && status !== "revoked") {
         throw new Error("Revoked membership is terminal.");
+      }
+      if (status === "active" && membership.startedAt &&
+          new Date(membership.startedAt).getTime() > new Date(now).getTime()) {
+        throw new Error("Membership has not started.");
       }
       if (membership.expiresAt && new Date(membership.expiresAt).getTime() <= new Date(now).getTime() &&
           status === "active") {
