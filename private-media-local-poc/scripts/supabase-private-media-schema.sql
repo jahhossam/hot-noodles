@@ -67,9 +67,11 @@ ALTER TABLE private_media.creator_memberships FORCE ROW LEVEL SECURITY;
 ALTER TABLE private_media.playback_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private_media.playback_sessions FORCE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS private_media_gateway_memberships ON private_media.creator_memberships;
 DROP POLICY IF EXISTS private_media_gateway_memberships_select ON private_media.creator_memberships;
 DROP POLICY IF EXISTS private_media_gateway_memberships_insert ON private_media.creator_memberships;
 DROP POLICY IF EXISTS private_media_gateway_memberships_update ON private_media.creator_memberships;
+DROP POLICY IF EXISTS private_media_gateway_playback_sessions ON private_media.playback_sessions;
 DROP POLICY IF EXISTS private_media_gateway_sessions_select ON private_media.playback_sessions;
 DROP POLICY IF EXISTS private_media_gateway_sessions_insert ON private_media.playback_sessions;
 DROP POLICY IF EXISTS private_media_gateway_sessions_update ON private_media.playback_sessions;
