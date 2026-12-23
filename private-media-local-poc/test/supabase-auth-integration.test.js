@@ -113,7 +113,7 @@ test('verified Supabase identity can exchange for an HttpOnly playback cookie; m
     headers: { Cookie: cookie, Range: 'bytes=0-15' },
   })
   assert.equal(media.status, 206)
-  assert.equal(media.headers.get('content-range'), 'bytes 0-15/65536')
+  assert.equal(media.headers.get('content-range'), 'bytes 0-15/262144')
   assert.equal((await media.arrayBuffer()).byteLength, 16)
 
   const noCookie = await fetch(GATEWAY_BASE + created.data.playbackPath)
