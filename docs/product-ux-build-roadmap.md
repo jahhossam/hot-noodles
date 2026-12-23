@@ -269,7 +269,9 @@ These items are intentionally postponed until the dedicated administrator consol
 ### Phase 6 — View Once status architecture and feature
 
 - [x] Document initial interaction, expiry, one-view claim/completion and privacy requirements in `docs/view-once-architecture.md`.
+- [x] Specify the server-authoritative claim, progress, completion, interruption, lease and multi-device state machine in `docs/view-once-state-machine.md`.
 - [x] Research media-delivery constraints: reject Telegram hosted Bot API as the direct playback path; document Supabase private Storage as a proof-of-concept candidate, including signed-URL revocation/cache limitations, Free-plan quotas and Edge Function processing constraints.
+- [x] Record the agreed provider split in `docs/media-infrastructure-decision.md`: Supabase private Storage for View Once; private Telegram origin plus a protected Hot-noodles gateway for the exclusive-member library. Both delivery paths remain subject to isolated proof-of-concept gates.
 - [ ] Run a dedicated media proof-of-concept after the architecture is approved; app-wide testing remains postponed.
 - [ ] Select and approve the production media origin, playback authorization, cache and deletion model before implementing the feature.
 - Keep the ordinary Home/Following/Discover/Saved post feeds strictly photo-only. Do not add video posts, video cards or video autoplay to those feeds.
@@ -289,6 +291,8 @@ These items are intentionally postponed until the dedicated administrator consol
 - Build only after a dedicated threat model, media-delivery/storage decision, privacy review, interaction specification and rollout plan are approved.
 
 ### Phase 7 — Private creator video library ("Download my private videos")
+
+- [x] Define the proposed creator-membership and entitlement lifecycle in `docs/creator-membership-entitlement-lifecycle.md`, including payment verification, renewal, cancellation, grace, refund, dispute, expiry-during-playback and creator download permissions. This is a proposed contract only; payment provider, plan terms and commercial policies remain undecided and no membership system is implemented.
 - Add a separate **Private videos** area on a creator's profile, surfaced as a clearly named section such as **Download my private videos**. This is a persistent, access-controlled media library, not a View Once status and never part of the ordinary photo feed.
 - The library landing view displays lightweight thumbnails, title/metadata only where appropriate, and pagination. Do not download full video files or create playable media elements until a viewer deliberately opens a video. Fetch/authorize the selected video on demand; pause/stop delivery when playback closes or the app backgrounds.
 - Let creators upload and manage longer videos, set thumbnails, reorder or remove items, and choose the eligible audience. Access is restricted to the creator and users with a valid exclusive-member entitlement; a follow alone must not grant access. Define membership plans, billing/renewal, cancellation, grace periods, refunds, entitlement expiry and creator/admin controls before enabling paid access. Do not imply a membership/payment system already exists.
