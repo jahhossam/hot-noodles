@@ -28,12 +28,12 @@
 :root[data-theme="dark"] body { background: var(--hn-canvas); color: var(--hn-text-primary); }
 :root[data-theme="dark"] .hn-header { background: rgb(25 29 26 / 94%); border-color: var(--hn-border); }
 :root[data-theme="dark"] .hn-mobile-nav { background: rgb(25 29 26 / 96%); border-color: var(--hn-border); }
-:root[data-theme="dark"] .hn-nav-item.active { color: #ff9a86; }
+:root[data-theme="dark"] .hn-nav-item.active { color: var(--hn-brand-hover); }
 :root[data-theme="dark"] .hn-settings-account button,
 :root[data-theme="dark"] .hn-settings-signout,
 :root[data-theme="dark"] .hn-request-decline { color: var(--hn-text-primary); }
 :root[data-theme="dark"] .hn-privacy-switch { background: #4a554e; }
-:root[data-theme="dark"] .hn-theme-options button.is-selected { color: #ff9a86; }
+:root[data-theme="dark"] .hn-theme-options button.is-selected { color: var(--hn-brand-hover); }
 :root[data-theme="dark"] .hn-theme-preview-light { background: #f8f7f4; }
 :root[data-theme="dark"] .member-profile-identity p,
 :root[data-theme="dark"] .member-profile-identity span,
