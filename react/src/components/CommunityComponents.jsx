@@ -344,7 +344,14 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
   previous.currentUserId === next.currentUserId &&
   previous.liked === next.liked &&
   previous.saved === next.saved &&
-  previous.onOpenProfile === next.onOpenProfile
+  previous.onToggleLike === next.onToggleLike &&
+  previous.onToggleSave === next.onToggleSave &&
+  previous.onBoost === next.onBoost &&
+  previous.onCommentCountChange === next.onCommentCountChange &&
+  previous.onOpenProfile === next.onOpenProfile &&
+  previous.onEditCaption === next.onEditCaption &&
+  previous.onEditBoostTarget === next.onEditBoostTarget &&
+  previous.onDeletePost === next.onDeletePost
 )
 
 export const PostCard = PostCardComponent
