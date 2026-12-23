@@ -4,6 +4,7 @@ import { createSupabaseAuthVerifier, readSupabaseBearerToken } from "./supabase-
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { assets, FIXED_NOW, identities, memberships, storageSeed, creatorProfiles, creatorLibraryCatalogue } from "./fixtures.js";
 import { FileFixtureStorageAdapter, MemoryStorageAdapter } from "./storage.js";
+import { SupabaseStorageAdapter } from "./supabase-storage.js";
 import { createInMemoryAccessRepository } from "./access-repository.js";
 import { PostgresAccessRepository } from "./postgres-access-repository.js";
 import {
@@ -37,10 +38,19 @@ const MAX_REPORTS = 2000;
 let auditSequence = 0;
 const MAX_AUDIT_EVENTS = 5000;
 const memoryStorage = new MemoryStorageAdapter(storageSeed);
-const storage = new FileFixtureStorageAdapter(memoryStorage, {
-  directory: process.env.MEDIA_FIXTURE_DIR || null,
-  objects: { "fixture/creator-library/library-video-a": "landscape-720p-audio-normalized.mp4" },
-});
+const libraryObjectKey = process.env.PRIVATE_MEDIA_STORAGE_OBJECT_KEY || "fixture/creator-library/library-video-a";
+const storage = process.env.STORAGE_ADAPTER === "supabase"
+  ? new SupabaseStorageAdapter({
+      supabaseUrl: process.env.SUPABASE_URL,
+      secretKey: process.env.SUPABASE_STORAGE_SECRET_KEY,
+      bucket: process.env.SUPABASE_STORAGE_BUCKET,
+    })
+  : new FileFixtureStorageAdapter(memoryStorage, {
+      directory: process.env.MEDIA_FIXTURE_DIR || null,
+      objects: { [libraryObjectKey]: "landscape-720p-audio-normalized.mp4" },
+    });
+const libraryAssetFixture = assets.find((asset) => asset.id === "library-video-a");
+if (libraryAssetFixture) libraryAssetFixture.objectKey = libraryObjectKey;
 const postgresTestCreatorId = process.env.PRIVATE_MEDIA_TEST_CREATOR_ID || null;
 if (postgresTestCreatorId) {
   if (!SUPABASE_AUTH_TEST_STUB || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(postgresTestCreatorId)) {
