@@ -18,6 +18,59 @@ create index if not exists media_upload_reservations_user_expiry_idx
 revoke all on table private.media_upload_reservations from public, anon, authenticated;
 grant all on table private.media_upload_reservations to service_role;
 
+-- Direct profile-avatar uploads use the authenticated Storage API rather
+-- than the signed TUS token endpoint. Lock the same profile row during Storage
+-- RLS authorization so deletion start cannot pass an in-flight upload check.
+create or replace function private.account_can_write_storage(p_user_id uuid)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+set row_security = off
+as $
+declare
+  v_profile_id uuid;
+begin
+  if p_user_id is null or p_user_id <> (select auth.uid()) then
+    return false;
+  end if;
+
+  select p.id into v_profile_id
+  from public.profiles p
+  where p.id = p_user_id
+  for update;
+
+  if v_profile_id is null then
+    return false;
+  end if;
+
+  return not exists (
+    select 1 from public.account_deletion_locks l where l.user_id = p_user_id
+  );
+end;
+$;
+
+revoke all on function private.account_can_write_storage(uuid) from public, anon;
+grant execute on function private.account_can_write_storage(uuid) to authenticated;
+
+drop policy if exists "Block Storage inserts during account deletion" on storage.objects;
+drop policy if exists "Block Storage updates during account deletion" on storage.objects;
+drop policy if exists "Block Storage deletes during account deletion" on storage.objects;
+
+create policy "Block Storage inserts during account deletion"
+on storage.objects as restrictive for insert to authenticated
+with check (private.account_can_write_storage((select auth.uid())));
+
+create policy "Block Storage updates during account deletion"
+on storage.objects as restrictive for update to authenticated
+using (private.account_can_write_storage((select auth.uid())))
+with check (private.account_can_write_storage((select auth.uid())));
+
+create policy "Block Storage deletes during account deletion"
+on storage.objects as restrictive for delete to authenticated
+using (private.account_can_write_storage((select auth.uid())));
+
 -- Phase 1: reserve a short lease before creating a Storage signed upload token.
 -- A five-minute unconfirmed lease expires if the Edge Function crashes.
 create or replace function public.reserve_account_media_upload(p_user_id uuid)
