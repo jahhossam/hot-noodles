@@ -203,6 +203,10 @@ export class InMemoryAccessRepository {
       if (membership.status === "revoked" && status !== "revoked") {
         throw new Error("Revoked membership is terminal.");
       }
+      if (status === "active" && membership.startedAt &&
+          new Date(membership.startedAt).getTime() > new Date(now).getTime()) {
+        throw new Error("Membership has not started.");
+      }
       if (membership.expiresAt && new Date(membership.expiresAt).getTime() <= new Date(now).getTime() &&
           status === "active") {
         throw new Error("Expired membership cannot be reinstated.");
