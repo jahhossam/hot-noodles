@@ -132,3 +132,36 @@ test("membership revocation is terminal and expiry cannot be reinstated", async 
     memberId: "expired-member", creatorId: "creator-a", status: "active", now: NOW,
   }), /Expired/);
 });
+
+test("every media request atomically checks current membership and advances idle expiry", async () => {
+  const repository = new InMemoryAccessRepository({
+    memberships: [membership],
+    playbackSessions: [session()],
+  });
+  const authorized = await repository.authorizePlaybackRequest({
+    sessionId: "session-a",
+    actorId: "member-a",
+    assetId: "asset-a",
+    now: "2026-12-23T12:09:00.000Z",
+    idleTtlMs: 10 * 60 * 1000,
+  });
+  assert.equal(authorized.expiresAt, "2026-12-23T12:19:00.000Z");
+
+  await repository.transitionMembership({
+    memberId: "member-a", creatorId: "creator-a", status: "suspended", now: NOW,
+  });
+  assert.equal(await repository.authorizePlaybackRequest({
+    sessionId: "session-a", actorId: "member-a", assetId: "asset-a",
+    now: "2026-12-23T12:09:30.000Z", idleTtlMs: 10 * 60 * 1000,
+  }), null);
+});
+
+test("a new process-local repository has no prior sessions or memberships", async () => {
+  const firstProcess = new InMemoryAccessRepository({
+    memberships: [membership], playbackSessions: [session()],
+  });
+  assert.ok(await firstProcess.getPlaybackSession("session-a"));
+  const restartedProcess = new InMemoryAccessRepository();
+  assert.equal(await restartedProcess.getPlaybackSession("session-a"), null);
+  assert.equal(await restartedProcess.getMembership("member-a", "creator-a"), null);
+});
