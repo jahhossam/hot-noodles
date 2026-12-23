@@ -37,7 +37,7 @@ The repository already contains a documented React UI rebuild (`react/UI_REBUILD
 | Photo composer | Image upload, caption, public/locked access and boost target | Exists |
 | Post management | Caption edit, locked-post target edit and delete | Exists |
 | Photo viewer | Full-screen image viewing and download | Exists |
-| Comments | Read, add and owner-delete comments | Exists; history limited to latest 100 |
+| Comments | Read, add and owner-delete comments | Exists; current query returns the earliest 100 and does not page older/newer history |
 | Likes | Like/unlike | Exists |
 | Boosts | Explicit Boost button and one-unit RPC action | Exists; interaction model needs redesign |
 | Bookmarks | Save/unsave | Exists |
@@ -124,7 +124,7 @@ Not found in the current user-facing product:
 
 ### 1.6 Other current limitations and opportunities
 
-- Comments currently fetch a bounded latest set; older-comment pagination is not present in the production hook.
+- Comments currently fetch the first 100 in ascending chronological order, not the latest 100; there is no pagination and the visible count is derived from the loaded rows, so counts can be wrong when a post has more than 100 comments.
 - Discover needs richer discovery destinations and ranking, not only a search field and people list.
 - No report, block, mute, or user-facing moderation workflow was identified in the inspected React surfaces.
 - No official verification workflow, badge administration, or creator/administrator console was identified.
