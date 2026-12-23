@@ -81,7 +81,7 @@ Deno.serve(async (req: Request) => {
       return response({ error: "Media not found or not owned by this account" }, 404);
     }
     if (claim?.reason === "unsupported_provider") {
-      return response({ deleted: false, reason: "unsupported_provider" }, 409);
+      return response({ deleted: false, reason: "unsupported_provider" });
     }
     return response({ error: "Media is not in a deletable state", reason: claim?.reason ?? "unknown" }, 409);
   }
