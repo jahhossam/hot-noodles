@@ -105,8 +105,12 @@ function readPublishAttempt(userId, file) {
 }
 
 function writePublishAttempt(userId, file, value) {
-  try { localStorage.setItem(publishAttemptKey(userId, file), JSON.stringify(value)) } catch {
+  try {
+    localStorage.setItem(publishAttemptKey(userId, file), JSON.stringify(value))
+    return true
+  } catch {
     // The current session still remains idempotent if browser storage is unavailable.
+    return false
   }
 }
 
@@ -116,8 +120,8 @@ function clearPublishAttempt(userId, file) {
 
 function updatePublishAttempt(userId, file, patch) {
   const current = readPublishAttempt(userId, file)
-  if (!current) return
-  writePublishAttempt(userId, file, { ...current, ...patch })
+  if (!current) return false
+  return writePublishAttempt(userId, file, { ...current, ...patch })
 }
 
 function encodeTusMetadata(value) {
@@ -338,7 +342,13 @@ async function uploadFileResumable({ userId, file, onProgress, onStage, signal }
       }
     }
 
-    clearResume(key)
+    // Persist the completed object reference before deleting the TUS recovery record.
+    // If browser storage is temporarily unavailable, retain the TUS record so a reload
+    // can still recover the completed upload and retry this persistence step.
+    const attemptSaved = updatePublishAttempt(userId, file, {
+      prepared: { bucket: prepared.bucket, object_key: prepared.object_key },
+    })
+    if (attemptSaved) clearResume(key)
     onProgress(100)
     return prepared
   } catch (error) {
@@ -370,7 +380,6 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
       onStage('Recovering uploaded photo…')
     } else {
       prepared = await uploadFileResumable({ userId, file, onProgress, onStage, signal })
-      updatePublishAttempt(userId, file, { prepared: { bucket: prepared.bucket, object_key: prepared.object_key } })
     }
     if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
 
