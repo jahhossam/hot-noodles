@@ -654,3 +654,16 @@
 .member-audience-person strong { overflow: hidden; font-size: calc(12px * var(--hn-font-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
 .member-audience-person small { color: var(--hn-text-muted); font-size: calc(10px * var(--hn-font-scale, 1)); }
 .member-audience-chevron { color: var(--hn-text-muted); font-size: 23px; }
+
+
+/* Profile gallery full-screen navigation. */
+.photo-viewer-heading { min-width: 0; display: flex; align-items: center; gap: 12px; }
+.photo-viewer-heading > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.photo-viewer-heading small { flex: 0 0 auto; color: rgb(255 255 255 / 68%); font-size: 11px; font-variant-numeric: tabular-nums; }
+.photo-viewer-stage { position: relative; }
+.photo-viewer-nav { position: absolute; z-index: 2; top: 50%; width: 44px; height: 54px; display: grid; place-items: center; transform: translateY(-50%); border: 1px solid rgb(255 255 255 / 24%); border-radius: 13px; background: rgb(15 15 15 / 62%); color: white; font-size: 36px; line-height: 1; cursor: pointer; backdrop-filter: blur(8px); }
+.photo-viewer-prev { left: 12px; }
+.photo-viewer-next { right: 12px; }
+.photo-viewer-nav:disabled { opacity: .28; cursor: default; }
+.photo-viewer-nav:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+@media (max-width: 600px) { .photo-viewer-nav { width: 37px; height: 46px; font-size: 30px; } .photo-viewer-prev { left: 7px; } .photo-viewer-next { right: 7px; } }
