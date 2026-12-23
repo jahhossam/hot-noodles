@@ -21,6 +21,7 @@ function syntheticBytes(seed, length = 64 * 1024) {
 export const storageSeed = [
   { key: "fixture/view-once/clip-a", bytes: syntheticBytes("synthetic-view-once-clip-a") },
   { key: "fixture/creator-library/library-video-a", bytes: syntheticBytes("synthetic-creator-library-video-a", 256 * 1024) },
+  { key: "fixture/creator-library/thumbnails/library-video-a", bytes: syntheticBytes("synthetic-private-thumbnail-a", 8 * 1024) },
 ];
 
 export const assets = [
@@ -76,5 +77,20 @@ export const memberships = new Map([
     expiresAt: new Date("2027-01-20T10:00:00.000Z"),
     suspendedAt: new Date("2026-12-22T10:00:00.000Z"),
     revokedAt: null,
+  }],
+]);
+
+export const creatorProfiles = new Map([
+  ["owner-1", { creatorId: "owner-1", displayName: "Creator One", bio: "Synthetic creator profile for local access-control modelling.", libraryEnabled: true }],
+]);
+export const creatorLibraryCatalogue = new Map([
+  ["library-video-a", {
+    assetId: "library-video-a",
+    creatorId: "owner-1",
+    title: "Private sample lesson",
+    description: "Synthetic catalogue metadata visible only to entitled members.",
+    durationSeconds: 420,
+    publishedAt: new Date("2026-12-20T10:00:00.000Z"),
+    thumbnailObjectKey: "fixture/creator-library/thumbnails/library-video-a",
   }],
 ]);
