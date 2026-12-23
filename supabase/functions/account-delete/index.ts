@@ -182,6 +182,24 @@ Deno.serve(async (req: Request) => {
     return response({ error: 'Type "DELETE" to confirm permanent account deletion.' }, 400);
   }
 
+  // Install the durable lock before any destructive work. Repeated requests are
+  // intentionally idempotent: a locked account can retry the same deletion.
+  const { data: lockedProfile, error: lockError } = await admin
+    .from("profiles")
+    .update({ account_deletion_requested_at: new Date().toISOString() })
+    .eq("id", userId)
+    .select("id")
+    .maybeSingle();
+  if (lockError || !lockedProfile) {
+    return response({ error: "Could not safely lock this account for deletion. Retry shortly." }, 503);
+  }
+
+  const releaseDeletionLock = async () => {
+    await admin.from("profiles")
+      .update({ account_deletion_requested_at: null })
+      .eq("id", userId);
+  };
+
   // Refuse to silently orphan or delete data from providers this function cannot clean.
   // Page the metadata query because PostgREST may cap a single response.
   const mediaRows: Array<{
@@ -210,6 +228,7 @@ Deno.serve(async (req: Request) => {
     media.object_key.includes("..")
   );
   if (unsupportedMedia.length > 0) {
+    await releaseDeletionLock();
     return response({
       error: "This account has media in a storage location that this deletion process cannot safely remove. Contact support.",
       retryable: false,
@@ -231,6 +250,7 @@ Deno.serve(async (req: Request) => {
       return response({ error: "Could not verify whether account media is shared. No Storage objects were removed.", retryable: true }, 503);
     }
     if ((foreignReferences?.length ?? 0) > 0) {
+      await releaseDeletionLock();
       return response({
         error: "Some account media is still referenced by another account's post. Contact support before deleting this account.",
         retryable: false,
