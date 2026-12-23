@@ -29,6 +29,7 @@ function MemberMoment({ moment, ownerView }) {
   const [imageUrl, setImageUrl] = useState('')
   const [thumbnailUrl, setThumbnailUrl] = useState('')
   const [thumbnailFailed, setThumbnailFailed] = useState(false)
+  const [fullImageFailed, setFullImageFailed] = useState(false)
   const [imageError, setImageError] = useState('')
   const [viewerOpen, setViewerOpen] = useState(false)
   const unlocked = ownerView || Boolean(moment.image_unlocked_at) || moment.visibility === 'public' ||
@@ -58,6 +59,7 @@ function MemberMoment({ moment, ownerView }) {
     setImageUrl('')
     setThumbnailUrl('')
     setThumbnailFailed(false)
+    setFullImageFailed(false)
     setImageError('')
     if (!nearViewport || !unlocked || !moment.media_id) return undefined
     requestSignedMedia(moment.media_id)
@@ -72,7 +74,7 @@ function MemberMoment({ moment, ownerView }) {
   }, [moment.media_id, nearViewport, unlocked])
 
   return <article ref={cardRef} className="member-moment">
-    {unlocked && imageUrl
+    {unlocked && imageUrl && !fullImageFailed
       ? <button type="button" className="member-moment-media" onClick={() => setViewerOpen(true)} aria-label="Open moment">
           <img
             src={thumbnailUrl && !thumbnailFailed ? thumbnailUrl : imageUrl}
@@ -81,14 +83,14 @@ function MemberMoment({ moment, ownerView }) {
             decoding="async"
             onError={() => {
               if (thumbnailUrl && !thumbnailFailed) setThumbnailFailed(true)
-              else setImageError('Image unavailable.')
+              else { setFullImageFailed(true); setImageError('Image unavailable.') }
             }}
           />
           <span className="member-moment-open-hint">View</span>
         </button>
       : <div className={`member-moment-cover ${unlocked ? 'is-loading' : 'is-locked'}`}>
           {unlocked
-            ? imageError ? <span className="member-moment-error">Image unavailable</span> : <span className="member-moment-loading" />
+            ? imageError || fullImageFailed ? <span className="member-moment-error">Image unavailable</span> : <span className="member-moment-loading" />
             : <><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg><span>Locked moment</span></>}
         </div>}
     {viewerOpen && imageUrl && <PhotoViewer imageUrl={imageUrl} mediaId={moment.media_id} postId={moment.id} caption={moment.caption} onClose={() => setViewerOpen(false)} />}
