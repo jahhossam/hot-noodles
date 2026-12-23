@@ -40,7 +40,9 @@ export default function DiscoverPage({
             <span className="person-info"><strong>{name}</strong><span>{person.username ? `@${person.username}` : 'Hot-noodles member'}</span></span>
           </button>
           {person.bio && <p className="person-bio">{person.bio}</p>}
-          <button type="button" className={following ? 'button button-light' : 'button button-primary'} onClick={() => onToggleFollow(person.id)}>{following ? 'Following' : 'Follow'}</button>
+          {person.is_private && !following
+            ? <button type="button" className="button button-light" onClick={() => onOpenProfile?.(person.id)}>Private · View profile</button>
+            : <button type="button" className={following ? 'button button-light' : 'button button-primary'} onClick={() => onToggleFollow(person.id)}>{following ? 'Following' : 'Follow'}</button>}
         </article>
       })}
       {!loading && people.length === 0 && (!searching || posts.length > 0) && <p className="discover-no-results">{searching ? 'No matching members.' : 'No members to show yet.'}</p>}
