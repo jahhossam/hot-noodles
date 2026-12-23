@@ -386,3 +386,5 @@ The dependency-ordered implementation sequence for the private-media foundation,
 
 
 The zero-cost preparation plan for the private-media PoC, including what can be prepared without spending, production boundaries, unverified assumptions and the future spending gate, is documented in [Private media zero-cost PoC preparation](private-media-zero-cost-preparation.md). No paid branch or other infrastructure has been created, and no media PoC has been run.
+
+The provider-independent storage adapter, server-side authorization boundaries, protected media gateway, upload/publication flow, worker boundary, and local mock target are specified in [Private Media — Local Foundation Design](private-media-local-foundation-design.md). This remains documentation only; no source code, resources, tests or production changes were created.
