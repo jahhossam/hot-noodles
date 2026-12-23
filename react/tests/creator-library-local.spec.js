@@ -42,6 +42,7 @@ test('local Creator Library uses a path-scoped HttpOnly cookie for native media 
   expect(protectedHead.cache).toContain('private')
   expect(protectedHead.cache).toContain('no-store')
 
+  await expect.poll(() => page.locator('video').evaluate(video => video.videoWidth)).toBe(1280)
   const mediaMetadata = await page.locator('video').evaluate(video => ({
     width: video.videoWidth,
     height: video.videoHeight,
