@@ -190,3 +190,13 @@ Supabase's December 2026 changelog was reviewed. The Dec 2 signed-URL expiry-cla
 
 
 The account-deletion handler now performs a second bounded Storage sweep after owned posts are removed and immediately before deleting the Auth user. This is a late-object reconciliation pass; it reduces the chance that an upload completing during the first cleanup pass leaves an orphan object. If the per-request deletion budget is reached, the function returns a retryable response and does not delete the Auth user in that request. This remains a mitigation, not a substitute for end-to-end expiry/race testing.
+
+
+### Coordinated deployment requirement (important)
+
+A live read-only source inspection confirms the current production functions are older than the staged deletion-aware versions:
+- Live `media-upload-url` is version 1, uses the caller-scoped client, and has no explicit deletion-lock check.
+- Live `media-finalize` is version 2, validates the caller token with `auth.getUser(token)`, but has no deletion-lock check and currently has platform `verify_jwt = false`.
+- Live `account-delete` is not deployed.
+
+This is expected because the deletion-lock migration has not been applied. **Do not apply the lock migration or deploy account-delete by itself.** When activation is eventually approved, the rollout must be coordinated: apply the reviewed migrations, deploy the staged lock-aware `media-upload-url` and `media-finalize` functions with `verify_jwt = true`, then deploy `account-delete` with `verify_jwt = true`. The new handlers must be live before the UI is enabled. This avoids a window where service-role media finalization can bypass the new database write lock.
