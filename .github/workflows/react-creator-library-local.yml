@@ -39,7 +39,7 @@ jobs:
         working-directory: react
         run: |
           npm install --no-save @playwright/test@1.56.1
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chrome
       - name: Build React production bundle
         working-directory: react
         env:
@@ -59,8 +59,8 @@ jobs:
           sudo apt-get install -y ffmpeg
       - name: Retrieve the pinned isolated mock source
         run: |
-          git fetch --no-tags origin 62d16e9015eb4b3f054cbd1b50c11d87831cf352
-          git archive 62d16e9015eb4b3f054cbd1b50c11d87831cf352 private-media-local-poc | tar -x
+          git fetch --no-tags origin 088a58d1126cbcc3244e596044ff3d8d1a119670
+          git archive 088a58d1126cbcc3244e596044ff3d8d1a119670 private-media-local-poc | tar -x
       - name: Generate and normalize playable synthetic media
         working-directory: private-media-local-poc
         run: |
