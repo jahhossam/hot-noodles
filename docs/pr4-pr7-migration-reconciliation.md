@@ -138,7 +138,7 @@ The eight overlapping React files now have a separate [file-by-file integration 
 4. Exclude the deferred PR #7 trust-badge migration.
 5. The profile accent migration now has a unique Supabase CLI-generated version (`20261223164958_profile_accent_preference.sql`); do not hand-edit or invent timestamp prefixes for any future migrations.
 6. Review each migration's SQL, grants, RLS policies, function ownership/EXECUTE privileges, triggers and Storage policy composition.
-7. A draft integration branch has been prepared at `integration/pr4-pr7-reconciled`; four conflicting React files were manually reconciled and four shared files merged automatically. Review the [shared React integration map](pr4-pr7-shared-react-integration-map.md). The branch is six commits behind current `main` and must be reconciled before an integration PR is opened.
+7. A draft integration branch has been prepared at `integration/pr4-pr7-reconciled`; four conflicting React files were manually reconciled and four shared files merged automatically. Review the [shared React integration map](pr4-pr7-shared-react-integration-map.md). Current `main` has six additional documentation-only commits since the shared base, but its tree SHA is identical to the shared base tree (`a6563e1e83985cd181b6fa72fe37aad50c53bd17`). No source-tree changes are missing from the integration branch; recheck before opening an integration PR.
 8. Testing remains closed until the owner explicitly reopens it.
 9. No hosted migration application, Edge Function deployment, bucket change, PR merge or production release without separate explicit approval.
 
