@@ -1163,3 +1163,79 @@
   padding: 0 10px;
   font-size: 11px;
 }
+
+
+.member-moment-edit-details {
+  justify-self: start;
+  min-height: 30px;
+  margin-top: 7px;
+  border: 1px solid var(--hn-border);
+  border-radius: 99px;
+  padding: 0 10px;
+  background: var(--hn-surface);
+  color: var(--hn-text-secondary);
+  font: 650 calc(10px * var(--hn-font-scale, 1)) var(--hn-font-body);
+  cursor: pointer;
+}
+.member-moment-inline-editor {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  margin-top: 9px;
+  padding: 11px;
+  border: 1px solid var(--hn-border);
+  border-radius: 12px;
+  background: var(--hn-surface-subtle);
+}
+.member-moment-inline-editor label {
+  display: grid;
+  gap: 5px;
+  color: var(--hn-text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+}
+.member-moment-inline-editor label span { color: var(--hn-text-primary); }
+.member-moment-inline-editor input,
+.member-moment-inline-editor textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--hn-border);
+  border-radius: 8px;
+  padding: 9px;
+  background: var(--hn-surface);
+  color: var(--hn-text-primary);
+  font: 500 12px/1.45 var(--hn-font-body);
+  resize: vertical;
+}
+.member-moment-inline-editor label small {
+  justify-self: end;
+  color: var(--hn-text-muted);
+  font-size: 9px;
+}
+.member-moment-inline-editor > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+}
+.member-moment-inline-editor > div button {
+  min-height: 32px;
+  border: 1px solid var(--hn-border);
+  border-radius: 99px;
+  padding: 0 11px;
+  background: var(--hn-surface);
+  color: var(--hn-text-secondary);
+  font: 650 10px var(--hn-font-body);
+  cursor: pointer;
+}
+.member-moment-inline-editor > div button[type="submit"] {
+  border-color: var(--hn-accent);
+  background: var(--hn-accent);
+  color: white;
+}
+.member-moment-inline-editor button:disabled { opacity: .55; cursor: wait; }
+.member-moment-inline-error {
+  margin: 0;
+  color: var(--hn-danger);
+  font-size: 10px;
+  line-height: 1.4;
+}
