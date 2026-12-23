@@ -120,3 +120,17 @@ To avoid racing the final Storage sweep:
 This is intentionally conservative and means permanent deletion is not immediate: the account is locked first, then cleanup can be completed after the upload-drain window. The future UI must explain this delay and provide a way to resume deletion after the user signs in again.
 
 No migration has been applied, no Edge Function deployed, no PR merged, and no tests run.
+
+## Account deletion UI and recovery (2026-12-23)
+
+The React account settings modal now includes a separate permanent-action section in `react/src/components/AccountDeletionPanel.jsx`.
+
+- The user must expand the danger section, type `DELETE`, and enter their current account password.
+- Password sign-in is repeated immediately before invoking `account-delete`, refreshing the authentication time required by the server's ten-minute recent-authentication gate.
+- The client calls the authenticated `account-delete` Edge Function. It does not send a target user ID; the server derives the account from the validated JWT.
+- A first request installs the server-side lock and returns a pending response with the remaining upload-drain duration. The UI explains the 26-hour delay, shows a live countdown, and allows the user to sign out and return later.
+- The deadline is saved locally as display/recovery convenience only. It is not trusted by the server; the server checks its own lock timestamp.
+- After the deadline, the user reopens account settings, verifies their password again, types `DELETE`, and retries. If cleanup exceeds the per-request object budget or encounters a transient failure, the lock remains and the UI allows another retry.
+- When the function confirms Auth deletion, the client signs out and clears the local session.
+
+The panel is part of the draft React frontend only. It is not usable against production until the prerequisite migrations and Edge Functions have been reviewed and deployed. Testing remains deferred.
