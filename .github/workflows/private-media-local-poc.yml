@@ -41,6 +41,7 @@ jobs:
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_B-DPnImFHB40ECJcFsPf2Q_THnOMKw3
       SUPABASE_STORAGE_BUCKET: private-media-transport-poc
       SUPABASE_STORAGE_SECRET_KEY: ${{ secrets.PEOPLEKNOW_STORAGE_SERVICE_ROLE_KEY }}
+      PEOPLEKNOW_GATEWAY_DATABASE_URL: ${{ secrets.PEOPLEKNOW_GATEWAY_DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -64,6 +65,10 @@ jobs:
         run: bash private-media-local-poc/scripts/test-supabase-migration.sh
       - name: Install pinned PostgreSQL test driver
         run: npm install --no-save pg@8.16.3
+        working-directory: private-media-local-poc
+      - name: Verify hosted dedicated gateway login and restricted SET ROLE
+        if: env.PEOPLEKNOW_GATEWAY_DATABASE_URL != ''
+        run: node scripts/smoke-hosted-gateway-login.mjs
         working-directory: private-media-local-poc
       - name: Run local authorization and HTTP tests
         run: node --test
