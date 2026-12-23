@@ -204,7 +204,7 @@ This is expected because the deletion-lock migration has not been applied. **Do 
 
 ### Auth-to-profile cascade prerequisite (staged 2026-12-23)
 
-A read-only live query found **0 orphan profiles** at review time. A new migration, `20261223150000_profiles_auth_user_cascade.sql`, has been added to the draft PR.
+A read-only live query found **0 orphan profiles** at review time. The existing staged migration, `20261223130000_profiles_auth_user_cascade.sql`, is the single Auth-to-profile cascade migration in the draft PR.
 
 The migration:
 - Rechecks for orphan profile rows at migration time and raises an exception if any exist.
