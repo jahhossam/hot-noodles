@@ -324,6 +324,9 @@ export class PostgresAccessRepository {
       if (current.status === "revoked" && status !== "revoked") {
         throw new Error("Revoked membership is terminal.");
       }
+      if (status === "active" && new Date(current.started_at).getTime() > new Date(now).getTime()) {
+        throw new Error("Membership has not started.");
+      }
       if (status === "active" && new Date(current.expires_at).getTime() <= new Date(now).getTime()) {
         throw new Error("Expired membership cannot be reinstated.");
       }
