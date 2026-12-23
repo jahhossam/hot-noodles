@@ -3,6 +3,7 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 
 const PAGE_SIZE = 30
+const FOLLOWING_PAGE_SIZE = 500
 
 export const communityKeys = {
   all: userId => ['community', userId],
@@ -35,9 +36,26 @@ async function loadPostInteractions(userId, posts, savedPageIds = null) {
 }
 
 async function loadFollowingIds(userId) {
-  const { data, error } = await supabase.from('follows').select('followed_id').eq('follower_id', userId)
-  if (error) throw error
-  return (data || []).map(link => link.followed_id)
+  const followedIds = []
+  let from = 0
+
+  while (true) {
+    const to = from + FOLLOWING_PAGE_SIZE - 1
+    const { data, error } = await supabase.from('follows')
+      .select('followed_id')
+      .eq('follower_id', userId)
+      .order('followed_id', { ascending: true })
+      .range(from, to)
+
+    if (error) throw error
+
+    const page = data || []
+    followedIds.push(...page.map(link => link.followed_id))
+    if (page.length < FOLLOWING_PAGE_SIZE) break
+    from += FOLLOWING_PAGE_SIZE
+  }
+
+  return followedIds
 }
 
 async function loadCommunityView(user, view, searchTerm = '', page = 0, cachedFollowingIds = []) {
