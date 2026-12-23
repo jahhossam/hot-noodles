@@ -200,8 +200,9 @@ test("database failures roll back and release the connection", async () => {
   assert.equal(pool.released, 1);
 });
 
-test("membership expiry helper accepts both Date and ISO timestamp values", () => {
+test("membership state helper accepts Date/ISO timestamps and enforces start and expiry", () => {
   assert.equal(getMembershipState({ status: "active", expiresAt: "2026-12-23T11:59:59.000Z" }, NOW), "expired");
   assert.equal(getMembershipState({ status: "active", expiresAt: new Date("2027-01-20T12:00:00.000Z") }, NOW), "active");
   assert.equal(getMembershipState({ status: "suspended", expiresAt: "2027-01-20T12:00:00.000Z" }, NOW), "suspended");
+  assert.equal(getMembershipState({ status: "active", startedAt: "2026-12-23T12:00:01.000Z", expiresAt: "2027-01-20T12:00:00.000Z" }, NOW), "not_started");
 });
