@@ -61,9 +61,9 @@ echo "Sustained delivery: $(wc -c < "$TMP_DIR/sustained.mp4" | tr -d ' ') bytes 
 FILE_SIZE="$(wc -c < "$TMP_DIR/full.mp4" | tr -d ' ')"
 SEEK_LENGTH=65536
 SEEK_0=0
-SEEK_1="$((FILE_SIZE / 2))"
-SEEK_2="$((FILE_SIZE / 4))"
-SEEK_3="$((FILE_SIZE * 3 / 4))"
+SEEK_1="$(( FILE_SIZE / 2 / SEEK_LENGTH * SEEK_LENGTH ))"
+SEEK_2="$(( FILE_SIZE / 4 / SEEK_LENGTH * SEEK_LENGTH ))"
+SEEK_3="$(( FILE_SIZE * 3 / 4 / SEEK_LENGTH * SEEK_LENGTH ))"
 for index in 0 1 2 3; do
   case "$index" in
     0) seek_start="$SEEK_0" ;;
@@ -71,7 +71,7 @@ for index in 0 1 2 3; do
     2) seek_start="$SEEK_2" ;;
     3) seek_start="$SEEK_3" ;;
   esac
-  dd if="$TMP_DIR/full.mp4" of="$TMP_DIR/seek-expected-$index.bin" bs=1 skip="$seek_start" count="$SEEK_LENGTH" status=none
+  dd if="$TMP_DIR/full.mp4" of="$TMP_DIR/seek-expected-$index.bin" bs="$SEEK_LENGTH" skip="$((seek_start / SEEK_LENGTH))" count=1 status=none
 done
 SEEK_START_TIME="$(date +%s%N)"
 pids=()
