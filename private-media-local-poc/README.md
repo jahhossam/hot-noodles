@@ -215,6 +215,7 @@ The integration test creates a temporary 256 KiB file to exercise file-backed st
 
 The extended smoke test additionally:
 - throttles a complete 20-second normalized MP4 transfer to 512 KiB/s and compares its SHA-256 with the source fixture;
+- streams the complete MP4 concurrently to eight independent entitled members, each capped at 512 KiB/s, and verifies all eight SHA-256 digests;
 - creates eight separate playback sessions for eight separate synthetic entitled members;
 - performs four non-linear 64 KiB Range reads per session (32 reads total), comparing every response byte-for-byte with the source file;
 - records elapsed time for the sustained transfer and seeking batch as local CI observations only.
