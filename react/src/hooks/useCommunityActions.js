@@ -45,8 +45,15 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       updateCachedCommunity(previous => ({
         ...previous,
         savedIds: wasSaved ? previous.savedIds.filter(id => id !== postId) : [...previous.savedIds, postId],
-        posts: wasSaved && view === 'saved' ? (previous.posts || []).filter(post => post.id !== postId) : (previous.posts || []),
       }))
+      if (wasSaved && view === 'saved') {
+        queryClient.setQueryData(communityKeys.view(user.id, 'saved'), previous => {
+          const removeFromPage = page => ({ ...page, posts: (page.posts || []).filter(post => post.id !== postId) })
+          return previous?.pages
+            ? { ...previous, pages: previous.pages.map(removeFromPage) }
+            : previous ? removeFromPage(previous) : previous
+        })
+      }
       await queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'saved') })
     } catch (actionError) {
       setError(actionError.message || 'Could not update saved moments.')
