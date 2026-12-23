@@ -150,6 +150,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
             {followMutation.isPending ? 'Updating…' : data.isFollowing ? 'Following · Unfollow' : data.profile.is_private ? data.pendingFollowRequestId ? 'Requested · Cancel' : 'Request to follow' : 'Follow'}
           </button>}
         </div>
+        {actionError && <p className="member-profile-message error-text">{actionError}</p>}
         {data.hasPrivateAccess ? <>
         <div className="member-profile-stats">
           <div className="member-profile-stat"><strong>{data.momentCount.toLocaleString()}</strong><span>Moments</span></div>
@@ -157,7 +158,6 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
           <div className="member-profile-stat"><strong>{data.followingCount.toLocaleString()}</strong><span>Following</span></div>
           <div className="member-profile-stat"><strong>{Number(data.totalBoosts || 0).toLocaleString()}</strong><span>Boosts received</span></div>
         </div>
-        {actionError && <p className="member-profile-message error-text">{actionError}</p>}
         <div className="member-moments-section-heading">
           <div><span className="eyebrow">THE GALLERY</span><h3 className="member-moments-heading">Published moments</h3></div>
           <span className="member-moments-count">{data.momentCount.toLocaleString()} total</span>
