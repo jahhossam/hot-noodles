@@ -299,6 +299,41 @@ begin
 end;
 $$;
 
+create or replace function public.renew_account_deletion_attempt(
+  p_user_id uuid,
+  p_attempt_token uuid
+)
+returns timestamptz
+language plpgsql
+security definer
+set search_path = ''
+set row_security = off
+as $
+declare
+  v_expires_at timestamptz;
+begin
+  if p_user_id is null or p_attempt_token is null then
+    raise exception 'User and attempt token are required' using errcode = '22023';
+  end if;
+
+  update public.account_deletion_locks l
+  set attempt_expires_at = clock_timestamp() + interval '15 minutes'
+  where l.user_id = p_user_id
+    and l.attempt_token = p_attempt_token
+    and l.attempt_expires_at > clock_timestamp()
+  returning l.attempt_expires_at into v_expires_at;
+
+  if v_expires_at is null then
+    raise exception 'Account-deletion processing lease was lost' using errcode = '55000';
+  end if;
+
+  return v_expires_at;
+end;
+$;
+
+revoke all on function public.renew_account_deletion_attempt(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.renew_account_deletion_attempt(uuid, uuid) to service_role;
+
 revoke all on function public.reserve_account_media_upload(uuid) from public, anon, authenticated;
 revoke all on function public.confirm_account_media_upload(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.begin_account_deletion(uuid) from public, anon, authenticated;
