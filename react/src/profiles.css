@@ -588,3 +588,6 @@
   .member-profile-page .member-share-button { min-height: 37px; }
   .member-profile-about > div { padding: 13px; }
 }
+
+.member-profile-about a { color: var(--hn-accent, var(--hn-brand)); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.member-profile-about a:hover { color: var(--hn-text-primary); }
