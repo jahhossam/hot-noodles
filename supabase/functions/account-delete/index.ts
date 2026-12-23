@@ -182,16 +182,59 @@ Deno.serve(async (req: Request) => {
     return response({ error: 'Type "DELETE" to confirm permanent account deletion.' }, 400);
   }
 
-  // Install the durable lock before any destructive work. Repeated requests are
-  // intentionally idempotent: a locked account can retry the same deletion.
-  const { data: lockedProfile, error: lockError } = await admin
+  // Install the durable lock before any destructive work. Preserve the first
+  // request timestamp so retries cannot keep extending the safety window.
+  const { data: currentProfile, error: profileLookupError } = await admin
     .from("profiles")
-    .update({ account_deletion_requested_at: new Date().toISOString() })
+    .select("id, account_deletion_requested_at")
     .eq("id", userId)
-    .select("id")
     .maybeSingle();
-  if (lockError || !lockedProfile) {
-    return response({ error: "Could not safely lock this account for deletion. Retry shortly." }, 503);
+  if (profileLookupError || !currentProfile) {
+    return response({ error: "Could not safely inspect this account before deletion." }, 503);
+  }
+
+  let deletionRequestedAt = currentProfile.account_deletion_requested_at as string | null;
+  if (!deletionRequestedAt) {
+    deletionRequestedAt = new Date().toISOString();
+    const { data: lockedProfile, error: lockError } = await admin
+      .from("profiles")
+      .update({ account_deletion_requested_at: deletionRequestedAt })
+      .eq("id", userId)
+      .is("account_deletion_requested_at", null)
+      .select("id, account_deletion_requested_at")
+      .maybeSingle();
+    if (lockError) {
+      return response({ error: "Could not safely lock this account for deletion. Retry shortly." }, 503);
+    }
+    if (lockedProfile) deletionRequestedAt = lockedProfile.account_deletion_requested_at;
+    else {
+      const { data: racedProfile, error: racedLookupError } = await admin
+        .from("profiles")
+        .select("id, account_deletion_requested_at")
+        .eq("id", userId)
+        .maybeSingle();
+      if (racedLookupError || !racedProfile?.account_deletion_requested_at) {
+        return response({ error: "Could not confirm the account deletion lock. Retry shortly." }, 503);
+      }
+      deletionRequestedAt = racedProfile.account_deletion_requested_at;
+    }
+  }
+
+  // Existing signed upload tokens can remain usable for up to two hours, and a
+  // TUS upload session can remain resumable for up to 24 hours. Keep the account
+  // frozen for 26 hours before cleanup so an older in-flight upload cannot race
+  // the final Storage sweep and recreate an object after it has been removed.
+  const UPLOAD_DRAIN_SECONDS = 26 * 60 * 60;
+  const lockAgeSeconds = Math.floor((Date.now() - new Date(deletionRequestedAt).getTime()) / 1000);
+  if (!Number.isFinite(lockAgeSeconds) || lockAgeSeconds < UPLOAD_DRAIN_SECONDS) {
+    return response({
+      pending: true,
+      retryable: true,
+      retry_after_seconds: Number.isFinite(lockAgeSeconds)
+        ? Math.max(60, UPLOAD_DRAIN_SECONDS - Math.max(0, lockAgeSeconds))
+        : UPLOAD_DRAIN_SECONDS,
+      error: "Account access is locked. Existing resumable uploads must expire before permanent cleanup can safely finish.",
+    }, 202);
   }
 
   const releaseDeletionLock = async () => {
