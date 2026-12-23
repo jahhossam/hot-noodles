@@ -6,7 +6,7 @@ export const memberProfileKey = (viewerId, memberId) => ['member-profile', viewe
 async function loadMemberProfile(viewerId, memberId) {
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
-    .select('id,username,display_name,bio,avatar_url,created_at,is_private')
+    .select('id,username,display_name,bio,avatar_url,website_url,created_at,is_private')
     .eq('id', memberId)
     .maybeSingle()
   if (profileError) throw profileError
