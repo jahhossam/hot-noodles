@@ -2,12 +2,12 @@ name: Private media local mock tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/private-media-local-mock]
     paths:
       - "private-media-local-poc/**"
       - ".github/workflows/private-media-local-poc.yml"
   push:
-    branches: [feature/private-media-local-mock]
+    branches: [feature/private-media-local-mock, feature/private-media-access-repository-contract]
     paths:
       - "private-media-local-poc/**"
       - ".github/workflows/private-media-local-poc.yml"
