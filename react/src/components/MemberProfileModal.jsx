@@ -41,7 +41,7 @@ function filterAndSortMoments(items, { query, filter, sort, memberId, viewerId }
     })
 }
 
-function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTogglePin, pinBusy = false, featuredPosition = null, onMoveFeatured, moveBusy = false, featuredCount = 0, onToggleVisibility, visibilityBusy = false }) {
+function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTogglePin, pinBusy = false, featuredPosition = null, onMoveFeatured, moveBusy = false, featuredCount = 0, onToggleVisibility, visibilityBusy = false, selected = false, onSelect }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
   const cardRef = useRef(null)
@@ -75,6 +75,7 @@ function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTog
             : <><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg><span>Locked moment</span></>}
         </div>}
     <div className="member-moment-copy">
+      {ownerView && <label className="member-moment-select"><input type="checkbox" checked={selected} onChange={() => onSelect?.(moment.id)} /><span>Select moment</span></label>}
       <p>{moment.caption || 'Photo moment'}</p>
       <small>{new Date(moment.published_at || moment.created_at).toLocaleDateString()} · {Number(moment.boost_total || 0)} boosts · {unlocked ? 'Unlocked' : 'Locked'}</small>
       {ownerView && <button type="button" className={`member-moment-pin ${isPinned ? 'is-pinned' : ''}`} disabled={pinBusy} onClick={() => onTogglePin?.(moment.id, isPinned)} aria-pressed={isPinned}>{pinBusy ? 'Updating…' : isPinned ? '★ Featured · Remove' : '☆ Feature on profile'}</button>}
@@ -100,6 +101,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
   const [gallerySearch, setGallerySearch] = useState('')
   const [galleryFilter, setGalleryFilter] = useState('all')
   const [gallerySort, setGallerySort] = useState('newest')
+  const [selectedMomentIds, setSelectedMomentIds] = useState([])
   const [hasMoreMoments, setHasMoreMoments] = useState(false)
   const [activeSection, setActiveSection] = useState('posts')
   const [shareMessage, setShareMessage] = useState('')
@@ -329,6 +331,69 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
     }
   }
 
+  const bulkVisibilityMutation = useMutation({
+    mutationFn: async ({ postIds, visibility }) => {
+      const selectedMoments = moments.filter(moment => postIds.includes(moment.id))
+      if (selectedMoments.length !== postIds.length) throw new Error('Some selected moments are no longer loaded. Refresh the profile.')
+      if (visibility === 'locked' && selectedMoments.some(moment => !(Number(moment.boost_threshold) > 0))) {
+        throw new Error('Every selected moment needs a positive boost target before it can be locked.')
+      }
+      const { data: updated, error: updateError } = await supabase.from('posts')
+        .update({ visibility })
+        .in('id', postIds)
+        .eq('owner_id', viewerId)
+        .eq('status', 'published')
+        .select('id')
+      if (updateError) throw updateError
+      if ((updated || []).length !== postIds.length) throw new Error('Not every selected moment was updated. Refresh and review your gallery.')
+      return visibility
+    },
+    onSuccess: async visibility => {
+      setSelectedMomentIds([])
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) }),
+        queryClient.invalidateQueries({ queryKey: communityKeys.all(viewerId) }),
+      ])
+      setMoments(current => current.map(moment => selectedMomentIds.includes(moment.id) ? { ...moment, visibility } : moment))
+      setMomentsError('')
+    },
+    onError: error => setMomentsError(error.message || 'Could not update selected moments.'),
+  })
+
+  const bulkUnfeatureMutation = useMutation({
+    mutationFn: async postIds => {
+      const { data: removed, error: removeError } = await supabase.rpc('unpin_profile_posts', { p_post_ids: postIds })
+      if (removeError) throw removeError
+      if (Number(removed) !== postIds.length) throw new Error('Some showcase selections changed. Refresh and review your profile.')
+    },
+    onSuccess: async () => {
+      setSelectedMomentIds([])
+      await queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) })
+      setMomentsError('')
+    },
+    onError: error => setMomentsError(error.message || 'Could not remove selected showcase moments.'),
+  })
+
+  function toggleMomentSelection(postId) {
+    setSelectedMomentIds(current => current.includes(postId) ? current.filter(id => id !== postId) : [...current, postId])
+  }
+
+  function clearMomentSelection() {
+    setSelectedMomentIds([])
+  }
+
+  function runBulkVisibility(visibility) {
+    if (!selectedMomentIds.length || bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending) return
+    bulkVisibilityMutation.mutate({ postIds: [...selectedMomentIds], visibility })
+  }
+
+  function runBulkUnfeature() {
+    if (!selectedMomentIds.length || bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending) return
+    const featuredIds = selectedMomentIds.filter(id => data?.featuredPostIds?.includes(id))
+    if (!featuredIds.length) return
+    bulkUnfeatureMutation.mutate(featuredIds)
+  }
+
   const pinMutation = useMutation({
     mutationFn: async ({ postId, pinned }) => {
       const { error: pinError } = await supabase.rpc(pinned ? 'unpin_profile_post' : 'pin_profile_post', { p_post_id: postId })
@@ -499,6 +564,21 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
           <div><span className="eyebrow">THE GALLERY</span><h3 className="member-moments-heading">Published moments</h3></div>
           <span className="member-moments-count">{data.momentCount.toLocaleString()} total</span>
         </div>
+        {memberId === viewerId && <section className="member-bulk-toolbar" aria-label="Bulk gallery management">
+          <div className="member-bulk-toolbar-heading">
+            <strong>Manage multiple moments</strong>
+            <span>{selectedMomentIds.length} selected</span>
+          </div>
+          <div className="member-bulk-toolbar-actions">
+            <button type="button" className="button button-light" onClick={() => setSelectedMomentIds(visibleMoments.map(moment => moment.id))} disabled={!visibleMoments.length}>Select visible</button>
+            <button type="button" className="button button-light" onClick={clearMomentSelection} disabled={!selectedMomentIds.length}>Clear selection</button>
+            <button type="button" className="button button-light" onClick={() => runBulkVisibility('public')} disabled={!selectedMomentIds.length || bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending}>Make public</button>
+            <button type="button" className="button button-light" onClick={() => runBulkVisibility('locked')} disabled={!selectedMomentIds.length || bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending}>Make locked</button>
+            <button type="button" className="button button-light" onClick={runBulkUnfeature} disabled={!selectedMomentIds.some(id => data.featuredPostIds?.includes(id)) || bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending}>Remove from showcase</button>
+          </div>
+          {(bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending) && <small role="status">Updating selected moments…</small>}
+          <small>Bulk actions affect selected published posts only. Removing from showcase never deletes a post.</small>
+        </section>}
         <div className="member-gallery-tools" aria-label="Search and organise gallery">
           <label className="member-gallery-search">
             <span className="sr-only">Search captions in loaded moments</span>
@@ -522,7 +602,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
         </div>
         <div className="member-moments">
           {visibleMoments.length
-            ? visibleMoments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned={Boolean(data.featuredPostIds?.includes(moment.id))} onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} onToggleVisibility={toggleMomentVisibility} visibilityBusy={visibilityMutation.isPending} onOpenViewer={openMomentViewer} />)
+            ? visibleMoments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned={Boolean(data.featuredPostIds?.includes(moment.id))} onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} onToggleVisibility={toggleMomentVisibility} visibilityBusy={visibilityMutation.isPending} selected={selectedMomentIds.includes(moment.id)} onSelect={toggleMomentSelection} onOpenViewer={openMomentViewer} />)
             : <p className="member-profile-message">{moments.length ? 'No moments match these search and filter settings.' : 'No published moments yet.'}</p>}
         </div>
         {momentsError && <p className="member-profile-message error-text">{momentsError}</p>}
