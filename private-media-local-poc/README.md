@@ -69,13 +69,21 @@ Complete the view:
 curl -X POST -H 'X-Demo-User: member-1' http://localhost:4179/api/view-once/clip-a/complete
 ```
 
-Read creator-library media as an active member:
+Create a short-lived Creator Library playback session as an active member:
 
 ```sh
-curl -H 'X-Demo-User: member-1' -H 'Range: bytes=0-99' -i http://localhost:4179/media/library/library-video-a
+curl -X POST -H 'X-Demo-User: member-1' \
+  http://localhost:4179/api/creators/owner-1/library/library-video-a/playback-sessions
 ```
 
-The library endpoint supports `?download=1`; the sample asset has downloads disabled. Membership is checked on every media request, including each Range request.
+Use the returned `playbackPath` for media delivery (replace the placeholder with the returned path):
+
+```sh
+curl -H 'X-Demo-User: member-1' -H 'Range: bytes=0-99' -i \
+  http://localhost:4179<playback-path>
+```
+
+Creator Library playback requires a viewer-bound, asset-bound opaque session with a 10-minute absolute wall-clock lifetime. The session is not a signed storage URL and does not grant download permission. Every GET, HEAD or Range request rechecks the session, asset publication/removal state and current creator membership. A suspended, expired or revoked membership blocks the next request even if a session was previously issued. Direct unauthenticated asset playback paths are not exposed.
 
 
 ## Creator library discovery and protected catalogue
@@ -192,6 +200,8 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 - `GET /api/creators/:creatorId/library` (public creator/library discovery only)
 - `GET /api/creators/:creatorId/library/catalogue` (active member or owner only)
 - `GET|HEAD /media/library/:assetId/thumbnail` (active member or owner only)
+- `POST /api/creators/:creatorId/library/:assetId/playback-sessions` (active member or owner only; creates a 10-minute playback session)
+- `GET|HEAD /media/library/:assetId/sessions/:sessionId` (viewer-bound playback session; reauthorizes each request)
 - `GET /api/creators/:creatorId/membership` (member-only status)
 - `POST /api/creators/:creatorId/memberships/:memberId/suspend`
 - `POST /api/creators/:creatorId/memberships/:memberId/reinstate`
