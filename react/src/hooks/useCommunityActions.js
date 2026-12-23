@@ -109,11 +109,11 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'following') }),
-        queryClient.invalidateQueries({ queryKey: memberProfileKey(user.id, memberId) }),
+        queryClient.invalidateQueries({ queryKey: memberProfileKey(currentUser.id, memberId) }),
       ])
     } catch (followError) {
       await reconcileCommunityAfterFailure()
-      await queryClient.invalidateQueries({ queryKey: memberProfileKey(user.id, memberId) })
+      await queryClient.invalidateQueries({ queryKey: memberProfileKey(currentUser.id, memberId) })
       setError(followError.message || 'Could not update follow.')
     }
   }
