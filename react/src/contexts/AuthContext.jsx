@@ -7,6 +7,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
   const [authReady, setAuthReady] = useState(false)
+  const [recoveryMode, setRecoveryMode] = useState(false)
 
   const refreshProfile = useCallback(async (activeUser) => {
     if (!activeUser) {
@@ -43,9 +44,11 @@ export function AuthProvider({ children }) {
     }
 
     initialize()
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       const activeUser = session?.user ?? null
       setUser(activeUser)
+      if (event === 'PASSWORD_RECOVERY') setRecoveryMode(true)
+      if (event === 'SIGNED_OUT') setRecoveryMode(false)
       if (!activeUser) {
         setProfile(null)
       } else {
@@ -67,9 +70,11 @@ export function AuthProvider({ children }) {
     if (error) throw error
   }, [])
 
+  const clearRecoveryMode = useCallback(() => setRecoveryMode(false), [])
+
   const value = useMemo(
-    () => ({ user, profile, authReady, refreshProfile, signOut }),
-    [user, profile, authReady, refreshProfile, signOut],
+    () => ({ user, profile, authReady, recoveryMode, clearRecoveryMode, refreshProfile, signOut }),
+    [user, profile, authReady, recoveryMode, clearRecoveryMode, refreshProfile, signOut],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
