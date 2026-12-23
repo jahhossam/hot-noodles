@@ -271,3 +271,16 @@ The account-deletion handler no longer inserts the lock directly. Both upload re
 
 **Important verification still required:** This is a staged static implementation, not a proven production guarantee until concurrency integration tests demonstrate both interleavings, function crash behavior, RPC privilege boundaries, and the complete upload/deletion drain. The user's testing deferral remains in force. Do not apply the migration, deploy the functions, merge the PR, or enable the UI.
 
+
+
+### Direct profile-avatar Storage write serialization (staged 2026-12-23)
+
+A source review found that profile avatars use direct authenticated Storage uploads to `profile-avatars`, not the signed TUS token endpoint. The reservation RPC alone would not cover this path.
+
+The new migration also adds `private.account_can_write_storage(uuid)` and replaces the staged Storage write policies with calls to this function. It obtains `SELECT ... FOR UPDATE` on the same `profiles` row used by `reserve_account_media_upload`, `confirm_account_media_upload`, and `begin_account_deletion`.
+
+As a result, a direct avatar Storage write and deletion start serialize on one per-account row:
+- If the Storage write gets the row lock first, its metadata transaction completes before deletion can install the lock; the object is then included in the later 26-hour-delayed cleanup.
+- If deletion gets the row lock first, the Storage policy sees the deletion lock and rejects the write.
+
+This is implemented only in the staged migration. It has not been applied, and Storage policy concurrency tests remain part of the deferred verification gate.
