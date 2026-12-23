@@ -125,6 +125,34 @@ curl -H 'X-Demo-User: member-1' http://localhost:4179/media/library/library-vide
 
 Non-members, expired members and suspended members are denied the catalogue and thumbnail route. Thumbnail bytes are synthetic placeholders, not real image files.
 
+## Creator-controlled downloads
+
+Downloads are disabled by default on every Creator Library video. The creator can enable or disable downloads independently for each owned video:
+
+```sh
+curl -X POST -H 'X-Demo-User: owner-1' -H 'Content-Type: application/json' \
+  -d '{"enabled":true}' \
+  http://localhost:4179/api/assets/library-video-a/download-permission
+```
+
+An entitled member requests a short-lived download authorization:
+
+```sh
+curl -X POST -H 'X-Demo-User: member-1' \
+  http://localhost:4179/api/creators/owner-1/library/library-video-a/downloads
+```
+
+Use the returned `downloadPath` to retrieve the file as an attachment:
+
+```sh
+curl -H 'X-Demo-User: member-1' -H 'Range: bytes=0-999' -i \
+  http://localhost:4179<download-path>
+```
+
+Download authorizations are separate from playback sessions, are bound to one viewer and one video, and expire after five minutes. They cannot be used as playback sessions. Every GET, HEAD or Range request rechecks the authorization, current membership, asset state and the creator's current per-video download setting. Range requests can resume an interrupted download while the grant remains valid. Disabling downloads revokes outstanding grants immediately; creator suspension/revocation and asset removal also invalidate grants. Re-enabling downloads does not revive old grants; the member must request a new one.
+
+A successful response uses `Content-Disposition: attachment`, private no-store caching and byte-range support. This controls the app's download flow; it cannot prevent copying or redistribution after a member has legitimately received the file. The mock uses synthetic non-playable bytes and does not demonstrate a production download experience.
+
 ## Creator membership lifecycle
 
 Membership is scoped to one creator and is independent of following. Fixtures include active, expired and suspended memberships. Expiry is evaluated against the fixed mock clock; expired and revoked memberships cannot be reinstated. A creator can suspend, reinstate or revoke an existing member relationship. Suspension blocks new playback and download requests immediately and invalidates the member's existing playback sessions; reinstatement restores entitlement only if the membership has not expired or been revoked, and requires a fresh playback session. Revocation is terminal and invalidates existing playback sessions.
@@ -218,6 +246,9 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 - `GET /api/creators/:creatorId/library` (public creator/library discovery only)
 - `GET /api/creators/:creatorId/library/catalogue` (active member or owner only)
 - `GET|HEAD /media/library/:assetId/thumbnail` (active member or owner only)
+- `POST /api/assets/:assetId/download-permission` (owner-only per-video download toggle)
+- `POST /api/creators/:creatorId/library/:assetId/downloads` (active member; issues a five-minute download authorization)
+- `GET|HEAD /media/library/:assetId/downloads/:downloadId` (attachment delivery; reauthorizes every request)
 - `POST /api/creators/:creatorId/library/:assetId/playback-sessions` (creates a viewer- and asset-bound playback session)
 - `POST /api/playback-sessions/:sessionId/renew` (rotates an active session after entitlement recheck)
 - `DELETE /api/playback-sessions/:sessionId` (viewer revokes own session)
