@@ -229,10 +229,12 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Preserve accessibility and provide a non-gesture alternative.
 - Do not ship an unbounded request-per-tap implementation.
 
-### Phase 4 — Complete member profiles
+### Phase 4 — Complete member profiles and creator presentation
 - Add an optional profile banner/background image with safe dimensions, crop/position controls and fallback behavior.
 - Redesign member profiles as an immersive full-screen profile destination on mobile, while retaining responsive desktop behavior and predictable navigation.
-- Add up to three owner-selected bio highlights (not unlimited promotional fields), with clear display order and privacy/visibility rules.
+- Add up to three owner-selected bio highlights, with clear display order and privacy/visibility rules.
+- Add owner-managed **gallery collections** so a profile owner can group published photo posts into named collections, reorder them, and choose collection cover thumbnails. Visitors can browse a collection without changing the ordinary photo-only feed. Define collection limits, empty states, post membership rules, private-account access, and behavior when a post is deleted or becomes locked. Collections organize existing posts; they do not create groups, shared rooms or multi-account spaces.
+- Add an optional **social/app link icon row** to member profiles. Support recognizable icons for services such as TikTok, WhatsApp, Telegram and Instagram, with a scalable allow-listed catalogue for additional supported services. Each item is a compact, icon-only, accessible tap target: no visible app name, username, URL text or descriptive label in the profile row. The icon opens the owner's validated linked destination using the appropriate app/deep link with a safe web fallback. Provide an accessible name for assistive technology and a clear edit/reorder/remove experience for the profile owner. Validate destinations by service, prevent unsafe schemes/open redirects, and define whether each link is public or hidden on private profiles. Do not scrape or imply account verification.
 - Expand profile identity and presentation.
 - Add richer profile statistics and clear gallery organization.
 - Add profile sharing and privacy controls.
@@ -290,7 +292,19 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Set strict upload, duration, file-size, codec, resolution and bitrate limits after device/network profiling. Compress/transcode for mobile delivery, lazy-load only the selected/near-to-play clip, avoid preloading the entire six-clip collection, pause playback when hidden and expire media promptly. View-once is a retention/replay rule, not a first-play bandwidth optimisation.
 - Build only after a dedicated threat model, media-delivery/storage decision, privacy review, interaction specification and rollout plan are approved.
 
-### Phase 9 — Final visual and motion design system
+### Phase 9 — Private creator video library ("Download my private videos")
+- Add a separate **Private videos** area on a creator's profile, surfaced as a clearly named section such as **Download my private videos**. This is a persistent, access-controlled media library, not a View Once status and never part of the ordinary photo feed.
+- The library landing view displays lightweight thumbnails, title/metadata only where appropriate, and pagination. Do not download full video files or create playable media elements until a viewer deliberately opens a video. Fetch/authorize the selected video on demand; pause/stop delivery when playback closes or the app backgrounds.
+- Let creators upload and manage longer videos, set thumbnails, reorder or remove items, and choose the eligible audience. Access is restricted to the creator and users with a valid exclusive-member entitlement; a follow alone must not grant access. Define membership plans, billing/renewal, cancellation, grace periods, refunds, entitlement expiry and creator/admin controls before enabling paid access. Do not imply a membership/payment system already exists.
+- Add a creator-controlled download permission per library/video (and an account default). When downloads are allowed, eligible members can download through a protected, short-lived, server-authorized path. When disabled, hide the download action and deny download requests server-side. The viewer's own device download preference may control whether an allowed download is initiated automatically, but must never override the creator's access policy.
+- Telegram is the requested storage provider to evaluate. Store media in a private Telegram channel/chat controlled by a server-side bot; never expose bot credentials, private channel identifiers, Telegram file IDs, or Telegram download URLs to clients. The application backend must authenticate the viewer and check current membership entitlement before issuing playback or download bytes. Prefer a backend media proxy/streaming gateway with short-lived authorization; do not treat a Telegram file URL as a secure client URL or public CDN.
+- Before committing to Telegram, validate the current Bot API file-size/download constraints, long-video upload reliability, range-request/seek support, streaming latency, throughput, concurrency, regional availability and operational limits. If Telegram cannot reliably support long-video streaming at the required scale, retain it as an archive/origin only and use an authenticated media gateway or a suitable object-storage/streaming layer for delivery. Document the trade-offs and get explicit approval before choosing a fallback.
+- Define media formats, duration and size limits, adaptive playback/transcoding, thumbnail generation, resumable uploads, playback progress, bandwidth controls, retention, deletion, backups, moderation and creator quota rules.
+- Protect media at every layer: private storage, server-side entitlement checks on every playback/download, short-lived viewer-bound delivery grants, no reusable public URLs, no tokens or file identifiers in logs/analytics/crash reports, and rate limits/abuse controls. Explain that once a member is permitted to download a file, the app cannot prevent them from copying or redistributing it.
+- Define what happens when membership expires during playback, a creator removes a video, an account is blocked/deleted, or a payment is refunded/disputed. Ensure access revocation and media deletion are consistent.
+- Build only after architecture, threat model, entitlement/billing specification, privacy review, storage/delivery proof-of-concept and rollout plan are approved.
+
+### Phase 10 — Final visual and motion design system
 - Revisit brand identity, typography, color, spacing, radii, shadows and iconography.
 - Curate feed, profile, discovery, composer, viewer and settings surfaces as one coherent product.
 - Add polished skeletons, empty states, errors and success states.
@@ -298,7 +312,7 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Respect reduced-motion settings.
 - Verify visual consistency across small phones, tablets and desktop.
 
-### Phase 10 — Public release readiness
+### Phase 11 — Public release readiness
 - Reopen testing only when explicitly authorized.
 - Run functional, security, privacy, accessibility and performance validation.
 - Validate rapid boost accounting under concurrency and network failure.
@@ -332,4 +346,4 @@ A feature is not "done" merely because a button or table exists. It must have:
 
 ## 6. Current planning decision
 
-The next implementation work is **Phase 1: Navigation and core UX completeness**, beginning with a complete screen-by-screen journey map. The main feed remains photo-only; the separate View Once status feature is planned for Phase 8. The final UI/theme overhaul remains later, after feature and UX completeness.
+The next implementation work is **Phase 1: Navigation and core UX completeness**, beginning with a complete screen-by-screen journey map. The main feed remains photo-only; the separate View Once status feature is planned for Phase 8. The final UI/theme overhaul remains later, after feature and UX completeness. Profile collections and icon-only social links are included in Phase 4; the private creator video library is a separate Phase 9 capability, distinct from View Once.
