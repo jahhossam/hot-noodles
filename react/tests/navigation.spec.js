@@ -69,7 +69,10 @@ async function mockBackend(page) {
       if (method === 'PATCH') return route.fulfill({ status: 204, headers, body: '' })
       const id = url.searchParams.get('id') || ''
       const objectResponse = (request.headers()['accept'] || '').includes('vnd.pgrst.object')
-      const result = id.startsWith('eq.') && id.includes(MEMBER_ID) ? memberProfile : id.startsWith('eq.') && id.includes(USER_ID) ? selfProfile : objectResponse ? null : [memberProfile]
+      if (id.startsWith('eq.') && !id.includes(MEMBER_ID) && !id.includes(USER_ID)) {
+        return route.fulfill({ status: 406, headers, body: JSON.stringify({ code: 'PGRST116', details: 'The result contains 0 rows', hint: null, message: 'JSON object requested, multiple (or no) rows returned' }) })
+      }
+      const result = id.startsWith('eq.') && id.includes(MEMBER_ID) ? memberProfile : id.startsWith('eq.') && id.includes(USER_ID) ? selfProfile : [memberProfile]
       return route.fulfill({ status: 200, headers, body: JSON.stringify(objectResponse ? result : Array.isArray(result) ? result : [result]) })
     }
 
@@ -245,6 +248,7 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
   await expect(page.getByText('Nothing saved yet.')).toBeVisible()
   await page.getByRole('button', { name: 'Home', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
+  await expect(page.getByRole('heading', { name: 'Your feed' })).toBeVisible()
 
   await page.getByRole('button', { name: "Open Maya's profile" }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
