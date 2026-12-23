@@ -1,15 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import './CreatorLibraryLocalPage.css'
+import { supabase } from '../lib/supabase.js'
 
+const SUPABASE_AUTH_MODE = import.meta.env.VITE_CREATOR_LIBRARY_SUPABASE_AUTH === 'true'
 const DEMO_ACTOR = import.meta.env.VITE_CREATOR_LIBRARY_DEMO_ACTOR || 'member-1'
 
+async function getIdentityHeaders() {
+  if (!SUPABASE_AUTH_MODE) return { 'X-Demo-User': DEMO_ACTOR }
+  const { data, error } = await supabase.auth.getSession()
+  if (error || !data.session?.access_token) {
+    throw new Error('Sign in to Hot-noodles before opening this private Creator Library.')
+  }
+  return { Authorization: 'Bearer ' + data.session.access_token }
+}
+
 async function apiRequest(path, { method = 'GET', body, signal } = {}) {
+  const identityHeaders = await getIdentityHeaders()
   const response = await fetch(path, {
     method,
     credentials: 'same-origin',
     headers: {
-      'X-Demo-User': DEMO_ACTOR,
+      ...identityHeaders,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -60,12 +72,12 @@ export default function CreatorLibraryLocalPage() {
 
   const revokeSession = useCallback((sessionToRevoke) => {
     if (!sessionToRevoke?.sessionId) return
-    void fetch('/api/playback-sessions/' + encodeURIComponent(sessionToRevoke.sessionId), {
+    void getIdentityHeaders().then(headers => fetch('/api/playback-sessions/' + encodeURIComponent(sessionToRevoke.sessionId), {
       method: 'DELETE',
       credentials: 'same-origin',
       keepalive: true,
-      headers: { 'X-Demo-User': DEMO_ACTOR },
-    }).catch(() => {})
+      headers,
+    })).catch(() => {})
   }, [])
 
   useEffect(() => () => revokeSession(sessionRef.current), [revokeSession])
@@ -117,9 +129,9 @@ export default function CreatorLibraryLocalPage() {
         <p className="hn-local-intro">Exclusive videos available to members with an active membership for this creator.</p>
         <div className="hn-local-session-note">
           <span className="hn-local-status-dot" />
-          Local mock identity: <strong>{DEMO_ACTOR}</strong>
-          <span>·</span>
-          No live account or payment connection
+          {SUPABASE_AUTH_MODE
+            ? <>Supabase Auth token verification · isolated membership fixture only</>
+            : <>Local mock identity: <strong>{DEMO_ACTOR}</strong> · No live account or payment connection</>}
         </div>
 
         {error && <div className="hn-local-error" role="alert">{error}</div>}
