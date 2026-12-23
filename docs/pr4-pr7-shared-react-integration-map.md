@@ -1,6 +1,6 @@
 # PR #4 + PR #7 — Shared React File Integration Map
 
-**Status:** Read-only integration design. The two feature branches remain independent. No integration branch, merge commit, PR merge, build, test or deployment was performed.
+**Status:** A draft integration branch has been prepared from the current PR #4 and PR #7 heads. Four React conflicts were manually reconciled and four shared files merged automatically. No PR #4/#7 merge, integration PR, production deployment or database change was performed. The integration branch has not been built or tested.
 
 ## Why a single integration review is required
 
@@ -51,7 +51,7 @@ The trust-badge migration and its profile UI dependency have already been remove
 
 These are staged only. No Edge Function or migration is approved for production deployment by this map.
 
-## Database migration collision still blocks a complete combined release
+## Migration filename collision resolved; release review still required
 
 The remaining duplicate version is:
 
