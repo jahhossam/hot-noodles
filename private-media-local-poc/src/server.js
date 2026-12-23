@@ -10,7 +10,6 @@ import {
   authorizeCreatorLibrary,
   getMembershipState,
 } from "./policy.js";
-import { parseSingleRange } from "./range.js";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 4179);
