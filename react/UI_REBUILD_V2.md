@@ -254,3 +254,5 @@ Create the shared design-token layer and foundational CSS without changing featu
 
 - Repeated selection of the already-active primary section no longer creates duplicate browser-history entries; header, sidebar and mobile navigation share the same route helper.
 - Opening the profile already on screen is a no-op rather than stacking the same profile route.
+
+- The automated navigation suite now starts the built production preview (not the Vite development server), so route checks exercise the compiled deployment bundle.
