@@ -7,7 +7,7 @@ This checklist is a release gate. The account-deletion UI, migrations, and Edge 
 ## 1. Pre-activation review
 
 - [ ] Review the complete draft PR and SQL migrations.
-- [ ] Confirm the guarded `profiles.id -> auth.users.id ON DELETE CASCADE` migration is present.
+- [ ] Reconfirm the live `profiles_id_fkey` exists, is validated, and references `auth.users(id) ON DELETE CASCADE`; no new FK migration is required.
 - [ ] Confirm the migration's orphan-profile preflight still returns zero at activation time. It must fail rather than delete or rewrite any orphan rows.
 - [ ] Confirm all current profile-owned foreign keys and the `posts.media_id ON DELETE RESTRICT` dependency.
 - [ ] Review the staged database-serialized upload reservation protocol and its three phases: reserve, create token, confirm token before returning it.
@@ -22,11 +22,10 @@ This checklist is a release gate. The account-deletion UI, migrations, and Edge 
 
 Do not split this sequence across an exposed release.
 
-1. Apply all four reviewed database migrations in timestamp order:
+1. Apply the three required reviewed database migrations in dependency order:
    - `20261223092500_media_cleanup.sql` (first: adds coordinated media cleanup leases and post-attachment guards)
-   - `20261223130000_profiles_auth_user_cascade.sql` (second: establishes the Auth-to-profile cascade)
-   - `20261223140000_account_deletion_lock.sql` (third: installs the deletion lock and serialized write guards)
-   - `20261223160000_media_upload_reservations.sql` (fourth: adds serialized reservation, confirmation, and deletion-start RPCs)
+   - `20261223140000_account_deletion_lock.sql` (second: installs the deletion lock and serialized write guards)
+   - `20261223160000_media_upload_reservations.sql` (third: adds serialized reservation, confirmation, and deletion-start RPCs; first assign it a unique migration version against PR #7)
 2. Deploy `media-cleanup` after its migration is active; the React cleanup queue is included in this PR and must not be released before this function is ready.
 3. Deploy the staged `media-url`, lock-aware `media-upload-url`, and lock-aware `media-finalize` functions with platform JWT verification enabled. Confirm `media-url` matches the repository source.
 4. Verify all four media function versions and JWT settings.
@@ -52,7 +51,7 @@ The lock-aware media functions must be live before the account-deletion endpoint
 - [ ] Storage cleanup handles nested folders, more than one page, partial failures, and retry without skipping objects.
 - [ ] Foreign post references and external storage connections stop deletion safely.
 - [ ] Owned posts are removed before media metadata cascades, preserving the `posts.media_id` RESTRICT constraint.
-- [ ] Auth deletion removes the profile and profile-owned relational data through the new FK cascade.
+- [ ] Auth deletion removes the profile and profile-owned relational data through the existing validated `profiles_id_fkey` cascade.
 - [ ] Ambiguous Auth deletion responses reconcile correctly without recreating accounts.
 - [ ] The user can resume after the 26-hour drain on another session/device and sees server-authoritative status.
 - [ ] A complete end-to-end deletion and recovery test succeeds in a controlled test account.
@@ -69,7 +68,7 @@ The lock-aware media functions must be live before the account-deletion endpoint
 ## 5. Current state
 
 - Draft PR: [#4](https://github.com/jahhossam/hot-noodles/pull/4)
-- Migrations: all four staged only; none applied.
+- Migrations: three required migrations staged; the redundant profile/Auth FK migration removed; none applied.
 - Edge Functions: staged only; no deletion function deployed.
 - Existing live `media-upload-url`: version 1, JWT verification enabled, no deletion-lock check.
 - Existing live `media-finalize`: version 2, JWT verification disabled, no deletion-lock check.
