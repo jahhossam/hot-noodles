@@ -157,6 +157,15 @@ begin
     )
   ) then raise exception 'Only your own published moments can be added'; end if;
 
+  -- Compact positions first because a post may have been deleted and cascaded out.
+  set constraints all deferred;
+  update public.profile_collection_posts cp set position = ranked.new_position
+  from (
+    select post_id, row_number() over (order by position, created_at, post_id)::smallint as new_position
+    from public.profile_collection_posts where collection_id = p_collection_id
+  ) ranked
+  where cp.collection_id = p_collection_id and cp.post_id = ranked.post_id;
+
   select count(*) into v_existing_count from public.profile_collection_posts where collection_id = p_collection_id;
   select count(*) into v_new_count from unnest(p_post_ids) requested(post_id)
   where not exists (select 1 from public.profile_collection_posts cp where cp.collection_id = p_collection_id and cp.post_id = requested.post_id);
