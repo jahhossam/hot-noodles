@@ -162,3 +162,16 @@
 :root[data-theme="dark"][data-accent="blue"] { --hn-brand-soft: #1e3042; --hn-brand-soft-strong: #29415a; --hn-focus: #85b8ed; --hn-text-link: #9acaff; }
 :root[data-theme="dark"][data-accent="emerald"] { --hn-brand-soft: #1d382d; --hn-brand-soft-strong: #274a3b; --hn-focus: #77c8a5; --hn-text-link: #8cdbb8; }
 :root[data-theme="dark"][data-accent="amber"] { --hn-brand-soft: #3b3020; --hn-brand-soft-strong: #514027; --hn-focus: #e3b86d; --hn-text-link: #f0c77e; }
+
+:root[data-theme="dark"][data-accent="red"] {
+  --hn-brand-hover: #ff9a86;
+  --hn-brand-pressed: #ffb0a0;
+  --hn-brand-soft: #3b2521;
+  --hn-brand-soft-strong: #50302a;
+  --hn-focus: #ff927c;
+  --hn-text-link: #ffad98;
+}
+:root[data-theme="dark"][data-accent="violet"] { --hn-brand-hover: #c4b1ff; --hn-brand-pressed: #d4c7ff; }
+:root[data-theme="dark"][data-accent="blue"] { --hn-brand-hover: #9acaff; --hn-brand-pressed: #b8dcff; }
+:root[data-theme="dark"][data-accent="emerald"] { --hn-brand-hover: #8cdbb8; --hn-brand-pressed: #a9e8cc; }
+:root[data-theme="dark"][data-accent="amber"] { --hn-brand-hover: #f0c77e; --hn-brand-pressed: #f7d99f; }
