@@ -69,7 +69,7 @@ async function mockBackend(page) {
       if (method === 'PATCH') return route.fulfill({ status: 204, headers, body: '' })
       const id = url.searchParams.get('id') || ''
       const objectResponse = (request.headers()['accept'] || '').includes('vnd.pgrst.object')
-      const result = id.includes(MEMBER_ID) ? memberProfile : id.includes(USER_ID) ? selfProfile : [memberProfile]
+      const result = id.includes(MEMBER_ID) ? memberProfile : id.includes(USER_ID) ? selfProfile : objectResponse ? null : [memberProfile]
       return route.fulfill({ status: 200, headers, body: JSON.stringify(objectResponse ? result : Array.isArray(result) ? result : [result]) })
     }
 
@@ -302,6 +302,11 @@ test('direct routes and unknown routes recover without leaving a blank page', as
 
   await page.goto('/#/profile/' + MEMBER_ID)
   await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
+  await page.getByRole('button', { name: 'Back to community' }).click()
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
+
+  await page.goto('/#/profile/missing-member')
+  await expect(page.getByText('This profile is unavailable.')).toBeVisible()
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
 })
