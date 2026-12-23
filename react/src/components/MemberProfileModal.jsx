@@ -333,19 +333,12 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
 
   const bulkVisibilityMutation = useMutation({
     mutationFn: async ({ postIds, visibility }) => {
-      const selectedMoments = moments.filter(moment => postIds.includes(moment.id))
-      if (selectedMoments.length !== postIds.length) throw new Error('Some selected moments are no longer loaded. Refresh the profile.')
-      if (visibility === 'locked' && selectedMoments.some(moment => !(Number(moment.boost_threshold) > 0))) {
-        throw new Error('Every selected moment needs a positive boost target before it can be locked.')
-      }
-      const { data: updated, error: updateError } = await supabase.from('posts')
-        .update({ visibility })
-        .in('id', postIds)
-        .eq('owner_id', viewerId)
-        .eq('status', 'published')
-        .select('id')
+      const { data: updatedCount, error: updateError } = await supabase.rpc('set_profile_posts_visibility', {
+        p_post_ids: postIds,
+        p_visibility: visibility,
+      })
       if (updateError) throw updateError
-      if ((updated || []).length !== postIds.length) throw new Error('Not every selected moment was updated. Refresh and review your gallery.')
+      if (Number(updatedCount) !== postIds.length) throw new Error('The selected moments changed. Refresh and try again.')
       return visibility
     },
     onSuccess: async visibility => {
