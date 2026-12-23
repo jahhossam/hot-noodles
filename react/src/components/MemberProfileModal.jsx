@@ -6,6 +6,7 @@ import { memberProfileKey, useMemberProfile } from '../hooks/useMemberProfile'
 import { communityKeys } from '../hooks/useCommunityData'
 import { supabase } from '../lib/supabase'
 import PhotoViewer from './PhotoViewer'
+import { SocialPlatformIcon, socialProfileUrl } from './ProfileSettingsModal'
 
 async function requestSignedMedia(mediaId) {
   const { data: { session } } = await supabase.auth.getSession()
@@ -819,6 +820,16 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
             </div>
           </div>
           {data.profile.bio && <p className="member-profile-bio">{data.profile.bio}</p>}
+          {data.socialLinks?.length > 0 && <nav className="member-profile-social-links" aria-label="Social media links">
+            {data.socialLinks.map(link => {
+              const href = socialProfileUrl(link.service_key, link.handle)
+              if (!href) return null
+              const labels = { instagram: 'Instagram', tiktok: 'TikTok', whatsapp: 'WhatsApp', telegram: 'Telegram', youtube: 'YouTube', x: 'X', facebook: 'Facebook', linkedin: 'LinkedIn' }
+              return <a key={link.service_key} href={href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${labels[link.service_key] || 'social'} profile`} title={labels[link.service_key] || 'Social profile'}>
+                <SocialPlatformIcon service={link.service_key} size={21} />
+              </a>
+            })}
+          </nav>}
           <div className="member-profile-actions">
             {memberId !== viewerId && <button type="button" className={data.isFollowing ? 'button button-light member-follow-button' : 'button button-primary member-follow-button'} disabled={followMutation.isPending} onClick={() => followMutation.mutate()}>
               {followMutation.isPending ? 'Updating…' : data.isFollowing ? 'Following · Unfollow' : data.profile.is_private ? data.pendingFollowRequestId ? 'Requested · Cancel' : 'Request to follow' : 'Follow'}
