@@ -217,3 +217,20 @@ This is required because the live schema previously had no Auth-to-profile forei
 The orphan count is only a point-in-time read-only observation. The migration repeats the guard at execution time, so it fails closed if the database changes before activation.
 
 Supabase's current guidance recommends referencing `auth.users` from the application profile table with `ON DELETE CASCADE`; Postgres cascade semantics then remove dependent rows. See the Supabase User Management and Cascade Deletes documentation.
+
+
+### Final RLS and privileged-write-path review (2026-12-23)
+
+A fresh read-only inspection of the live policies and SECURITY DEFINER routines confirmed:
+
+- RLS is currently enabled on all 12 application tables targeted by the deletion-lock migration.
+- Existing permissive policies define normal ownership/access. The staged deletion policies are restrictive write-only policies for authenticated users, so they are intended to preserve current read access while adding the account lock as an additional write condition.
+- The Storage object table has existing owner-scoped upload/update/delete policies and public/read policies. The staged restrictive policies add a lock check only for authenticated INSERT, UPDATE, and DELETE; they do not block reads.
+- The live user-facing SECURITY DEFINER write path that bypasses table RLS is `private.boost_post_impl`. The staged lock migration adds an explicit `private.account_can_write(actor)` check there.
+- Other SECURITY DEFINER routines found in the inspected schemas are read predicates, signup profile creation, or trigger-based notification/boost-total maintenance. They are not independent client-callable write endpoints in the inspected schema. Their triggering user actions remain subject to the source-table write policies; the boost RPC itself receives the explicit lock guard.
+
+This was a metadata/function-definition inspection only. No policies or functions were changed in the live database, and no tests were run.
+
+### Migration sequence correction
+
+The PR already contained `20261223130000_profiles_auth_user_cascade.sql`. A redundant second copy was briefly added during checklist preparation, then removed. The rollout checklist now uses the existing migration once, followed by `20261223140000_account_deletion_lock.sql`. The draft PR therefore has one Auth-to-profile cascade migration, not two.
