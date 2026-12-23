@@ -325,29 +325,58 @@ async function handle(request, response) {
       refreshAssetLifecycle(asset);
       ensureAssetNotPublished(asset);
       authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
-      const sessionId = randomUUID();
-      const expiresAt = new Date(Date.now() + PLAYBACK_SESSION_TTL_MS);
-      playbackSessions.set(sessionId, {
-        id: sessionId,
-        actorId: actor,
-        creatorId,
-        assetId,
-        createdAt: new Date().toISOString(),
-        expiresAt,
-        purpose: "playback",
-      });
+      const session = createPlaybackSession({ actor, creatorId, assetId });
       return sendJson(response, 201, {
-        sessionId,
-        assetId,
-        creatorId,
-        playbackPath: "/media/library/" + assetId + "/sessions/" + sessionId,
-        expiresAt: expiresAt.toISOString(),
-        expiresInSeconds: PLAYBACK_SESSION_TTL_MS / 1000,
+        sessionId: session.id, assetId, creatorId,
+        playbackPath: "/media/library/" + assetId + "/sessions/" + session.id,
+        idleExpiresAt: session.expiresAt.toISOString(),
+        absoluteExpiresAt: session.absoluteExpiresAt.toISOString(),
+        idleTtlSeconds: PLAYBACK_SESSION_IDLE_TTL_MS / 1000,
+        absoluteTtlSeconds: PLAYBACK_SESSION_ABSOLUTE_TTL_MS / 1000,
         purpose: "playback_only",
-        note: "Opaque mock session; every media request rechecks viewer identity, session expiry, asset state and current creator membership.",
+        note: "Viewer- and asset-bound session. Active requests extend only the idle deadline; entitlement is rechecked every request and the absolute deadline never moves.",
       });
     }
 
+    const renewPlaybackMatch = request.method === "POST"
+      ? /^\\/api\\/playback-sessions\\/([^/]+)\\/renew$/.exec(url.pathname)
+      : null;
+    if (renewPlaybackMatch) {
+      const actor = resolveDemoActor(request);
+      const sessionId = decodeURIComponent(renewPlaybackMatch[1]);
+      const current = getActivePlaybackSession(sessionId, actor);
+      const asset = assetById.get(current.assetId);
+      if (!asset || asset.ownerId !== current.creatorId || asset.product !== "creator_library") {
+        current.state = "revoked";
+        throw new HttpError(404, "Creator Library video not found.");
+      }
+      refreshAssetLifecycle(asset);
+      ensureAssetNotPublished(asset);
+      authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
+      current.state = "rotated";
+      current.rotatedAt = new Date().toISOString();
+      const next = createPlaybackSession({ actor, creatorId: current.creatorId, assetId: current.assetId });
+      return sendJson(response, 200, {
+        sessionId: next.id, assetId: next.assetId, creatorId: next.creatorId,
+        playbackPath: "/media/library/" + next.assetId + "/sessions/" + next.id,
+        idleExpiresAt: next.expiresAt.toISOString(), absoluteExpiresAt: next.absoluteExpiresAt.toISOString(),
+        idleTtlSeconds: PLAYBACK_SESSION_IDLE_TTL_MS / 1000,
+        absoluteTtlSeconds: PLAYBACK_SESSION_ABSOLUTE_TTL_MS / 1000,
+        previousSessionInvalidated: true,
+      });
+    }
+
+    const revokePlaybackMatch = request.method === "DELETE"
+      ? /^\\/api\\/playback-sessions\\/([^/]+)$/.exec(url.pathname)
+      : null;
+    if (revokePlaybackMatch) {
+      const actor = resolveDemoActor(request);
+      const sessionId = decodeURIComponent(revokePlaybackMatch[1]);
+      const session = playbackSessions.get(sessionId);
+      if (!session || session.actorId !== actor) throw new HttpError(404, "Playback session not found.");
+      if (session.state === "active") { session.state = "revoked"; session.revokedAt = new Date().toISOString(); }
+      return sendJson(response, 200, { sessionId, state: session.state, revokedAt: session.revokedAt || null });
+    }
     if (request.method === "GET" && url.pathname.startsWith("/api/creators/") && url.pathname.endsWith("/membership")) {
       const match = /^\/api\/creators\/([^/]+)\/membership$/.exec(url.pathname);
       if (match) {
