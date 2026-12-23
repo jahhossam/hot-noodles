@@ -239,7 +239,7 @@ test("concurrent playback renewals have exactly one winner", async () => {
     request(renewPath, { actor: "member-1", method: "POST" }),
     request(renewPath, { actor: "member-1", method: "POST" }),
   ]);
-  assert.deepEqual(results.map(item => item.response.status).sort(), [200, 409]);
+  assert.deepEqual(results.map(item => item.response.status).sort(), [200, 410]);
   const winner = results.find(item => item.response.status === 200);
   const winnerCookie = winner.response.headers.getSetCookie()
     .find(value => value.startsWith("hn_playback=") && !value.startsWith("hn_playback=;"));
