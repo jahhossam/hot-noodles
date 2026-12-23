@@ -97,7 +97,7 @@ export default function AccountDeletionPanel() {
         setDeadline(nextDeadline)
         setNow(Date.now())
         try { window.localStorage.setItem(`hn:account-delete-after:${user.id}`, String(nextDeadline)) } catch { /* countdown can be restored by retry response */ }
-        setStatus('Your account is now locked. Permanent deletion will become available when the upload safety period ends. You can sign out and return later to finish.')
+        setStatus(result.error || 'Your account is locked. Return when the displayed waiting period ends to continue deletion.')
       } else if (result.retryable) {
         setStatus(result.error || 'Cleanup is incomplete. Your account remains locked; return and retry.')
       } else {
