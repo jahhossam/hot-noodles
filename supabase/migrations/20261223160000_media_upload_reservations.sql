@@ -57,9 +57,9 @@ begin
   delete from private.media_upload_reservations r
   where r.user_id = p_user_id and r.expires_at <= v_created_at;
 
-  insert into private.media_upload_reservations (user_id, created_at, expires_at)
+  insert into private.media_upload_reservations as reservation (user_id, created_at, expires_at)
   values (p_user_id, v_created_at, v_expires_at)
-  returning id, private.media_upload_reservations.expires_at
+  returning reservation.id, reservation.expires_at
   into v_reservation_id, v_expires_at;
 
   return query select v_reservation_id, v_expires_at;
