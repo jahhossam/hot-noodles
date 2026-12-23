@@ -67,3 +67,27 @@ A user's external storage connection metadata can be removed with the profile ca
 3. Review the SQL, storage ownership behavior, and failure/retry paths.
 4. Keep the feature unavailable in production until the migration and function are explicitly approved and deployed.
 5. Reopen testing only when requested. No tests, production migration, Edge Function deployment, PR merge, or release are authorized by this design document.
+
+
+## Draft-branch implementation (2026-12-23)
+
+The first backend implementation is now staged in PR #4. It is not deployed or exposed in the React UI.
+
+- Migration: `supabase/migrations/20261223130000_profiles_auth_user_cascade.sql`.
+  - Fails closed if any profile lacks a matching Auth user; it never auto-deletes orphan profile rows.
+  - Adds and validates `profiles.id -> auth.users.id ON DELETE CASCADE`.
+  - A read-only live preflight on 2026-12-23 returned zero orphan profiles. The migration itself remains unapplied.
+- Edge Function: `supabase/functions/account-delete/index.ts`.
+  - POST-only; platform JWT verification remains at its default enabled setting (there is no project `config.toml` override).
+  - Revalidates the bearer token with Auth, derives the target user only from the validated session, requires `auth_time` within the last ten minutes, and requires the exact confirmation string `DELETE`.
+  - Refuses media metadata outside the currently supported Supabase `private-media` owner prefix rather than silently orphaning external-provider media.
+  - Recursively lists and removes only the caller's objects in `private-media` and `profile-avatars`, using bounded batches. It caps work at 1,000 objects per invocation and returns a retryable response if another invocation is needed.
+  - Deletes the user's posts in bounded batches before Auth deletion, preserving the existing `posts.media_id ON DELETE RESTRICT` safeguard.
+  - Uses Auth Admin deletion only from the server-side function; the secret key is never added to the React app.
+- A second read-only live preflight returned zero media rows outside the supported provider/bucket/path convention. No production data was changed.
+
+### Important remaining safety gate
+
+This is backend source for review, not a production-ready user workflow yet. The current implementation does not yet install a durable account-deletion lock that blocks concurrent writes/uploads while cleanup is running. Before exposing or deploying it, add and review that lock across database writes, Storage upload policies, and the upload/finalize Edge Functions; otherwise an already-active session could create new content during the deletion window. Partial cleanup is retryable, but after Storage removal a later database failure can leave the still-existing account's posts without their images until the retry completes.
+
+The React UI is intentionally untouched. No function was deployed, no migration was applied, no PR was merged, and no tests were run (testing remains deferred).
