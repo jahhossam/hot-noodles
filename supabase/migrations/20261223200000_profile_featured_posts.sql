@@ -13,7 +13,7 @@ create index if not exists profile_featured_posts_profile_order
   on public.profile_featured_posts (profile_id, position);
 
 alter table public.profile_featured_posts enable row level security;
-revoke all on table public.profile_featured_posts from anon, authenticated;
+revoke all on table public.profile_featured_posts from public, anon, authenticated;
 grant select on public.profile_featured_posts to anon, authenticated;
 
 drop policy if exists "Featured posts follow profile visibility" on public.profile_featured_posts;
