@@ -109,7 +109,7 @@ async function mockBackend(page) {
       if (method === 'HEAD') return route.fulfill({ status: 200, headers: { ...headers, 'content-range': isFollowing ? '0-0/1' : '*/0' }, body: '' })
       const isProfileFollowLookup = url.searchParams.has('followed_id')
       if (isProfileFollowLookup) {
-        return route.fulfill({ status: 200, headers, body: JSON.stringify(isFollowing ? { follower_id: USER_ID, followed_id: MEMBER_ID } : null) })
+        return route.fulfill({ status: 200, headers, body: JSON.stringify(isFollowing ? { follower_id: USER_ID, followed_id: MEMBER_ID } : []) })
       }
       return route.fulfill({ status: 200, headers, body: JSON.stringify(isFollowing ? [{ followed_id: MEMBER_ID }] : []) })
     }
