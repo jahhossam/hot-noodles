@@ -13,19 +13,19 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       previous?.pages ? { ...previous, pages: previous.pages.map((page, index) => updater(page, index)) } : previous ? updater(previous) : previous)
   }, [queryClient, user?.id])
 
-  async function reconcileCommunityAfterFailure() {
+  const reconcileCommunityAfterFailure = useCallback(async () => {
     if (!user) return
     await queryClient.invalidateQueries({
       queryKey: communityKeys.all(user.id),
       refetchType: 'all',
     })
-  }
+  }, [queryClient, user?.id])
 
   const updateCachedPosts = useCallback((updater) => {
     updateCachedCommunity(previous => ({ ...previous, posts: updater(previous.posts || []) }))
   }, [updateCachedCommunity])
 
-  async function toggleLike(postId) {
+  const toggleLike = useCallback(async (postId) => {
     const wasLiked = likedIds.has(postId)
     updateCachedCommunity(previous => ({
       ...previous,
@@ -45,9 +45,9 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       await reconcileCommunityAfterFailure()
       setError(actionError.message || 'Could not update like.')
     }
-  }
+  }, [likedIds, updateCachedCommunity, user?.id, reconcileCommunityAfterFailure, setError])
 
-  async function toggleSave(postId) {
+  const toggleSave = useCallback(async (postId) => {
     const wasSaved = savedIds.has(postId)
     updateCachedCommunity(previous => ({
       ...previous,
@@ -73,9 +73,9 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       await reconcileCommunityAfterFailure()
       setError(actionError.message || 'Could not update saved moments.')
     }
-  }
+  }, [savedIds, view, updateCachedCommunity, user?.id, queryClient, reconcileCommunityAfterFailure, setError])
 
-  async function boostPost(postId) {
+  const boostPost = useCallback(async (postId) => {
     try {
       const { data, error: boostError } = await supabase.rpc('boost_post', {
         p_post_id: postId,
@@ -89,9 +89,9 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
     } catch (actionError) {
       setError(actionError.message || 'Could not boost this moment.')
     }
-  }
+  }, [updateCachedPosts, setError])
 
-  async function toggleFollow(memberId) {
+  const toggleFollow = useCallback(async (memberId) => {
     const wasFollowing = followingIds.has(memberId)
     updateCachedCommunity((previous, pageIndex) => ({
       ...previous,
@@ -109,24 +109,24 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'following') }),
-        queryClient.invalidateQueries({ queryKey: memberProfileKey(currentUser.id, memberId) }),
+        queryClient.invalidateQueries({ queryKey: memberProfileKey(user.id, memberId) }),
       ])
     } catch (followError) {
       await reconcileCommunityAfterFailure()
-      await queryClient.invalidateQueries({ queryKey: memberProfileKey(currentUser.id, memberId) })
+      await queryClient.invalidateQueries({ queryKey: memberProfileKey(user.id, memberId) })
       setError(followError.message || 'Could not update follow.')
     }
-  }
+  }, [followingIds, updateCachedCommunity, user?.id, queryClient, reconcileCommunityAfterFailure, setError])
 
-  async function editCaption(postId, caption) {
+  const editCaption = useCallback(async (postId, caption) => {
     const { data, error } = await supabase.from('posts').update({ caption: caption.trim() })
       .eq('id', postId).eq('owner_id', user.id).select('id,caption').maybeSingle()
     if (error) throw error
     if (!data) throw new Error('Post not found or you do not own it.')
     updateCachedPosts(previous => previous.map(post => post.id === postId ? { ...post, caption: data.caption } : post))
-  }
+  }, [user?.id, updateCachedPosts])
 
-  async function editBoostTarget(postId, target) {
+  const editBoostTarget = useCallback(async (postId, target) => {
     const { data, error } = await supabase.from('posts').update({ boost_threshold: target })
       .eq('id', postId).eq('owner_id', user.id)
       .select('id,boost_threshold,boost_total,image_unlocked_at').maybeSingle()
@@ -135,9 +135,9 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
     updateCachedPosts(previous => previous.map(post => post.id === postId
       ? { ...post, boost_threshold: Number(data.boost_threshold), boost_total: Number(data.boost_total), image_unlocked_at: data.image_unlocked_at }
       : post))
-  }
+  }, [user?.id, updateCachedPosts])
 
-  async function deletePost(postId, mediaId) {
+  const deletePost = useCallback(async (postId, mediaId) => {
     updateCachedCommunity(previous => ({ ...previous, posts: (previous.posts || []).filter(post => post.id !== postId) }))
     try {
       const { data: deleted, error: deleteError } = await supabase.from('posts').delete()
@@ -153,7 +153,7 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
     if (mediaId && !enqueueMediaCleanup(mediaId)) {
       setError('Post deleted, but this browser could not save the media cleanup retry. The media file was retained safely.')
     }
-  }
+  }, [user?.id, updateCachedCommunity, queryClient, reconcileCommunityAfterFailure, enqueueMediaCleanup, setError])
 
   const updateCommentCount = useCallback((postId, count) => {
     updateCachedPosts(previous => previous.map(post => post.id === postId ? { ...post, comment_count: count } : post))
