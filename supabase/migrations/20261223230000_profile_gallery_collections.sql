@@ -35,8 +35,8 @@ create index if not exists profile_collection_posts_collection_order
 
 alter table public.profile_collections enable row level security;
 alter table public.profile_collection_posts enable row level security;
+revoke all on table public.profile_collections, public.profile_collection_posts from anon, authenticated;
 grant select on public.profile_collections, public.profile_collection_posts to anon, authenticated;
-revoke insert, update, delete on public.profile_collections, public.profile_collection_posts from anon, authenticated;
 
 drop policy if exists "Profile collections follow profile visibility" on public.profile_collections;
 create policy "Profile collections follow profile visibility"
