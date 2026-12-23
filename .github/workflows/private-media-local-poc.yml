@@ -5,11 +5,13 @@ on:
     branches: [main, feature/private-media-local-mock, feature/private-media-access-repository-contract, feature/private-media-repository-integration, feature/private-media-postgres-repository-adapter, test/private-media-real-postgres, feature/private-media-supabase-role-boundary]
     paths:
       - "private-media-local-poc/**"
+      - "supabase/migrations/**"
       - ".github/workflows/private-media-local-poc.yml"
   push:
-    branches: [feature/private-media-local-mock, feature/private-media-access-repository-contract, feature/private-media-repository-integration, feature/private-media-postgres-repository-adapter, test/private-media-real-postgres, feature/private-media-supabase-role-boundary]
+    branches: [feature/private-media-local-mock, feature/private-media-access-repository-contract, feature/private-media-repository-integration, feature/private-media-postgres-repository-adapter, test/private-media-real-postgres, feature/private-media-supabase-role-boundary, feature/private-media-versioned-migration-v2]
     paths:
       - "private-media-local-poc/**"
+      - "supabase/migrations/**"
       - ".github/workflows/private-media-local-poc.yml"
 
 permissions:
@@ -47,6 +49,10 @@ jobs:
             sudo apt-get update
             sudo apt-get install --yes ffmpeg
           fi
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install --yes postgresql-client
+      - name: Validate versioned Supabase migration on a clean PostgreSQL database
+        run: bash private-media-local-poc/scripts/test-supabase-migration.sh
       - name: Install pinned PostgreSQL test driver
         run: npm install --no-save pg@8.16.3
         working-directory: private-media-local-poc
