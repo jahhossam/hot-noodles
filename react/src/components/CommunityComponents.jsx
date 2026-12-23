@@ -27,12 +27,61 @@ async function edge(name, body) {
   return payload
 }
 
+// Signed media links last 120 seconds at the edge function. Keep them in memory
+// for slightly less than that, and share in-flight requests between post cards.
+const signedMediaCache = new Map()
+const pendingMediaRequests = new Map()
+const MEDIA_CACHE_LIMIT = 200
+const MEDIA_EXPIRY_SAFETY_MS = 15_000
+
+function invalidateSignedMediaUrl(mediaId, userId) {
+  signedMediaCache.delete(`${userId}:${mediaId}`)
+}
+
+async function getSignedMediaUrl(mediaId, userId, forceRefresh = false) {
+  const cacheKey = `${userId}:${mediaId}`
+  const cached = signedMediaCache.get(cacheKey)
+
+  if (forceRefresh) {
+    signedMediaCache.delete(cacheKey)
+  } else if (cached && cached.expiresAt > Date.now()) {
+    // Refresh insertion order so frequently revisited media stays in the small cache.
+    signedMediaCache.delete(cacheKey)
+    signedMediaCache.set(cacheKey, cached)
+    return cached.url
+  } else if (cached) {
+    signedMediaCache.delete(cacheKey)
+  }
+
+  if (!forceRefresh && pendingMediaRequests.has(cacheKey)) {
+    return pendingMediaRequests.get(cacheKey)
+  }
+
+  const request = edge('media-url', { media_id: mediaId }).then(result => {
+    if (!result?.signed_url) throw new Error('The media link could not be created.')
+    const lifetime = Math.max(0, (Number(result.expires_in) || 120) * 1000 - MEDIA_EXPIRY_SAFETY_MS)
+    if (lifetime > 0) {
+      signedMediaCache.set(cacheKey, { url: result.signed_url, expiresAt: Date.now() + lifetime })
+      while (signedMediaCache.size > MEDIA_CACHE_LIMIT) {
+        signedMediaCache.delete(signedMediaCache.keys().next().value)
+      }
+    }
+    return result.signed_url
+  }).finally(() => {
+    if (pendingMediaRequests.get(cacheKey) === request) pendingMediaRequests.delete(cacheKey)
+  })
+
+  pendingMediaRequests.set(cacheKey, request)
+  return request
+}
+
 
 const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, saved, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile, onEditCaption, onEditBoostTarget, onDeletePost }) {
   const cardRef = useRef(null)
   const [mediaNearViewport, setMediaNearViewport] = useState(false)
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
+  const mediaRetryRef = useRef(0)
   const [busyActions, setBusyActions] = useState({})
   const setActionBusy = (key, value) => setBusyActions(current => ({ ...current, [key]: value }))
   const isBusy = key => Boolean(busyActions[key])
@@ -69,8 +118,9 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
   useEffect(() => {
     let cancelled = false
     if (locked || !post.media_id || !mediaNearViewport) return undefined
-    edge('media-url', { media_id: post.media_id })
-      .then(result => { if (!cancelled) setImageUrl(result.signed_url) })
+    setImageError('')
+    getSignedMediaUrl(post.media_id, currentUserId)
+      .then(url => { if (!cancelled) setImageUrl(url) })
       .catch(error => { if (!cancelled) setImageError(error.message || 'Media is unavailable.') })
     return () => { cancelled = true }
   }, [post.id, post.media_id, locked, mediaNearViewport])
@@ -162,7 +212,23 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
         <strong>Something special is waiting</strong>
         <span>{total.toLocaleString()} of {target.toLocaleString()} boosts</span>
         <span className="locked-hint">Help unlock this moment for everyone</span>
-      </div> : imageUrl ? <img className="post-image post-image-expandable" src={imageUrl} alt="Open shared moment" loading="lazy" decoding="async" role="button" tabIndex={0} onError={() => { setImageError('This image could not be loaded.'); setImageUrl('') }} onClick={() => setViewerOpen(true)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewerOpen(true) } }} /> :
+      </div> : imageUrl ? <img className="post-image post-image-expandable" src={imageUrl} alt="Open shared moment" loading="lazy" decoding="async" role="button" tabIndex={0} onError={async () => {
+          if (mediaRetryRef.current > 0) {
+            setImageError('This image could not be loaded.')
+            setImageUrl('')
+            return
+          }
+          mediaRetryRef.current += 1
+          invalidateSignedMediaUrl(post.media_id, currentUserId)
+          setImageUrl('')
+          setImageError('')
+          try {
+            const refreshedUrl = await getSignedMediaUrl(post.media_id, currentUserId, true)
+            setImageUrl(refreshedUrl)
+          } catch (error) {
+            setImageError(error.message || 'Media is unavailable.')
+          }
+        }} onClick={() => setViewerOpen(true)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewerOpen(true) } }} /> :
         <div className={imageError ? 'media-message media-error' : 'media-message'}>{imageError || <><span className="media-spinner" />Loading moment…</>}</div>}
     </div>
     {post.caption && <p className="post-caption">{post.caption}</p>}
