@@ -25,7 +25,7 @@ Do not split this sequence across an exposed release.
 1. Apply the three required reviewed database migrations in dependency order:
    - `20261223092500_media_cleanup.sql` (first: adds coordinated media cleanup leases and post-attachment guards)
    - `20261223140000_account_deletion_lock.sql` (second: installs the deletion lock and serialized write guards)
-   - `20261223160000_media_upload_reservations.sql` (third: adds serialized reservation, confirmation, and deletion-start RPCs; first assign it a unique migration version against PR #7)
+   - `20261223160000_media_upload_reservations.sql` (third: adds serialized reservation, confirmation, and deletion-start RPCs; version is now unique after assigning PR #7 accent preference its CLI-generated version)
 2. Deploy `media-cleanup` after its migration is active; the React cleanup queue is included in this PR and must not be released before this function is ready.
 3. Deploy the staged `media-url`, lock-aware `media-upload-url`, and lock-aware `media-finalize` functions with platform JWT verification enabled. Confirm `media-url` matches the repository source.
 4. Verify all four media function versions and JWT settings.
