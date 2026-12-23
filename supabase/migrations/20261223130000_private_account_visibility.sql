@@ -185,6 +185,9 @@ declare
   v_private boolean;
 begin
   if v_user_id is null then raise exception 'Authentication required'; end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
+  end if;
   if p_target_id is null or p_target_id = v_user_id then raise exception 'Invalid follow target'; end if;
 
   select p.is_private into v_private
@@ -217,6 +220,9 @@ declare
   v_user_id uuid := (select auth.uid());
 begin
   if v_user_id is null then raise exception 'Authentication required'; end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
+  end if;
 
   select * into v_request
   from public.follow_requests
@@ -258,6 +264,9 @@ declare
   v_deleted integer;
 begin
   if v_user_id is null then raise exception 'Authentication required'; end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
+  end if;
   delete from public.follow_requests
   where id = p_request_id
     and requester_id = v_user_id
