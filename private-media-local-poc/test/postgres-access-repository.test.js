@@ -68,7 +68,7 @@ test("authorized session creation locks membership before inserting session", as
   const pool = new FakePool(sql => {
     if (sql === "BEGIN" || sql === "COMMIT") return { rows: [], rowCount: 0 };
     if (sql.includes("creator_memberships") && sql.includes("FOR SHARE")) {
-      return { rows: [{ status: "active", expires_at: new Date("2027-01-20T12:00:00.000Z") }] };
+      return { rows: [{ status: "active", started_at: new Date("2026-12-20T12:00:00.000Z"), expires_at: new Date("2027-01-20T12:00:00.000Z") }] };
     }
     if (sql.includes("INSERT INTO private_media.playback_sessions")) {
       return { rows: [sessionRow()] };
@@ -90,7 +90,7 @@ test("session creation fails closed when membership is expired", async () => {
   const pool = new FakePool(sql => {
     if (sql === "BEGIN" || sql === "COMMIT") return { rows: [], rowCount: 0 };
     if (sql.includes("creator_memberships")) {
-      return { rows: [{ status: "active", expires_at: new Date("2026-12-23T11:59:59.000Z") }] };
+      return { rows: [{ status: "active", started_at: new Date("2026-12-20T12:00:00.000Z"), expires_at: new Date("2026-12-23T11:59:59.000Z") }] };
     }
     throw new Error("Session insert must not run for expired membership.");
   });
@@ -107,7 +107,7 @@ test("media authorization locks membership before session and updates idle expir
       return { rows: [{ creator_id: "creator-1" }] };
     }
     if (sql.includes("creator_memberships") && sql.includes("FOR SHARE")) {
-      return { rows: [{ status: "active", expires_at: new Date("2027-01-20T12:00:00.000Z") }] };
+      return { rows: [{ status: "active", started_at: new Date("2026-12-20T12:00:00.000Z"), expires_at: new Date("2027-01-20T12:00:00.000Z") }] };
     }
     if (sql.includes("FROM private_media.playback_sessions") && sql.includes("FOR UPDATE")) {
       return { rows: [sessionRow()] };
@@ -135,7 +135,7 @@ test("renewal locks membership before session and performs revoke plus insert in
       return { rows: [{ creator_id: "creator-1" }] };
     }
     if (sql.includes("creator_memberships") && sql.includes("FOR SHARE")) {
-      return { rows: [{ status: "active", expires_at: new Date("2027-01-20T12:00:00.000Z") }] };
+      return { rows: [{ status: "active", started_at: new Date("2026-12-20T12:00:00.000Z"), expires_at: new Date("2027-01-20T12:00:00.000Z") }] };
     }
     if (sql.includes("FROM private_media.playback_sessions") && sql.includes("FOR UPDATE")) {
       return { rows: [sessionRow()] };
