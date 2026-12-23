@@ -1,0 +1,33 @@
+name: Hot-noodles end-to-end navigation tests
+
+on:
+  push:
+    branches: [ui-rebuild-v2]
+    paths:
+      - 'react/**'
+      - '.github/workflows/ui-e2e.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'react/**'
+      - '.github/workflows/ui-e2e.yml'
+
+jobs:
+  navigation-e2e:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: react
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: react/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund @playwright/test
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+        env:
+          CI: true
