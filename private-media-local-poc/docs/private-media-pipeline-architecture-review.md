@@ -49,6 +49,23 @@ The local mock currently validates single byte ranges only. Production must expl
 
 Every new Range request is a new authorization decision. A previously authorized playback session is not an entitlement cache.
 
+## 3A. Browser player authentication — required before UI integration
+
+**Risk:** A native HTML `<video>` element cannot attach an arbitrary JavaScript `Authorization` or `X-Demo-User` request header to its automatic media and Range requests. The local mock's `X-Demo-User` header is deliberately fake authentication and is not a production player contract.
+
+**Recommended first-player contract:** Keep the media route same-origin with the application (or expose it through a same-origin reverse proxy). The application backend validates the user's Supabase JWT when creating a playback session, then sets a short-lived, opaque, HttpOnly playback cookie scoped to the media route. The cookie represents only one viewer, creator, asset and playback session; it is not a Storage URL or a general account session.
+
+Cookie and endpoint requirements:
+- Set `Secure; HttpOnly; Path=/media/library/; SameSite=Lax` (or stricter where compatible); omit the `Domain` attribute so it remains host-only.
+- Use a high-entropy opaque cookie value; store only a server-side hash/reference. Do not put playback credentials in query strings, referrers, logs or client-readable storage.
+- Align cookie expiry with the playback session's idle and absolute expiry. Rotate/revoke it when the playback session rotates, the viewer exits, membership is suspended/revoked, or the asset is removed.
+- Recheck cookie session, current entitlement, creator, asset state and requested byte range on every GET, HEAD and Range request. The cookie is an authentication handle, not an entitlement cache.
+- Keep playback-session creation/renewal as protected POST operations with Origin/CSRF checks. Media GET/HEAD are read-only.
+- Prefer same-origin routing. If the player and gateway must be cross-origin but same-site, the video element needs credentialed requests and the gateway must allow only the exact app origin with credentials; never use wildcard CORS with credentials. Cross-site cookie delivery is unreliable under third-party-cookie restrictions.
+- If cookie-based native `<video>` delivery is not viable, the alternative is a Media Source Extensions player that fetches authenticated byte ranges with JavaScript and appends segments. That is a separate, more complex player implementation and must be tested on target Android browsers.
+
+**Implementation boundary:** Do not copy `X-Demo-User` into production. The local mock currently proves server-side authorization and streaming mechanics only; it does not yet prove browser cookie authentication or native `<video>` playback.
+
 ## 4. Worker runtime — clarified
 
 Supabase Edge Functions are suitable for bounded control-plane operations, not FFmpeg/FFprobe jobs or long-lived video proxying. Current published limits include 256 MB memory, 2 seconds CPU time per worker, a 150-second wall-clock limit on Free (400 seconds on Pro and above), and a 150-second request idle timeout.
