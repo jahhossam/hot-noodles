@@ -13,6 +13,9 @@ begin
   if v_user_id is null then
     raise exception 'Authentication required' using errcode = '42501';
   end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
+  end if;
 
   if p_post_ids is null
      or cardinality(p_post_ids) < 1
@@ -56,6 +59,9 @@ declare
 begin
   if v_user_id is null then
     raise exception 'Authentication required' using errcode = '42501';
+  end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
   end if;
 
   if p_visibility is null or p_visibility not in ('public', 'locked') then
