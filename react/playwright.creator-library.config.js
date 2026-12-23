@@ -15,12 +15,6 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'node scripts/local-supabase-auth-stub.js',
-      url: 'http://127.0.0.1:4190/health',
-      reuseExistingServer: !process.env.CI,
-      timeout: 30_000,
-    },
-    {
       command: 'node ../private-media-local-poc/src/server.js',
       url: 'http://127.0.0.1:4179/health',
       reuseExistingServer: !process.env.CI,
@@ -29,7 +23,8 @@ export default defineConfig({
         PORT: '4179',
         MEDIA_FIXTURE_DIR: '../private-media-local-poc/.normalized-media-fixtures',
         SUPABASE_AUTH_MODE: 'true',
-        SUPABASE_AUTH_URL: 'http://127.0.0.1:4190',
+        SUPABASE_AUTH_URL: 'http://127.0.0.1:4179',
+        SUPABASE_AUTH_TEST_STUB: 'true',
         SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_integration_key',
       },
     },
