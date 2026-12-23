@@ -80,13 +80,17 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
   const cardRef = useRef(null)
   const [mediaNearViewport, setMediaNearViewport] = useState(false)
   const [imageUrl, setImageUrl] = useState('')
+  const [thumbnailUrl, setThumbnailUrl] = useState('')
   const [imageError, setImageError] = useState('')
+  const [thumbnailLoaded, setThumbnailLoaded] = useState(false)
   const [imageLoaded, setImageLoaded] = useState(false)
   const mediaRetryRef = useRef(0)
   useEffect(() => {
     mediaRetryRef.current = 0
     setImageUrl('')
+    setThumbnailUrl('')
     setImageError('')
+    setThumbnailLoaded(false)
     setImageLoaded(false)
   }, [post.media_id])
   const [busyActions, setBusyActions] = useState({})
@@ -128,7 +132,7 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
     setImageError('')
     setImageLoaded(false)
     getSignedMediaUrl(post.media_id, currentUserId)
-      .then(url => { if (!cancelled) setImageUrl(url) })
+      .then(urls => { if (!cancelled) { setImageUrl(urls.full); setThumbnailUrl(urls.thumbnail || urls.full) } })
       .catch(error => { if (!cancelled) setImageError(error.message || 'Media is unavailable.') })
     return () => { cancelled = true }
   }, [post.id, post.media_id, locked, mediaNearViewport])
@@ -221,12 +225,14 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
         <span>{total.toLocaleString()} of {target.toLocaleString()} boosts</span>
         <span className="locked-hint">Help unlock this moment for everyone</span>
       </div> : <>
-        {(!imageUrl || !imageLoaded) && <div className={imageError ? 'media-message media-error' : 'media-message post-media-placeholder'}>{imageError || <><span className="media-spinner" />Loading moment…</>}</div>}
+        {!thumbnailLoaded && <div className={imageError ? 'media-message media-error' : 'media-message post-media-placeholder'}>{imageError || <><span className="media-spinner" />Loading moment…</>}</div>}
+        {thumbnailUrl && <img className="post-image post-image-thumbnail" src={thumbnailUrl} alt="" aria-hidden="true" loading="lazy" decoding="async" onLoad={() => setThumbnailLoaded(true)} onError={() => { if (!imageUrl) setImageError('This image could not be loaded.') }} />}
         {imageUrl && <img className={imageLoaded ? 'post-image post-image-expandable is-loaded' : 'post-image post-image-expandable'} src={imageUrl} alt="Open shared moment" loading="lazy" decoding="async" role="button" tabIndex={0} onLoad={() => setImageLoaded(true)} onError={async () => {
           setImageLoaded(false)
           if (mediaRetryRef.current > 0) {
             setImageError('This image could not be loaded.')
             setImageUrl('')
+            if (!thumbnailLoaded) setThumbnailUrl('')
             return
           }
           mediaRetryRef.current += 1
@@ -234,8 +240,9 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
           setImageUrl('')
           setImageError('')
           try {
-            const refreshedUrl = await getSignedMediaUrl(post.media_id, currentUserId, true)
-            setImageUrl(refreshedUrl)
+            const refreshedUrls = await getSignedMediaUrl(post.media_id, currentUserId, true)
+            setImageUrl(refreshedUrls.full)
+            setThumbnailUrl(refreshedUrls.thumbnail || refreshedUrls.full)
           } catch (error) {
             setImageError(error.message || 'Media is unavailable.')
           }
