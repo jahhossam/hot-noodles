@@ -13,12 +13,12 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       previous?.pages ? { ...previous, pages: previous.pages.map((page, index) => updater(page, index)) } : previous ? updater(previous) : previous)
   }, [queryClient, user?.id])
 
-  function snapshotCommunity() {
-    return queryClient.getQueriesData({ queryKey: communityKeys.all(user.id) })
-  }
-
-  function restoreCommunity(snapshot) {
-    for (const [key, data] of snapshot) queryClient.setQueryData(key, data)
+  async function reconcileCommunityAfterFailure() {
+    if (!user) return
+    await queryClient.invalidateQueries({
+      queryKey: communityKeys.all(user.id),
+      refetchType: 'all',
+    })
   }
 
   const updateCachedPosts = useCallback((updater) => {
@@ -27,7 +27,6 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
 
   async function toggleLike(postId) {
     const wasLiked = likedIds.has(postId)
-    const snapshot = snapshotCommunity()
     updateCachedCommunity(previous => ({
       ...previous,
       likedIds: (previous.posts || []).some(post => post.id === postId)
@@ -43,14 +42,13 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
         : await supabase.from('likes').insert({ post_id: postId, user_id: user.id })
       if (result.error) throw result.error
     } catch (actionError) {
-      restoreCommunity(snapshot)
+      await reconcileCommunityAfterFailure()
       setError(actionError.message || 'Could not update like.')
     }
   }
 
   async function toggleSave(postId) {
     const wasSaved = savedIds.has(postId)
-    const snapshot = snapshotCommunity()
     updateCachedCommunity(previous => ({
       ...previous,
       savedIds: (previous.posts || []).some(post => post.id === postId)
@@ -72,7 +70,7 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       if (result.error) throw result.error
       await queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'saved') })
     } catch (actionError) {
-      restoreCommunity(snapshot)
+      await reconcileCommunityAfterFailure()
       setError(actionError.message || 'Could not update saved moments.')
     }
   }
@@ -95,7 +93,6 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
 
   async function toggleFollow(memberId) {
     const wasFollowing = followingIds.has(memberId)
-    const snapshot = snapshotCommunity()
     updateCachedCommunity((previous, pageIndex) => ({
       ...previous,
       followingIds: pageIndex === 0
@@ -115,7 +112,8 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
         queryClient.invalidateQueries({ queryKey: memberProfileKey(user.id, memberId) }),
       ])
     } catch (followError) {
-      restoreCommunity(snapshot)
+      await reconcileCommunityAfterFailure()
+      await queryClient.invalidateQueries({ queryKey: memberProfileKey(user.id, memberId) })
       setError(followError.message || 'Could not update follow.')
     }
   }
@@ -140,7 +138,6 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
   }
 
   async function deletePost(postId, mediaId) {
-    const snapshot = snapshotCommunity()
     updateCachedCommunity(previous => ({ ...previous, posts: (previous.posts || []).filter(post => post.id !== postId) }))
     try {
       const { data: deleted, error: deleteError } = await supabase.from('posts').delete()
@@ -148,7 +145,7 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       if (deleteError) throw deleteError
       if (!deleted) throw new Error('Post not found or you do not own it.')
     } catch (deleteError) {
-      restoreCommunity(snapshot)
+      await reconcileCommunityAfterFailure()
       throw deleteError
     }
     await queryClient.invalidateQueries({ queryKey: communityKeys.all(user.id) })
