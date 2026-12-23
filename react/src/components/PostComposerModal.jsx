@@ -400,6 +400,7 @@ export default function PostComposerModal({ userId, onClose }) {
   const [uploadStage, setUploadStage] = useState('')
   const [uploadCancelled, setUploadCancelled] = useState(false)
   const [hasResumableUpload, setHasResumableUpload] = useState(false)
+  const [publishAttemptStarted, setPublishAttemptStarted] = useState(false)
   const uploadAbortRef = useRef(null)
   const publishAttemptIdRef = useRef(null)
   const dialogRef = useRef(null)
@@ -416,7 +417,10 @@ export default function PostComposerModal({ userId, onClose }) {
       setUploadCancelled(false)
       uploadAbortRef.current = controller
       try {
-        if (!publishAttemptIdRef.current) publishAttemptIdRef.current = crypto.randomUUID()
+        if (!publishAttemptIdRef.current) {
+          publishAttemptIdRef.current = crypto.randomUUID()
+          setPublishAttemptStarted(true)
+        }
         return await publishMoment({
           userId, file, caption, visibility, threshold,
           publishAttemptId: publishAttemptIdRef.current,
@@ -479,9 +483,9 @@ export default function PostComposerModal({ userId, onClose }) {
         <label className="upload-field">
           <span>{file ? file.name : 'Choose a photo'}</span>
           <small>JPEG, PNG, WebP, AVIF or GIF · up to 50 MB</small>
-          <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" onChange={selectFile} disabled={mutation.isPending} />
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" onChange={selectFile} disabled={mutation.isPending || publishAttemptStarted} />
         </label>
-        {file && previewUrl && <div className="composer-media-preview"><img src={previewUrl} alt="Selected moment preview" /><div><strong>Ready to publish</strong><span>{file.name}</span></div><button type="button" onClick={() => { setFile(null); publishAttemptIdRef.current = null }} disabled={mutation.isPending}>Remove</button></div>}
+        {file && previewUrl && <div className="composer-media-preview"><img src={previewUrl} alt="Selected moment preview" /><div><strong>Ready to publish</strong><span>{file.name}</span></div><button type="button" onClick={() => { setFile(null); publishAttemptIdRef.current = null; setPublishAttemptStarted(false) }} disabled={mutation.isPending || publishAttemptStarted}>Remove</button></div>}
         {fileError && <p className="composer-error">{fileError}</p>}
         {file && hasResumableUpload && !mutation.isPending && <p className="composer-upload-resume" role="status"><strong>Unfinished upload found.</strong> Sign in to the same account that started it, then publish this same photo to resume from the last confirmed upload position. If you switch accounts, this upload stays hidden until you return to its original account. If you leave the app or lose connection, reopen the composer and select this same photo again.</p>}
         {mutation.isPending && <div className="composer-upload-status" aria-live="polite">
@@ -492,20 +496,20 @@ export default function PostComposerModal({ userId, onClose }) {
         </div>}
         {uploadCancelled && <p className="composer-error" role="status">Upload cancelled. You can publish this photo again whenever you are ready.</p>}
         <label className="composer-label">CAPTION
-          <textarea value={caption} onChange={event => setCaption(event.target.value)} maxLength={1200} rows={4} placeholder="What is happening in this moment?" />
+          <textarea value={caption} onChange={event => setCaption(event.target.value)} maxLength={1200} rows={4} placeholder="What is happening in this moment?" disabled={publishAttemptStarted} />
         </label>
         <label className="composer-label">IMAGE ACCESS
-          <select value={visibility} onChange={event => setVisibility(event.target.value)}>
+          <select value={visibility} onChange={event => setVisibility(event.target.value)} disabled={publishAttemptStarted}>
             <option value="public">Unlock immediately — visible to everyone</option>
             <option value="locked">Collective boosts — unlock together</option>
           </select>
         </label>
         {visibility === 'locked' && <label className="composer-label">BOOSTS NEEDED TO UNLOCK
-          <input type="number" min="1" max="1000000" value={threshold} onChange={event => setThreshold(event.target.value)} required />
+          <input type="number" min="1" max="1000000" value={threshold} onChange={event => setThreshold(event.target.value)} required disabled={publishAttemptStarted} />
         </label>}
-        {mutation.isError && mutation.error?.name !== 'AbortError' && <p className="composer-error">{mutation.error.message || 'Could not publish this moment.'}</p>}
+        {mutation.isError && mutation.error?.name !== 'AbortError' && <p className="composer-error">{mutation.error.message || 'Could not publish this moment.'} Your post details are held unchanged so you can safely retry this same publishing attempt.</p>}
         <button className="button button-primary composer-submit" type="submit" disabled={!file || mutation.isPending}>
-          {mutation.isPending ? 'Uploading and publishing…' : 'Publish moment'}
+          {mutation.isPending ? 'Uploading and publishing…' : mutation.isError ? 'Retry publishing' : 'Publish moment'}
         </button>
       </form>
     </section>
