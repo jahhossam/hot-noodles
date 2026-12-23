@@ -79,13 +79,14 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
   const boostPost = useCallback(async (postId) => {
     // Reuse the same request ID after an ambiguous network failure. The server
     // may have committed the boost even when the client never received its reply.
-    const storageKey = `hn:boost-attempt:${user.id}:${postId}`
-    let idempotencyKey = boostAttemptKeys.current.get(postId)
+    const attemptKey = `${user.id}:${postId}`
+    const storageKey = `hn:boost-attempt:${attemptKey}`
+    let idempotencyKey = boostAttemptKeys.current.get(attemptKey)
     if (!idempotencyKey) {
       try { idempotencyKey = localStorage.getItem(storageKey) || '' } catch { /* use the in-memory fallback */ }
     }
     if (!idempotencyKey) idempotencyKey = crypto.randomUUID()
-    boostAttemptKeys.current.set(postId, idempotencyKey)
+    boostAttemptKeys.current.set(attemptKey, idempotencyKey)
     try { localStorage.setItem(storageKey, idempotencyKey) } catch { /* retain the key for this app session */ }
 
     try {
@@ -98,7 +99,7 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
         ? { ...post, boost_total: data.boost_total, boost_threshold: data.boost_threshold,
             image_unlocked_at: data.image_unlocked_at, owner_boosts_received: data.owner_boosts_received }
         : post))
-      boostAttemptKeys.current.delete(postId)
+      boostAttemptKeys.current.delete(attemptKey)
       try { localStorage.removeItem(storageKey) } catch { /* harmless; the next success will reconcile it */ }
     } catch (actionError) {
       // Do not clear the key: retrying must recover the original transaction,
