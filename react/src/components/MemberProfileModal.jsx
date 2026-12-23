@@ -66,11 +66,33 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
   const [momentsError, setMomentsError] = useState('')
   const [moments, setMoments] = useState([])
   const [hasMoreMoments, setHasMoreMoments] = useState(false)
+  const [activeSection, setActiveSection] = useState('posts')
+  const [shareMessage, setShareMessage] = useState('')
 
   useEffect(() => {
     setMoments(data?.moments || [])
     setHasMoreMoments(Boolean(data && data.momentCount > (data.moments || []).length))
   }, [data])
+
+  async function shareProfile() {
+    const shareUrl = window.location.href
+    const shareTitle = `${data?.profile?.display_name || data?.profile?.username || 'Hot-noodles member'} on Hot-noodles`
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: shareTitle, text: 'View this profile on Hot-noodles.', url: shareUrl })
+        setShareMessage('Profile shared.')
+        return
+      }
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl)
+        setShareMessage('Profile link copied.')
+        return
+      }
+      setShareMessage('Copy this profile link from your browser address bar.')
+    } catch (shareError) {
+      if (shareError?.name !== 'AbortError') setShareMessage('Could not share this profile. Copy the address from your browser.')
+    }
+  }
 
   async function loadMoreMoments() {
     if (!data || loadingMore || !hasMoreMoments) return
@@ -146,12 +168,21 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
             </div>
           </div>
           {data.profile.bio && <p className="member-profile-bio">{data.profile.bio}</p>}
-          {memberId !== viewerId && <button type="button" className={data.isFollowing ? 'button button-light member-follow-button' : 'button button-primary member-follow-button'} disabled={followMutation.isPending} onClick={() => followMutation.mutate()}>
-            {followMutation.isPending ? 'Updating…' : data.isFollowing ? 'Following · Unfollow' : data.profile.is_private ? data.pendingFollowRequestId ? 'Requested · Cancel' : 'Request to follow' : 'Follow'}
-          </button>}
+          <div className="member-profile-actions">
+            {memberId !== viewerId && <button type="button" className={data.isFollowing ? 'button button-light member-follow-button' : 'button button-primary member-follow-button'} disabled={followMutation.isPending} onClick={() => followMutation.mutate()}>
+              {followMutation.isPending ? 'Updating…' : data.isFollowing ? 'Following · Unfollow' : data.profile.is_private ? data.pendingFollowRequestId ? 'Requested · Cancel' : 'Request to follow' : 'Follow'}
+            </button>}
+            <button type="button" className="button button-light member-share-button" onClick={shareProfile}>↗ Share profile</button>
+          </div>
+          {shareMessage && <p className="member-profile-share-feedback" role="status">{shareMessage}</p>}
         </div>
         {actionError && <p className="member-profile-message error-text">{actionError}</p>}
         {data.hasPrivateAccess ? <>
+        <nav className="member-profile-tabs" aria-label="Profile sections">
+          <button type="button" className={activeSection === 'posts' ? 'is-active' : ''} aria-current={activeSection === 'posts' ? 'page' : undefined} onClick={() => setActiveSection('posts')}>Posts</button>
+          <button type="button" className={activeSection === 'about' ? 'is-active' : ''} aria-current={activeSection === 'about' ? 'page' : undefined} onClick={() => setActiveSection('about')}>About</button>
+        </nav>
+        {activeSection === 'posts' ? <>
         <div className="member-profile-stats">
           <div className="member-profile-stat"><strong>{data.momentCount.toLocaleString()}</strong><span>Moments</span></div>
           <div className="member-profile-stat"><strong>{data.followerCount.toLocaleString()}</strong><span>Followers</span></div>
@@ -169,6 +200,13 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
         </div>
         {momentsError && <p className="member-profile-message error-text">{momentsError}</p>}
         {hasMoreMoments && <button type="button" className="button button-light member-load-more" onClick={loadMoreMoments} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more moments'}</button>}
+        </> : <section className="member-profile-about" aria-label="About this member">
+          <div><span>Display name</span><strong>{data.profile.display_name || 'Not provided'}</strong></div>
+          <div><span>Username</span><strong>{data.profile.username ? `@${data.profile.username}` : 'Not set'}</strong></div>
+          <div><span>About</span><strong className="member-profile-about-bio">{data.profile.bio || 'This member has not added a bio yet.'}</strong></div>
+          <div><span>Member since</span><strong>{data.profile.created_at ? new Date(data.profile.created_at).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : 'Hot-noodles member'}</strong></div>
+          <div><span>Account visibility</span><strong>{data.profile.is_private ? 'Private account' : 'Public account'}</strong></div>
+        </section>}
         </> : <section className="member-private-notice" aria-label="Private account">
           <span className="member-private-lock" aria-hidden="true">◈</span>
           <strong>This account is private</strong>
