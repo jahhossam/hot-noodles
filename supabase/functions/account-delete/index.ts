@@ -209,11 +209,28 @@ Deno.serve(async (req: Request) => {
     }, 202);
   }
 
+  // Only one request/device may perform destructive cleanup at a time.
+  // The database lease expires after 15 minutes if this invocation crashes.
+  const attemptToken = deletionState.attempt_token;
+  if (typeof attemptToken !== "string" || !attemptToken) {
+    const attemptExpiryMs = new Date(deletionState.attempt_expires_at).getTime();
+    if (!Number.isFinite(attemptExpiryMs)) {
+      return response({ error: "Another deletion request may be processing. Retry shortly.", retryable: true }, 503);
+    }
+    return response({
+      pending: true,
+      retryable: true,
+      retry_after_seconds: Math.max(60, Math.ceil((attemptExpiryMs - Date.now()) / 1000)),
+      error: "Another account-deletion request is already processing. Wait for it to finish or expire before retrying.",
+    }, 202);
+  }
+
   const releaseDeletionLock = async (): Promise<boolean> => {
     const { error: releaseError } = await admin
       .from("account_deletion_locks")
       .delete()
-      .eq("user_id", userId);
+      .eq("user_id", userId)
+      .eq("attempt_token", attemptToken);
     if (releaseError) return false;
 
     // Confirm the lock is actually absent before telling the user deletion
