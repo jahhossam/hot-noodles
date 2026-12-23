@@ -76,6 +76,16 @@ test("creator catalogue and thumbnails are protected, with owner preview access"
 
   const ownerThumbnail = await request("/media/library/library-video-a/thumbnail", { actor: "owner-1" });
   assert.equal(ownerThumbnail.response.status, 200);
+
+  const ownerSession = await request("/api/creators/owner-1/library/library-video-a/playback-sessions", {
+    actor: "owner-1", method: "POST",
+  });
+  assert.equal(ownerSession.response.status, 201);
+  const ownerPreview = await request(ownerSession.data.playbackPath, {
+    actor: "owner-1", headers: { Range: "bytes=0-15" },
+  });
+  assert.equal(ownerPreview.response.status, 206);
+  assert.equal(ownerPreview.data.length, 16);
 });
 
 test("playback is session-bound, supports Range, and suspension revokes future delivery", async () => {
