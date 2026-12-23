@@ -163,21 +163,33 @@ async function handle(request, response) {
       if (sessionId) {
         const session = getOwnedUploadSession(request, sessionId);
         if (session.state !== "created") throw new HttpError(409, "This upload session cannot accept another upload.");
-        const bytes = await readBody(request, MAX_UPLOAD_BYTES);
-        if (bytes.length !== session.expectedSize) {
-          throw new HttpError(400, "Uploaded byte count does not match expectedSize.");
+        // Reserve the session before awaiting the request stream so parallel PUTs cannot append bytes.
+        session.state = "receiving";
+        let bytes;
+        try {
+          bytes = await readBody(request, MAX_UPLOAD_BYTES);
+          if (bytes.length !== session.expectedSize) {
+            throw new HttpError(400, "Uploaded byte count does not match expectedSize.");
+          }
+          const result = storage.writeStagingObject(session.stagingKey, bytes, MAX_UPLOAD_BYTES);
+          if (result.size !== session.expectedSize) {
+            storage.deleteStagingObject(session.stagingKey);
+            session.state = "rejected";
+            throw new HttpError(400, "Staged byte count mismatch; staging data was discarded.");
+          }
+          session.state = "uploaded";
+          session.uploadedSize = result.size;
+          session.actualSha256 = sha256(bytes);
+          return sendJson(response, 200, {
+            sessionId,
+            state: session.state,
+            uploadedSize: session.uploadedSize,
+            checksumMatches: session.actualSha256 === session.expectedSha256,
+          });
+        } catch (error) {
+          if (session.state === "receiving") session.state = "created";
+          throw error;
         }
-        const result = storage.writeStagingObject(session.stagingKey, bytes, MAX_UPLOAD_BYTES);
-        if (result.size !== session.expectedSize) throw new HttpError(400, "Staged byte count mismatch.");
-        session.state = "uploaded";
-        session.uploadedSize = result.size;
-        session.actualSha256 = sha256(bytes);
-        return sendJson(response, 200, {
-          sessionId,
-          state: session.state,
-          uploadedSize: session.uploadedSize,
-          checksumMatches: session.actualSha256 === session.expectedSha256,
-        });
       }
     }
 
