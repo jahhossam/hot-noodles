@@ -95,6 +95,13 @@ test("health identifies the isolated in-memory mock and rejects no-auth protecte
   assert.equal(health.data.productionConnected, false);
   assert.match(health.data.storageProvider, /memory-adapter/);
 
+  const playerPage = await request("/__local/player?actor=member-1");
+  assert.equal(playerPage.response.status, 200);
+  assert.match(playerPage.data.toString(), /<video id="player" controls playsinline/);
+  assert.match(playerPage.data.toString(), /player\.src = session\.playbackPath/);
+  const invalidPlayer = await request("/__local/player?actor=unknown");
+  assert.equal(invalidPlayer.response.status, 400);
+
   const denied = await request("/api/creators/owner-1/library/catalogue");
   assert.equal(denied.response.status, 401);
 });
