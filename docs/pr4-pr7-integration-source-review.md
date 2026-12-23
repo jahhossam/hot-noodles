@@ -1,10 +1,10 @@
 # PR #4 / PR #7 combined integration — source review
 
-**Review target:** `integration/pr4-pr7-reconciled`  
-**Reviewed HEAD:** `209b5ed0ea086afc19c964581f8dc34c57943276`  
-**Related branches:** PR #4 `f5e617530b90efe722981952f2fa349e5bcaf890`; PR #7 `87d4eef50ab26cdb908238f04242fece50857244`  
-**Review type:** source-only review plus read-only inspection of the live Supabase catalog and privileges.  
-**Disposition:** **Do not merge or deploy yet.** No code changes were made to the integration branch during this review.
+**Initial review HEAD:** `209b5ed0ea086afc19c964581f8dc34c57943276`  
+**Current remediation HEAD:** `integration/pr4-pr7-reconciled` at `9878d43ead3c176cb08d6cff5038d84871a9d930`  
+**Related branches:** PR #4 and PR #7 remain open, draft and unmerged.  
+**Review type:** source-only review plus read-only inspection of the live Supabase catalog, default privileges and function ACLs.  
+**Disposition:** **Remediation is staged but unvalidated. Do not merge or deploy yet.**
 
 ## Executive result
 
@@ -86,24 +86,27 @@ If an invocation runs beyond the lease, a retry can claim a new token while the 
 
 ## Remediation staged on the integration branch (not yet validated)
 
-The following source corrections have now been staged on `integration/pr4-pr7-reconciled`:
+The following source corrections are staged on `integration/pr4-pr7-reconciled`:
 
-- Added `private.account_can_write(v_user_id)` checks to all 18 user-invoked write RPCs introduced by the PR #7 privacy/profile feature migrations: follow requests, featured posts, bulk profile actions, collections, social links and bio highlights. The helper is created in the subsequent account-deletion-lock migration, so the migration order must be preserved and the entire migration sequence must be applied before exposing the new UI.
-- Added explicit function ACLs for `private.can_read_media_object`, `private.initialize_post_image_unlock` and `private.boost_post_impl`; the existing `private.can_view_profile` helper already has explicit ACLs.
-- Made `public.profile_boost_totals` explicitly `security_invoker=true` and added an anonymous SELECT grant plus a `can_view_profile` RLS policy on `private.account_boost_totals`, so anonymous readers can only see totals for profiles that are public to them.
-- Added `profile-banners` to the account-deletion Storage cleanup inventory.
-- Added service-role RPC `renew_account_deletion_attempt` and renewal/fencing calls before Storage removal batches, post-deletion batches and Auth deletion.
+- Added `private.account_can_write(v_user_id)` checks to all 18 user-invoked write RPCs introduced by PR #7: follow requests, featured posts, bulk profile actions, collections, social links and bio highlights.
+- Follow-request RPC execution grants are now deferred until the account-deletion-lock migration creates `private.account_can_write`. This prevents the new RPCs from becoming callable during the intermediate migration state before the lock helper exists.
+- Audited the live `private` schema's function ACLs before the new anonymous schema-usage grant. The live catalog showed anonymous EXECUTE on the existing SECURITY DEFINER `private.boost_post_impl`; the privacy migration now revokes that path before granting schema USAGE. It also explicitly revokes anonymous access to the trigger-only `private.initialize_post_image_unlock`. Anonymous access remains intentional for `private.can_view_profile` and `private.can_read_media_object`; the account-deletion migration reasserts authenticated-only access for `private.boost_post_impl`.
+- Made `public.profile_boost_totals` explicitly `security_invoker=true` and added an anonymous SELECT grant plus a `can_view_profile` RLS policy on `private.account_boost_totals`.
+- Read-only inspection of live default privileges showed new `public` tables inherit `TRUNCATE`, `REFERENCES`, `TRIGGER` and `MAINTAIN` privileges for `anon` and `authenticated`. The staged migrations now revoke all privileges from `PUBLIC`, `anon` and `authenticated` on the six new tables (`follow_requests`, `profile_featured_posts`, `profile_collections`, `profile_collection_posts`, `profile_social_links`, `profile_bio_highlights`), then grant back only the required SELECT permissions. Their write paths remain the account-checked SECURITY DEFINER RPCs.
+- Added `profile-banners` to the account-deletion Storage cleanup inventory. The React upload path uses the matching owner-prefixed object-key format.
+- Added service-role RPC `renew_account_deletion_attempt` and lease renewal before each Storage removal batch, each post-deletion batch and final Auth deletion.
+- The migration-version collision is resolved: `media_upload_reservations` remains `20261223160000`; the Supabase CLI-generated accent preference migration is `20261223164958_profile_accent_preference.sql`.
 
-These are source-level corrections only. No migration was applied and no Edge Function was deployed. Static source inspection confirmed the expected 18 profile RPC lock checks and the presence of the ACL, view, bucket and lease-renewal changes. SQL execution, builds, tests and runtime behavior remain unverified. In particular, validate the forward reference from the earlier private-account migration to `private.account_can_write` when validating the complete ordered migration set.
+Static source inspection confirmed all 18 lock checks, the table ACL revocations, deferred follow-RPC grants, private-function ACL ordering, unique migration versions, banner cleanup and lease-renewal call sites. These are source-level corrections only. No migration was applied, no Edge Function deployed, and no tests, builds or runtime checks were run.
+
+The PL/pgSQL follow-request functions refer to `private.account_can_write`, which is created in the immediately following account-deletion-lock migration. Their EXECUTE grants are withheld until that helper exists. The full ordered migration set still needs isolated SQL validation before release.
 
 ## Required sequence before integration PR or release
 
-1. Fix all SECURITY DEFINER write RPCs so the account-deletion lock is enforced transactionally.
-2. Add `profile-banners` to account deletion and reconcile all user-owned Storage buckets.
-3. Tighten the `private` schema/function ACL plan and resolve the anonymous view privilege mismatch.
-4. Add deletion-worker lease renewal/fencing.
-5. Re-review the complete migration order, RLS policies, function grants and Edge Function behavior after those corrections.
-6. Only after the owner explicitly reopens testing, run the agreed verification suite. Do not merge or deploy without separate explicit authorization.
+1. Preserve the migration order: media cleanup, private-account visibility, account-deletion lock, then media-upload reservations and the profile feature migrations in timestamp order.
+2. Review the final combined React and SQL diff, including the six table ACL revocations and the private-schema function ACLs.
+3. Keep testing closed until the owner explicitly reopens it. Once reopened, validate the complete migration set in an isolated environment, run the agreed security/functional checks, then investigate the already-known PR #7 navigation E2E failure.
+4. Do not merge PR #4, PR #7 or an integration PR, apply hosted migrations, or deploy Edge Functions without separate explicit authorization.
 
 ## Verification boundary
 
