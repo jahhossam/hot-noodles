@@ -23,10 +23,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install FFmpeg for real-media integration smoke test
+      - name: Ensure FFmpeg is available for real-media integration smoke test
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes ffmpeg
+          if command -v ffmpeg >/dev/null 2>&1; then
+            ffmpeg -version | head -n 1
+          else
+            sudo apt-get update
+            sudo apt-get install --yes ffmpeg
+          fi
       - name: Run local authorization and HTTP tests
         run: node --test
         working-directory: private-media-local-poc
