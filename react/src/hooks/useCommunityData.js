@@ -100,7 +100,7 @@ async function loadCommunityView(user, view, searchTerm = '', page = 0, cachedFo
   let savedPageIds = null
   if (view === 'saved') {
     const { data: marks, error } = await supabase.from('bookmarks').select('post_id,created_at')
-      .eq('user_id', user.id).order('created_at', { ascending: false }).range(from, to)
+      .eq('user_id', user.id).order('created_at', { ascending: false }).order('post_id', { ascending: true }).range(from, to)
     if (error) throw error
     const ids = (marks || []).map(mark => mark.post_id)
     savedPageIds = ids
