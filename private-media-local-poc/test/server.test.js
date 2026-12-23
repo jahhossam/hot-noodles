@@ -2,10 +2,15 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const PORT = 4187;
 const BASE = `http://127.0.0.1:${PORT}`;
 let server;
+let fixtureDir;
+const streamedFixture = Buffer.from(Array.from({ length: 256 * 1024 }, (_, index) => index % 251));
 
 async function request(path, { actor, method = "GET", headers = {}, body } = {}) {
   const response = await fetch(BASE + path, {
@@ -34,16 +39,19 @@ async function waitForServer() {
 }
 
 before(async () => {
+  fixtureDir = await mkdtemp(join(tmpdir(), "hot-noodles-media-"));
+  await writeFile(join(fixtureDir, "landscape-720p-audio.mp4"), streamedFixture);
   server = spawn(process.execPath, ["src/server.js"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, PORT: String(PORT) },
+    env: { ...process.env, PORT: String(PORT), MEDIA_FIXTURE_DIR: fixtureDir },
     stdio: ["ignore", "pipe", "pipe"],
   });
   await waitForServer();
 });
 
-after(() => {
+after(async () => {
   server?.kill("SIGTERM");
+  if (fixtureDir) await rm(fixtureDir, { recursive: true, force: true });
 });
 
 test("health identifies the isolated in-memory mock and rejects no-auth protected access", async () => {
@@ -99,6 +107,24 @@ test("playback is session-bound, supports Range, and suspension revokes future d
   assert.equal(ranged.response.status, 206);
   assert.equal(ranged.data.length, 100);
   assert.equal(ranged.response.headers.get("content-range"), "bytes 0-99/262144");
+  assert.equal(ranged.response.headers.get("cache-control"), "private, no-store, max-age=0");
+  assert.deepEqual(ranged.data, streamedFixture.subarray(0, 100));
+
+  const head = await request(path, { actor: "member-1", method: "HEAD" });
+  assert.equal(head.response.status, 200);
+  assert.equal(head.response.headers.get("content-length"), String(streamedFixture.length));
+  assert.equal(head.data.length, 0);
+
+  const unsatisfiable = await request(path, {
+    actor: "member-1", headers: { Range: "bytes=999999-1000000" },
+  });
+  assert.equal(unsatisfiable.response.status, 416);
+  assert.equal(unsatisfiable.response.headers.get("content-range"), "bytes */262144");
+
+  const malformedMultiRange = await request(path, {
+    actor: "member-1", headers: { Range: "bytes=0-1,4-5" },
+  });
+  assert.equal(malformedMultiRange.response.status, 400);
 
   const stolen = await request(path, { actor: "owner-2" });
   assert.equal(stolen.response.status, 404);
