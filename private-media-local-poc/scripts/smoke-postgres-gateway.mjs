@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import net from "node:net";
+import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
 
@@ -9,6 +10,16 @@ const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is required for the PostgreSQL gateway smoke test.");
 
 const pool = new Pool({ connectionString: databaseUrl, max: 4 });
+const memberId = randomUUID();
+const creatorId = randomUUID();
+const publishableKey = "sb_publishable_local_gateway_smoke_key";
+function testBearer(subject) {
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return [encode({ alg: "HS256", typ: "JWT" }), encode({
+    sub: subject, aud: "authenticated", role: "authenticated",
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  }), "local-test-signature"].join(".");
+}
 const gatewayUrl = new URL(databaseUrl);
 gatewayUrl.username = "private_media_gateway_login";
 gatewayUrl.password = "ci-only-private-media-gateway-password";
@@ -39,7 +50,12 @@ async function startGateway(port) {
       ACCESS_REPOSITORY: "postgres",
       DATABASE_URL: gatewayUrl.toString(),
       DATABASE_ROLE: "private_media_gateway",
-      SUPABASE_AUTH_MODE: "false",
+      SUPABASE_AUTH_MODE: "true",
+      SUPABASE_AUTH_TEST_STUB: "true",
+      SUPABASE_AUTH_URL: "http://127.0.0.1:" + port,
+      SUPABASE_PUBLISHABLE_KEY: publishableKey,
+      PRIVATE_MEDIA_TEST_CREATOR_ID: creatorId,
+      PRIVATE_MEDIA_TEST_MEMBER_ID: memberId,
       MEDIA_FIXTURE_DIR: "",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -77,7 +93,8 @@ async function stopGateway() {
 
 try {
   await pool.query(await readFile("scripts/postgres-local-schema.sql", "utf8"));
-  await pool.query(await readFile("scripts/postgres-local-seed.sql", "utf8"));
+  await pool.query("INSERT INTO auth.users (id) VALUES ($1), ($2) ON CONFLICT (id) DO NOTHING", [memberId, creatorId]);
+  await pool.query("INSERT INTO private_media.creator_memberships (member_id, creator_id, status, started_at, expires_at) VALUES ($1, $2, 'active', now() - interval '1 day', now() + interval '30 days') ON CONFLICT (member_id, creator_id) DO UPDATE SET status='active', started_at=EXCLUDED.started_at, expires_at=EXCLUDED.expires_at", [memberId, creatorId]);
   await pool.query(`
     DO $login_role$
     BEGIN
@@ -89,14 +106,14 @@ try {
     ALTER ROLE private_media_gateway_login LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'ci-only-private-media-gateway-password';
     GRANT private_media_gateway TO private_media_gateway_login;
   `);
-  await pool.query("DELETE FROM private_media.playback_sessions WHERE viewer_id = $1 AND creator_id = $2", ["member-1", "owner-1"]);
+  await pool.query("DELETE FROM private_media.playback_sessions WHERE viewer_id = $1 AND creator_id = $2", [memberId, creatorId]);
 
   const port = await freePort();
   let base = await startGateway(port);
 
-  const create = await fetch(base + "/api/creators/owner-1/library/library-video-a/playback-sessions", {
+  const create = await fetch(base + `/api/creators/${creatorId}/library/library-video-a/playback-sessions`, {
     method: "POST",
-    headers: { "X-Demo-User": "member-1" },
+    headers: { Authorization: "Bearer " + testBearer(memberId), apikey: publishableKey },
   });
   await expectStatus(create, 201);
   const created = await create.json();
@@ -116,9 +133,9 @@ try {
   assert.equal(firstRange.headers.get("content-range"), "bytes 0-31/262144");
   assert.equal((await firstRange.arrayBuffer()).byteLength, 32);
 
-  const suspend = await fetch(base + "/api/creators/owner-1/memberships/member-1/suspend", {
+  const suspend = await fetch(base + `/api/creators/${creatorId}/memberships/${memberId}/suspend`, {
     method: "POST",
-    headers: { "X-Demo-User": "owner-1" },
+    headers: { Authorization: "Bearer " + testBearer(creatorId), apikey: publishableKey },
   });
   await expectStatus(suspend, 200);
   const denied = await fetch(base + mediaPath, {
@@ -137,10 +154,11 @@ try {
   await stopGateway();
   await pool.query(
     "DELETE FROM private_media.playback_sessions WHERE viewer_id = $1 AND creator_id = $2",
-    ["member-1", "owner-1"],
+    [memberId, creatorId],
   ).catch(() => {});
   await pool.query(
-    "UPDATE private_media.creator_memberships SET status='active', suspended_at=NULL, revoked_at=NULL, updated_at=now() WHERE member_id='member-1' AND creator_id='owner-1'",
+    "UPDATE private_media.creator_memberships SET status='active', suspended_at=NULL, revoked_at=NULL, updated_at=now() WHERE member_id=$1 AND creator_id=$2",
+    [memberId, creatorId],
   ).catch(() => {});
   await pool.end();
 }

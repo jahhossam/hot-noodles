@@ -15,8 +15,8 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
   const gatewayPool = new Pool({ connectionString: gatewayUrl.toString(), max: 8 });
   const schema = "private_media";
   const now = "2026-12-23T12:00:00.000Z";
-  const memberId = "member-" + randomUUID();
-  const creatorId = "creator-" + randomUUID();
+  const memberId = randomUUID();
+  const creatorId = randomUUID();
   const assetId = "asset-" + randomUUID();
   const sessionId = randomUUID();
   const cookieHash = "ab".repeat(32);
@@ -135,6 +135,11 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
       gateway_delete: false,
       forced_rls: true,
     });
+
+    await pool.query(
+      "INSERT INTO auth.users (id) VALUES ($1), ($2) ON CONFLICT (id) DO NOTHING",
+      [memberId, creatorId],
+    );
 
     await pool.query(
       `INSERT INTO private_media.creator_memberships

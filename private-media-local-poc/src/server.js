@@ -4,6 +4,7 @@ import { createSupabaseAuthVerifier, readSupabaseBearerToken } from "./supabase-
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { assets, FIXED_NOW, identities, memberships, storageSeed, creatorProfiles, creatorLibraryCatalogue } from "./fixtures.js";
 import { FileFixtureStorageAdapter, MemoryStorageAdapter } from "./storage.js";
+import { SupabaseStorageAdapter } from "./supabase-storage.js";
 import { createInMemoryAccessRepository } from "./access-repository.js";
 import { PostgresAccessRepository } from "./postgres-access-repository.js";
 import {
@@ -37,10 +38,40 @@ const MAX_REPORTS = 2000;
 let auditSequence = 0;
 const MAX_AUDIT_EVENTS = 5000;
 const memoryStorage = new MemoryStorageAdapter(storageSeed);
-const storage = new FileFixtureStorageAdapter(memoryStorage, {
-  directory: process.env.MEDIA_FIXTURE_DIR || null,
-  objects: { "fixture/creator-library/library-video-a": "landscape-720p-audio-normalized.mp4" },
-});
+const libraryObjectKey = process.env.PRIVATE_MEDIA_STORAGE_OBJECT_KEY || "fixture/creator-library/library-video-a";
+const storage = process.env.STORAGE_ADAPTER === "supabase"
+  ? new SupabaseStorageAdapter({
+      supabaseUrl: process.env.SUPABASE_URL,
+      secretKey: process.env.SUPABASE_STORAGE_SECRET_KEY,
+      bucket: process.env.SUPABASE_STORAGE_BUCKET,
+    })
+  : new FileFixtureStorageAdapter(memoryStorage, {
+      directory: process.env.MEDIA_FIXTURE_DIR || null,
+      objects: { [libraryObjectKey]: "landscape-720p-audio-normalized.mp4" },
+    });
+const libraryAssetFixture = assets.find((asset) => asset.id === "library-video-a");
+if (libraryAssetFixture) libraryAssetFixture.objectKey = libraryObjectKey;
+const postgresTestCreatorId = process.env.PRIVATE_MEDIA_TEST_CREATOR_ID || null;
+if (postgresTestCreatorId) {
+  if (!SUPABASE_AUTH_TEST_STUB || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(postgresTestCreatorId)) {
+    throw new Error("PRIVATE_MEDIA_TEST_CREATOR_ID is allowed only with the local Auth test stub and a valid UUID.");
+  }
+  identities.add(postgresTestCreatorId);
+  const testMemberId = process.env.PRIVATE_MEDIA_TEST_MEMBER_ID || null;
+  if (!testMemberId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(testMemberId)) {
+    throw new Error("PRIVATE_MEDIA_TEST_MEMBER_ID must be a UUID in the local Auth test environment.");
+  }
+  identities.add(testMemberId);
+  const testAsset = assets.find((asset) => asset.id === "library-video-a");
+  const testCatalogueEntry = creatorLibraryCatalogue.get("library-video-a");
+  if (!testAsset || !testCatalogueEntry) throw new Error("PostgreSQL smoke-test media fixture is unavailable.");
+  testAsset.ownerId = postgresTestCreatorId;
+  testCatalogueEntry.creatorId = postgresTestCreatorId;
+  creatorProfiles.set(postgresTestCreatorId, {
+    ...creatorProfiles.get("owner-1"),
+    creatorId: postgresTestCreatorId,
+  });
+}
 const assetById = new Map(assets.map((asset) => [asset.id, asset]));
 let databasePool = null;
 const accessRepository = await (async () => {
@@ -382,8 +413,11 @@ async function handle(request, response) {
       }
       try {
         const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+        const knownFixtureIdentity = ["member-1", "expired-member-1"].includes(claims.sub);
+        const uuidTestIdentity = typeof claims.sub === "string" &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(claims.sub);
         if (typeof claims.sub !== "string" || claims.exp <= Math.floor(Date.now() / 1000) ||
-            !["member-1", "expired-member-1"].includes(claims.sub)) {
+            (!knownFixtureIdentity && !uuidTestIdentity)) {
           return sendJson(response, 401, { error: "Expired or unknown local test identity." });
         }
         return sendJson(response, 200, {
@@ -1274,7 +1308,7 @@ async function handle(request, response) {
         const mediaPath = /^\/media\/(?:view-once\/([^/]+)|library\/([^/]+)(?:\/(?:sessions|downloads)\/[^/]+)?)$/.exec(pathname);
         const assetId = mediaPath ? (mediaPath[1] || mediaPath[2]) : null;
         const asset = assetId ? assetById.get(assetId) : null;
-        const metadata = asset ? storage.getMetadata(asset.objectKey) : null;
+        const metadata = asset && !error.contentSize ? await storage.getObjectMetadata(asset.objectKey) : null;
         const contentSize = error.contentSize || metadata?.size;
         if (contentSize) {
           response.writeHead(416, {

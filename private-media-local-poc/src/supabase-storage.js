@@ -1,0 +1,103 @@
+import { Readable } from "node:stream";
+
+function encodeObjectPath(value) {
+  if (typeof value !== "string" || !value || value.startsWith("/") ||
+      value.split("/").some(part => !part || part === "." || part === "..")) {
+    throw new Error("Storage object key must be a normalized relative path.");
+  }
+  return value.split("/").map(encodeURIComponent).join("/");
+}
+
+export class SupabaseStorageAdapter {
+  #base;
+  #bucket;
+  #key;
+  #fetch;
+
+  constructor({ supabaseUrl, secretKey, bucket, fetchImpl = fetch }) {
+    if (!supabaseUrl || !secretKey || !bucket) {
+      throw new Error("SUPABASE_URL, SUPABASE_STORAGE_SECRET_KEY and SUPABASE_STORAGE_BUCKET are required.");
+    }
+    const base = new URL(supabaseUrl);
+    if (base.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(base.hostname)) {
+      throw new Error("Supabase Storage URL must use HTTPS.");
+    }
+    this.#base = base.origin + "/storage/v1/object";
+    this.#bucket = bucket;
+    this.#key = secretKey;
+    this.#fetch = fetchImpl;
+  }
+
+  #url(key, authenticated = true) {
+    return this.#base + (authenticated ? "/authenticated/" : "/") + encodeURIComponent(this.#bucket) + "/" + encodeObjectPath(key);
+  }
+
+  #headers(extra = {}) {
+    return { apikey: this.#key, Authorization: "Bearer " + this.#key, ...extra };
+  }
+
+  async uploadFile(key, bytes, contentType = "application/octet-stream") {
+    const response = await this.#fetch(this.#url(key, false), {
+      method: "POST",
+      headers: this.#headers({ "Content-Type": contentType, "x-upsert": "false" }),
+      body: bytes,
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error("Supabase Storage upload failed (" + response.status + "): " + (await response.text()).slice(0, 500));
+  }
+
+  async deleteObject(key) {
+    const response = await this.#fetch(this.#url(key, false), {
+      method: "DELETE",
+      headers: this.#headers(),
+      cache: "no-store",
+    });
+    if (!response.ok && response.status !== 404) {
+      throw new Error("Supabase Storage delete failed (" + response.status + ").");
+    }
+  }
+
+  async getObjectMetadata(key) {
+    const response = await this.#fetch(this.#url(key), {
+      method: "HEAD",
+      headers: this.#headers(),
+      cache: "no-store",
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("Supabase Storage metadata request failed (" + response.status + ").");
+    const size = Number(response.headers.get("content-length"));
+    if (!Number.isSafeInteger(size) || size < 0) throw new Error("Supabase Storage did not return a valid Content-Length.");
+    return { size, contentType: response.headers.get("content-type") || "application/octet-stream" };
+  }
+
+  async createReadStream(key, { start, end, partial = false, highWaterMark = 64 * 1024 } = {}) {
+    const controller = new AbortController();
+    const headers = this.#headers();
+    if (partial && Number.isSafeInteger(start) && Number.isSafeInteger(end)) {
+      headers.Range = "bytes=" + start + "-" + end;
+    }
+    let response;
+    try {
+      response = await this.#fetch(this.#url(key), {
+        method: "GET",
+        headers,
+        signal: controller.signal,
+        cache: "no-store",
+      });
+    } catch (error) {
+      controller.abort();
+      throw error;
+    }
+    const expectedPartial = partial;
+    if (response.status !== (expectedPartial ? 206 : 200) || !response.body) {
+      const status = response.status;
+      await response.body?.cancel().catch(() => {});
+      controller.abort();
+      throw new Error("Supabase Storage stream returned unexpected status " + status + ".");
+    }
+    const stream = Readable.fromWeb(response.body, { highWaterMark });
+    stream.once("close", () => controller.abort());
+    stream.once("error", () => controller.abort());
+    return stream;
+  }
+}
