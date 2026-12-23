@@ -1084,22 +1084,25 @@ async function handle(request, response) {
         }
         if (!storage.getMetadata(asset.objectKey)) throw new HttpError(409, "Validated storage object is no longer available.");
 
-        if (asset.product === "view_once") {
-          const activeCount = assets.filter((item) =>
-            item.ownerId === actor &&
-            item.product === "view_once" &&
-            item.lifecycleState === "published" &&
-            !item.removedAt &&
-            item.expiresAt &&
-            item.expiresAt > FIXED_NOW
-          ).length;
-          if (activeCount >= 6) throw new HttpError(409, "An owner can have at most six active View Once clips.");
-        }
-
-        asset.publishedAt = new Date(FIXED_NOW);
-        asset.expiresAt = asset.product === "view_once"
+        const publishedAt = new Date(FIXED_NOW);
+        const expiresAt = asset.product === "view_once"
           ? new Date(FIXED_NOW.getTime() + 12 * 60 * 60 * 1000)
           : null;
+        if (asset.product === "view_once") {
+          let statusId = viewOnceStatuses.get(actor);
+          if (!statusId) {
+            statusId = "view-once-status:" + actor;
+            await viewOnceRepository.createStatus({ statusId, ownerId: actor, now: publishedAt.toISOString() });
+            viewOnceStatuses.set(actor, statusId);
+          }
+          const publishedClip = await viewOnceRepository.publishClip({
+            statusId, ownerId: actor, clipId: asset.id, objectKey: asset.objectKey,
+            durationMs: (asset.durationSeconds || 10) * 1000, publishedAt: publishedAt.toISOString(),
+          });
+          if (!publishedClip) throw new HttpError(409, "View Once status is unavailable.");
+        }
+        asset.publishedAt = publishedAt;
+        asset.expiresAt = expiresAt;
         asset.lifecycleState = "published";
         return sendJson(response, 200, {
           assetId: asset.id,
