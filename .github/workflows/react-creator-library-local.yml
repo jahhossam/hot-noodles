@@ -1,0 +1,80 @@
+name: React Creator Library Local Auth
+
+on:
+  pull_request:
+    paths:
+      - 'react/src/app/router.jsx'
+      - 'react/src/pages/CreatorLibraryLocalPage.*'
+      - 'react/vite.config.js'
+      - 'react/tests/creator-library-local.spec.js'
+      - 'react/playwright.creator-library.config.js'
+      - 'private-media-local-poc/src/**'
+      - '.github/workflows/react-creator-library-local.yml'
+  push:
+    branches:
+      - feature/react-creator-library-player
+    paths:
+      - 'react/src/app/router.jsx'
+      - 'react/src/pages/CreatorLibraryLocalPage.*'
+      - 'react/vite.config.js'
+      - 'react/tests/creator-library-local.spec.js'
+      - 'react/playwright.creator-library.config.js'
+      - 'private-media-local-poc/src/**'
+      - '.github/workflows/react-creator-library-local.yml'
+
+jobs:
+  local-player:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: react/package-lock.json
+      - name: Install React dependencies
+        working-directory: react
+        run: npm ci
+      - name: Install Playwright and Google Chrome
+        working-directory: react
+        run: |
+          npm install --no-save @playwright/test@1.56.1
+          npx playwright install --with-deps chrome
+      - name: Build React production bundle
+        working-directory: react
+        env:
+          VITE_SUPABASE_URL: https://localauth12345678901.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_test_key
+        run: npm run build
+      - name: Confirm demo identity header is absent from production output
+        working-directory: react
+        run: |
+          if grep -R -n 'X-Demo-User\|member-1\|__local/creator-library' dist; then
+            echo 'Local mock implementation leaked into the production bundle.'
+            exit 1
+          fi
+      - name: Ensure FFmpeg is available for a real synthetic MP4 fixture
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1; then
+            ffmpeg -version | head -n 1
+          else
+            sudo apt-get update
+            sudo apt-get install --yes ffmpeg
+          fi
+      - name: Retrieve the pinned isolated mock source
+        run: |
+          git fetch --no-tags origin a114f0dac30483efb5bbf6f05277679eebd4bc79
+          git archive a114f0dac30483efb5bbf6f05277679eebd4bc79 private-media-local-poc | tar -x
+      - name: Run isolated gateway and Supabase Auth contract tests
+        working-directory: private-media-local-poc
+        run: node --test
+      - name: Generate and normalize playable synthetic media
+        working-directory: private-media-local-poc
+        run: |
+          npm run fixtures:media
+          npm run fixtures:normalize
+      - name: Test cookie-authenticated local Creator Library player
+        working-directory: react
+        env:
+          CI: 'true'
+        run: npx playwright test --config=playwright.creator-library.config.js
