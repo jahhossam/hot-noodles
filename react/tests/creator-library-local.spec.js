@@ -28,7 +28,7 @@ test.beforeEach(async ({ page }) => {
       user_metadata: {},
       created_at: '2026-01-01T00:00:00.000Z',
     }
-    localStorage.setItem('sb-localauth123456789012-auth-token', JSON.stringify({
+    localStorage.setItem('sb-localauth12345678901-auth-token', JSON.stringify({
       access_token: token,
       token_type: 'bearer',
       expires_in: 3600,
@@ -50,7 +50,7 @@ test('Supabase Auth verified identity exchanges for a path-scoped HttpOnly cooki
   await page.goto('/#/__local/creator-library/owner-1')
   console.log('LOCAL_AUTH_STORAGE', JSON.stringify(await page.evaluate(() => ({
     keys: Object.keys(localStorage),
-    hasSession: Boolean(localStorage.getItem('sb-localauth123456789012-auth-token')),
+    hasSession: Boolean(localStorage.getItem('sb-localauth12345678901-auth-token')),
   }))))
 
   await expect(page.getByRole('heading', { name: 'Creator Library' })).toBeVisible()
