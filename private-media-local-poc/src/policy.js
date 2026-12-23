@@ -40,16 +40,16 @@ export function authorizeCreatorLibrary({ actor, asset, operation, now = FIXED_N
   if (asset.product !== "creator_library" || asset.removedAt || !asset.publishedAt) {
     throw new HttpError(404, "Media not found.");
   }
-  // The creator owns the media and may preview/manage it without purchasing
-  // their own membership. Download permission is still controlled separately.
+  if (operation === "download" && !asset.downloadsEnabled) {
+    throw new HttpError(403, "Downloads are disabled for this video.");
+  }
+  // The creator may preview/manage their own media without purchasing
+  // a membership. Download permission remains enforced above.
   if (actor === asset.ownerId) return null;
 
   const membership = memberships.get(`${actor}:${asset.ownerId}`);
   if (getMembershipState(membership, now) !== "active") {
     throw new HttpError(403, "An active, unexpired membership for this creator is required.");
-  }
-  if (operation === "download" && !asset.downloadsEnabled) {
-    throw new HttpError(403, "Downloads are disabled for this video.");
   }
   return membership;
 }
