@@ -1,8 +1,14 @@
 -- Durable account-deletion lock.
 -- A service-side timestamp freezes authenticated writes while account cleanup is pending.
 
-alter table public.profiles
-  add column if not exists account_deletion_requested_at timestamptz;
+create table if not exists public.account_deletion_locks (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  requested_at timestamptz not null default now()
+);
+
+alter table public.account_deletion_locks enable row level security;
+revoke all on table public.account_deletion_locks from public, anon, authenticated;
+grant all on table public.account_deletion_locks to service_role;
 
 create or replace function private.account_can_write(p_user_id uuid)
 returns boolean
@@ -16,7 +22,11 @@ as $$
     select 1
     from public.profiles p
     where p.id = p_user_id
-      and p.account_deletion_requested_at is null
+      and not exists (
+        select 1
+        from public.account_deletion_locks l
+        where l.user_id = p.id
+      )
   );
 $$;
 
