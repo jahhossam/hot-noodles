@@ -1,9 +1,9 @@
 # PR #4 / PR #7 — Isolated Validation Runbook
 
-**Status:** Prepared only; not executed  
+**Status:** Database-only validation executed against approved `peopleknow`; React/browser and Edge Function validation remain outstanding  
 **Date:** 2026-12-23  
 **Integration branch:** `integration/pr4-pr7-reconciled`  
-**Current integration source HEAD:** `78986a73ec2eed378838f67fc31e45bd2caadbc5`  
+**Current integration source HEAD after validation fixes:** `47b4d0d85d0cf7df146f368efeafdf16cac33d5f`  
 **Scope:** Validate the combined PR #4 / PR #7 database and React changes after the owner explicitly reopens testing and an isolated environment is approved.
 
 ## 1. Hard stop conditions
@@ -117,12 +117,15 @@ A failed migration or authorization scenario blocks release. Do not merge PR #4 
 | Item | State |
 |---|---|
 | Migration collisions and dependency order reconciled | Complete |
-| Integration source remediation staged | Complete, unvalidated |
-| Static scan of 15 migrations / 23 SECURITY DEFINER functions | Complete; all 23 set empty search_path |
-| Dedicated isolated Supabase project | Not identified |
-| Isolated project cost/approval | Not obtained |
-| Testing explicitly reopened | No |
-| SQL migration validation | Not run |
-| React functional validation | Not run |
-| Edge Function validation | Not run |
+| Integration source remediation | Updated with defects found during validation; unmerged |
+| Schema-only baseline in isolated `peopleknow` | Complete; no production rows copied |
+| Isolated project approval/cost | Owner-approved existing project; no new project/branch or paid resource |
+| Testing explicitly reopened | Yes |
+| 15 staged SQL migrations | Applied successfully in documented order |
+| Database authorization checks | Executed; see `docs/pr4-pr7-peopleknow-validation-report.md` |
+| Private profile/follow lifecycle checks | Executed; passed after policy fix |
+| Account-deletion/media cleanup checks | Executed; passed |
+| React functional/build validation | Not run; current workflow requires a PR to `main`, and no integration PR was opened |
+| Edge Function validation | Not run; no functions deployed |
+| Outstanding security note | `private.media_upload_reservations` RLS disabled; client table privileges revoked; hardening SQL documented, not applied |
 | Merge/deploy/production changes | Not authorized |
