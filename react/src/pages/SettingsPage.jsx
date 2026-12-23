@@ -1,4 +1,58 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useAuth } from '../contexts/AuthContext'
+import { supabase } from '../lib/supabase'
+
 export default function SettingsPage({ profile, displayName, onEditProfile, onSignOut }) {
+  const { user, refreshProfile } = useAuth()
+  const queryClient = useQueryClient()
+  const privacyReady = typeof profile?.is_private === 'boolean'
+
+  const requestsQuery = useQuery({
+    queryKey: ['follow-requests', user?.id],
+    enabled: Boolean(user?.id && privacyReady),
+    queryFn: async () => {
+      const { data: requests, error } = await supabase.from('follow_requests')
+        .select('id,requester_id,created_at')
+        .eq('recipient_id', user.id).eq('status', 'pending')
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      if (!requests?.length) return []
+      const ids = [...new Set(requests.map(item => item.requester_id))]
+      const { data: profiles, error: profilesError } = await supabase.from('profiles')
+        .select('id,username,display_name,avatar_url').in('id', ids)
+      if (profilesError) throw profilesError
+      const byId = new Map((profiles || []).map(item => [item.id, item]))
+      return requests.map(item => ({ ...item, requester: byId.get(item.requester_id) || null }))
+    },
+    staleTime: 10_000,
+  })
+
+  const privacyMutation = useMutation({
+    mutationFn: async nextValue => {
+      const { error } = await supabase.from('profiles').update({ is_private: nextValue })
+        .eq('id', user.id)
+      if (error) throw error
+    },
+    onSuccess: async () => {
+      await refreshProfile(user)
+      await queryClient.invalidateQueries()
+    },
+  })
+
+  const requestMutation = useMutation({
+    mutationFn: async ({ id, accept }) => {
+      const { error } = await supabase.rpc('respond_follow_request', {
+        p_request_id: id,
+        p_accept: accept,
+      })
+      if (error) throw error
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['follow-requests', user.id] })
+      await queryClient.invalidateQueries()
+    },
+  })
+
   return <section className="hn-settings-page" aria-labelledby="hn-settings-title">
     <header className="hn-settings-heading">
       <span className="hn-page-kicker">YOUR ACCOUNT</span>
@@ -15,6 +69,37 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
         <button type="button" onClick={onEditProfile}>Edit profile</button>
       </div>
     </section>
+    <section className="hn-settings-section" aria-labelledby="hn-settings-privacy-title">
+      <div className="hn-settings-section-heading">
+        <div><h2 id="hn-settings-privacy-title">Account privacy</h2><p>Choose who can see your published moments.</p></div>
+      </div>
+      {privacyReady ? <label className="hn-privacy-control">
+        <span className="hn-privacy-copy"><strong>Private account</strong><small>Only approved followers can see your published moments. New followers must request approval.</small></span>
+        <input type="checkbox" checked={Boolean(profile.is_private)} disabled={privacyMutation.isPending}
+          onChange={event => privacyMutation.mutate(event.target.checked)} />
+        <span className="hn-privacy-switch" aria-hidden="true" />
+      </label> : <p className="hn-settings-note">Privacy controls will appear after the account-privacy database migration is installed.</p>}
+      {privacyMutation.isError && <p className="hn-settings-error">{privacyMutation.error.message || 'Could not update account privacy.'}</p>}
+    </section>
+    {privacyReady && <section className="hn-settings-section" aria-labelledby="hn-follow-requests-title">
+      <div className="hn-settings-section-heading">
+        <div><h2 id="hn-follow-requests-title">Follow requests</h2><p>Approve or decline people who want to follow your private account.</p></div>
+      </div>
+      {requestsQuery.isLoading ? <p className="hn-settings-note">Loading requests…</p>
+        : requestsQuery.isError ? <p className="hn-settings-error">{requestsQuery.error.message || 'Could not load follow requests.'}</p>
+        : requestsQuery.data?.length ? <div className="hn-follow-request-list">
+          {requestsQuery.data.map(item => {
+            const name = item.requester?.display_name || item.requester?.username || 'Member'
+            return <article className="hn-follow-request" key={item.id}>
+              <div className="hn-follow-request-avatar">{item.requester?.avatar_url ? <img src={item.requester.avatar_url} alt="" /> : <span>{name.slice(0,1).toUpperCase()}</span>}</div>
+              <div className="hn-follow-request-copy"><strong>{name}</strong><small>{item.requester?.username ? `@${item.requester.username}` : 'Hot-noodles member'}</small></div>
+              <button type="button" className="hn-request-accept" disabled={requestMutation.isPending} onClick={() => requestMutation.mutate({ id: item.id, accept: true })}>Accept</button>
+              <button type="button" className="hn-request-decline" disabled={requestMutation.isPending} onClick={() => requestMutation.mutate({ id: item.id, accept: false })}>Decline</button>
+            </article>
+          })}
+        </div> : <p className="hn-settings-note">No pending follow requests.</p>}
+      {requestMutation.isError && <p className="hn-settings-error">{requestMutation.error.message || 'Could not update this request.'}</p>}
+    </section>}
     <section className="hn-settings-section" aria-labelledby="hn-settings-access-title">
       <div className="hn-settings-section-heading"><div><h2 id="hn-settings-access-title">Account access</h2><p>End your current session on this device.</p></div></div>
       <button type="button" className="hn-settings-signout" onClick={onSignOut}>Sign out</button>
