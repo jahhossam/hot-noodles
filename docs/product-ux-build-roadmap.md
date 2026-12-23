@@ -350,7 +350,7 @@ These items are intentionally postponed until the dedicated administrator consol
 - Activate staged migrations/functions only through an explicitly approved rollout.
 - Prepare production release and rollback procedures.
 
-- [Private Media — RLS and Authorization Policy Matrix](private-media-rls-authorization-policy-matrix.md) — proposed per-relation grants, RLS, API and Storage authorization, reconciled against the live Supabase project.
+- [Private Media — RLS and Authorization Policy Matrix](private-media-authorization-matrix.md) — proposed per-relation grants, RLS, API and Storage authorization, reconciled against the live Supabase project.
 
 ## 4. Prioritization rules
 
