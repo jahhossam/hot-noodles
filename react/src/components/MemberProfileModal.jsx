@@ -366,6 +366,21 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
             <div className="member-profile-identity">
               <strong>{data.profile.display_name || data.profile.username || 'Member'}</strong>
               <span>{data.profile.username ? `@${data.profile.username}` : 'Hot-noodles member'}</span>
+              {data.badges?.length > 0 && <div className="member-profile-badges" aria-label="Official profile badges">
+                {data.badges.map(badge => {
+                  const labels = {
+                    verified: { title: 'Verified', description: 'Identity verified by Hot-noodles' },
+                    creator: { title: 'Creator', description: 'Recognised Hot-noodles creator' },
+                    early_member: { title: 'Early member', description: 'Early Hot-noodles community member' },
+                  }
+                  const details = labels[badge.badge_key]
+                  if (!details) return null
+                  return <span key={badge.id} className={`member-profile-badge member-profile-badge-${badge.badge_key}`} title={details.description}>
+                    {badge.badge_key === 'verified' && <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3.1 3.1L13 4.8" /></svg>}
+                    {details.title}
+                  </span>
+                })}
+              </div>}
             </div>
           </div>
           {data.profile.bio && <p className="member-profile-bio">{data.profile.bio}</p>}
