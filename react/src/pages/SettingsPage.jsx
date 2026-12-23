@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
@@ -5,6 +6,13 @@ import { supabase } from '../lib/supabase'
 export default function SettingsPage({ profile, displayName, onEditProfile, onSignOut }) {
   const { user, refreshProfile } = useAuth()
   const queryClient = useQueryClient()
+  const [nextEmail, setNextEmail] = useState('')
+  const [emailFeedback, setEmailFeedback] = useState('')
+  const [emailError, setEmailError] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [passwordFeedback, setPasswordFeedback] = useState('')
+  const [passwordError, setPasswordError] = useState('')
   const privacyReady = typeof profile?.is_private === 'boolean'
   const themeReady = ['system', 'light', 'dark'].includes(profile?.theme_preference)
   const accentReady = ['red', 'violet', 'blue', 'emerald', 'amber'].includes(profile?.accent_preference)
@@ -68,6 +76,30 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
     onSuccess: async () => { await refreshProfile(user) },
   })
 
+  const emailMutation = useMutation({
+    mutationFn: async () => {
+      const normalizedEmail = nextEmail.trim().toLowerCase()
+      if (!normalizedEmail || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) throw new Error('Enter a valid email address.')
+      if (normalizedEmail === String(user?.email || '').toLowerCase()) throw new Error('That is already your current email address.')
+      const { data, error } = await supabase.auth.updateUser({ email: normalizedEmail })
+      if (error) throw error
+      return data
+    },
+    onSuccess: () => { setNextEmail(''); setEmailError(''); setEmailFeedback('Email change requested. Follow the confirmation instructions before the new address becomes active.') },
+    onError: error => { setEmailFeedback(''); setEmailError(error.message || 'Could not request an email change.') },
+  })
+
+  const passwordMutation = useMutation({
+    mutationFn: async () => {
+      if (newPassword.length < 8) throw new Error('Use at least 8 characters for your new password.')
+      if (newPassword !== confirmPassword) throw new Error('The password confirmation does not match.')
+      const { data, error } = await supabase.auth.updateUser({ password: newPassword })
+      if (error) throw error
+      return data
+    },
+    onSuccess: () => { setNewPassword(''); setConfirmPassword(''); setPasswordError(''); setPasswordFeedback('Password updated successfully.') },
+    onError: error => { setPasswordFeedback(''); setPasswordError(error.message || 'Could not update your password.') },
+  })
   const requestMutation = useMutation({
     mutationFn: async ({ id, accept }) => {
       const { error } = await supabase.rpc('respond_follow_request', {
@@ -197,6 +229,25 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
         </div> : <p className="hn-settings-note">No pending follow requests.</p>}
       {requestMutation.isError && <p className="hn-settings-error">{requestMutation.error.message || 'Could not update this request.'}</p>}
     </section>}
+    <section className="hn-settings-section" aria-labelledby="hn-settings-security-title">
+      <div className="hn-settings-section-heading"><div><h2 id="hn-settings-security-title">Sign-in &amp; security</h2><p>Manage the email address and password used to access your account.</p></div></div>
+      <form className="hn-settings-security-form" onSubmit={event => { event.preventDefault(); setEmailFeedback(""); setEmailError(""); emailMutation.mutate() }}>
+        <label className="hn-settings-field"><span>Current email</span><input type="email" value={user?.email || ""} readOnly disabled /></label>
+        <label className="hn-settings-field"><span>New email address</span><input type="email" autoComplete="email" value={nextEmail} onChange={event => setNextEmail(event.target.value)} placeholder="name@example.com" required /></label>
+        <button type="submit" disabled={emailMutation.isPending || !nextEmail.trim()}>{emailMutation.isPending ? "Requesting…" : "Change email"}</button>
+        {emailFeedback && <p className="hn-settings-success" role="status">{emailFeedback}</p>}
+        {emailError && <p className="hn-settings-error" role="alert">{emailError}</p>}
+      </form>
+      <div className="hn-settings-security-divider" />
+      <form className="hn-settings-security-form" onSubmit={event => { event.preventDefault(); setPasswordFeedback(""); setPasswordError(""); passwordMutation.mutate() }}>
+        <label className="hn-settings-field"><span>New password</span><input type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="At least 8 characters" required /></label>
+        <label className="hn-settings-field"><span>Confirm new password</span><input type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} placeholder="Enter the new password again" required /></label>
+        <button type="submit" disabled={passwordMutation.isPending || !newPassword || !confirmPassword}>{passwordMutation.isPending ? "Updating…" : "Update password"}</button>
+        {passwordFeedback && <p className="hn-settings-success" role="status">{passwordFeedback}</p>}
+        {passwordError && <p className="hn-settings-error" role="alert">{passwordError}</p>}
+      </form>
+      <p className="hn-settings-note">Email changes may require confirmation. If your account uses a third-party sign-in provider, password changes may be managed by that provider.</p>
+    </section>
     <section className="hn-settings-section" aria-labelledby="hn-settings-access-title">
       <div className="hn-settings-section-heading"><div><h2 id="hn-settings-access-title">Account access</h2><p>End your current session on this device.</p></div></div>
       <button type="button" className="hn-settings-signout" onClick={onSignOut}>Sign out</button>
