@@ -57,7 +57,7 @@ export default function ProfileSettingsModal({ onClose }) {
       }
 
       let normalizedWebsite = websiteUrl.trim()
-      if (normalizedWebsite && !/^https?:\\/\\//i.test(normalizedWebsite)) normalizedWebsite = `https://${normalizedWebsite}`
+      if (normalizedWebsite && !/^https?:\/\//i.test(normalizedWebsite)) normalizedWebsite = `https://${normalizedWebsite}`
       if (normalizedWebsite) {
         try {
           const parsedWebsite = new URL(normalizedWebsite)
