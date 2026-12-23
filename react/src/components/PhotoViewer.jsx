@@ -1,9 +1,16 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useDialogAccessibility } from '../hooks/useDialogAccessibility'
 
 export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClose }) {
   const [downloadState, setDownloadState] = useState('')
+  const [imageLoaded, setImageLoaded] = useState(false)
+  const [imageError, setImageError] = useState(false)
+
+  useEffect(() => {
+    setImageLoaded(false)
+    setImageError(false)
+  }, [imageUrl])
   const dialogRef = useRef(null)
   const closeButtonRef = useRef(null)
   useDialogAccessibility({ dialogRef, onClose, initialFocusRef: closeButtonRef })
@@ -53,9 +60,23 @@ export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClos
         <button ref={closeButtonRef} type="button" className="photo-viewer-close" onClick={onClose} aria-label="Close photo">×</button>
       </div>
     </div>
-    <div className="photo-viewer-stage">
-      <img src={imageUrl} alt={caption || 'Shared moment'} />
+    <div className="photo-viewer-stage" aria-busy={!imageLoaded && !imageError}>
+      {!imageLoaded && !imageError && <div className="photo-viewer-image-loading" role="status">Loading full-resolution image…</div>}
+      {imageError
+        ? <p className="photo-viewer-image-error" role="alert">This image could not be displayed. You can still try downloading it.</p>
+        : <img
+            src={imageUrl}
+            alt={caption || 'Shared moment'}
+            loading="eager"
+            decoding="async"
+            fetchPriority="high"
+            draggable="false"
+            className={imageLoaded ? 'is-loaded' : ''}
+            onLoad={() => setImageLoaded(true)}
+            onError={() => setImageError(true)}
+          />
+      }
     </div>
-    {downloadState === 'error' && <p className="photo-viewer-error">Could not download this image. Try opening it in a new tab.</p>}
+    {downloadState === 'error' && <p className="photo-viewer-error" role="alert">Could not download this image. Please try again.</p>}
   </div>
 }
