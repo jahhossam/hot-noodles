@@ -126,7 +126,11 @@ before insert or update of media_id on public.posts
 for each row
 execute function private.guard_post_media_ready();
 
-create or replace function public.claim_media_for_deletion(
+-- The RPC return shape includes the lease token, so drop the previous signature
+-- before creating it; PostgreSQL cannot change a RETURNS TABLE shape in-place.
+drop function if exists public.claim_media_for_deletion(uuid, uuid);
+
+create function public.claim_media_for_deletion(
   p_media_id uuid,
   p_owner_id uuid
 )
