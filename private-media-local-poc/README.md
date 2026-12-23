@@ -40,6 +40,7 @@ The mock listens on `http://localhost:4179`.
 | `suspended-member-1` | Suspended membership for creator-1 |
 | `non-member-1` | No creator membership |
 | `owner-2` | Different creator; no access to creator-1 library |
+| `moderator-1` | Synthetic platform moderator for the local report workflow |
 
 Every request must include one of these values in `X-Demo-User`. Unknown values are denied. New uploads belong to the authenticated demo actor; clients cannot choose an owner or storage key.
 
@@ -278,7 +279,12 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 - `GET /api/assets/:assetId` (owner-only lifecycle status)
 - `GET /api/creators/:creatorId/library` (public creator/library discovery only)
 - `GET /api/creators/:creatorId/library/catalogue` (active member or owner only)
-- `GET /api/creators/:creatorId/access-audit` (creator-owner only; paginated access decisions)\n- `POST /api/creators/:creatorId/library/:assetId/reports` (signed-in user; private report submission)\n- `GET /api/reports/:reportId` (reporter-only status)\n- `GET /api/moderation/reports` (moderator-only queue)\n- `GET /api/moderation/reports/:reportId` (moderator-only detail)\n- `POST /api/moderation/reports/:reportId/review` (moderator-only review)
+- `GET /api/creators/:creatorId/access-audit` (creator-owner only; paginated access decisions)
+- `POST /api/creators/:creatorId/library/:assetId/reports` (signed-in user; private report submission)
+- `GET /api/reports/:reportId` (reporter-only status)
+- `GET /api/moderation/reports` (moderator-only queue)
+- `GET /api/moderation/reports/:reportId` (moderator-only detail)
+- `POST /api/moderation/reports/:reportId/review` (moderator-only review)
 - `GET|HEAD /media/library/:assetId/thumbnail` (active member or owner only)
 - `POST /api/assets/:assetId/download-permission` (owner-only per-video download toggle)
 - `POST /api/creators/:creatorId/library/:assetId/downloads` (active member; issues a five-minute download authorization)
