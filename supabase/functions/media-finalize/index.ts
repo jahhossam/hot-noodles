@@ -172,13 +172,6 @@ Deno.serve(async (req: Request) => {
   if (existingError) {
     return new Response(JSON.stringify({ error: "Could not check uploaded media registration" }), { status: 500, headers: corsHeaders });
   }
-  if (existingMedia) {
-    if (existingMedia.owner_id !== userId || existingMedia.bucket_name !== bucketName || existingMedia.object_key !== objectKey || existingMedia.status !== "ready") {
-      return new Response(JSON.stringify({ error: "Media registration conflicts with this upload" }), { status: 409, headers: corsHeaders });
-    }
-    return new Response(JSON.stringify({ media: existingMedia }), { status: 200, headers: corsHeaders });
-  }
-
   const { data: fileInfo, error: infoError } = await admin.storage
     .from(bucketName)
     .info(objectKey);
@@ -220,6 +213,22 @@ Deno.serve(async (req: Request) => {
   const detectedMime = detectImageMime(header);
   if (!detectedMime || detectedMime !== mimeType) {
     return new Response(JSON.stringify({ error: "File contents do not match an allowed image type" }), { status: 415, headers: corsHeaders });
+  }
+
+  // A previously registered row is reusable only while its Storage object still
+  // exists and its current contents continue to match the registered metadata.
+  if (existingMedia) {
+    if (
+      existingMedia.owner_id !== userId ||
+      existingMedia.bucket_name !== bucketName ||
+      existingMedia.object_key !== objectKey ||
+      existingMedia.status !== "ready" ||
+      existingMedia.mime_type !== detectedMime ||
+      Number(existingMedia.size_bytes) !== actualSize
+    ) {
+      return new Response(JSON.stringify({ error: "Media registration conflicts with this upload" }), { status: 409, headers: corsHeaders });
+    }
+    return new Response(JSON.stringify({ media: existingMedia }), { status: 200, headers: corsHeaders });
   }
 
   const { data: media, error: insertError } = await admin
