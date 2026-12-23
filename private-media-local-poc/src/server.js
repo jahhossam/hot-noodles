@@ -45,6 +45,17 @@ function sendJson(response, status, payload, extraHeaders = {}) {
   response.end(JSON.stringify(payload));
 }
 
+function sendHtml(response, status, html) {
+  response.writeHead(status, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self'; connect-src 'self'",
+    "Referrer-Policy": "no-referrer",
+  });
+  response.end(html);
+}
+
 async function readBody(request, maximumBytes) {
   const chunks = [];
   let total = 0;
@@ -266,6 +277,44 @@ async function handle(request, response) {
   try {
     const url = new URL(request.url, "http://" + HOST + ":" + PORT);
     auditContext = classifyAccessRequest(request.method, url.pathname);
+
+    if (request.method === "GET" && url.pathname === "/__local/player") {
+      const actor = url.searchParams.get("actor") || "member-1";
+      const creatorId = url.searchParams.get("creator") || "owner-1";
+      const assetId = url.searchParams.get("asset") || "library-video-a";
+      if (!identities.has(actor) || !creatorProfiles.has(creatorId) ||
+          !creatorLibraryCatalogue.has(assetId) ||
+          creatorLibraryCatalogue.get(assetId).creatorId !== creatorId) {
+        throw new HttpError(400, "Unknown local demo player identity or media item.");
+      }
+      const config = JSON.stringify({ actor, creatorId, assetId }).replace(/</g, "\\u003c");
+      return sendHtml(response, 200, `<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local Creator Library player</title>
+<style>body{font:16px system-ui;margin:24px;background:#111;color:#fff}video{display:block;width:min(100%,900px);max-height:75vh;background:#000;margin-top:16px}#status{color:#bbb}</style>
+<h1>Local Creator Library player</h1><p id="status">Creating a protected playback session…</p>
+<video id="player" controls playsinline preload="metadata"></video>
+<script>
+(async () => {
+  const config = ${config};
+  const status = document.getElementById("status");
+  try {
+    const response = await fetch("/api/creators/" + encodeURIComponent(config.creatorId) +
+      "/library/" + encodeURIComponent(config.assetId) + "/playback-sessions", {
+        method: "POST", headers: { "X-Demo-User": config.actor }
+      });
+    if (!response.ok) throw new Error("Session creation failed (" + response.status + ").");
+    const session = await response.json();
+    const player = document.getElementById("player");
+    player.src = session.playbackPath;
+    player.load();
+    status.textContent = "Session ready. The native video element now requests media and Range bytes using the HttpOnly cookie; no custom media-request header is attached.";
+  } catch (error) {
+    status.textContent = error.message;
+  }
+})();
+</script></html>`);
+    }
 
     if (request.method === "GET" && url.pathname === "/health") {
       return sendJson(response, 200, {
