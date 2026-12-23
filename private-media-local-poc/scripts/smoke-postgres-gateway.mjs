@@ -35,6 +35,7 @@ async function startGateway(port) {
       PORT: String(port),
       ACCESS_REPOSITORY: "postgres",
       DATABASE_URL: databaseUrl,
+      DATABASE_ROLE: "private_media_gateway",
       SUPABASE_AUTH_MODE: "false",
       MEDIA_FIXTURE_DIR: "",
     },
