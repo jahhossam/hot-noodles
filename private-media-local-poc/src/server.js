@@ -16,8 +16,10 @@ const PORT = Number(process.env.PORT || 4179);
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
 const MAX_JSON_BYTES = 8 * 1024;
 const UPLOAD_SESSION_TTL_MS = 30 * 60 * 1000;
+const PLAYBACK_SESSION_TTL_MS = 10 * 60 * 1000;
 const claims = new Map();
 const uploadSessions = new Map();
+const playbackSessions = new Map();
 const storage = new MemoryStorageAdapter(storageSeed);
 const assetById = new Map(assets.map((asset) => [asset.id, asset]));
 let claimGeneration = 0;
@@ -269,9 +271,48 @@ async function handle(request, response) {
         assetId: item.assetId, title: item.title, description: item.description,
         durationSeconds: item.durationSeconds, publishedAt: item.publishedAt,
         thumbnailUrl: "/media/library/" + item.assetId + "/thumbnail",
-        playbackUrl: "/media/library/" + item.assetId,
+        playbackSessionPath: "/api/creators/" + creatorId + "/library/" + item.assetId + "/playback-sessions",
       }));
       return sendJson(response, 200, { creatorId, items });
+    }
+
+    const createPlaybackSessionMatch = request.method === "POST"
+      ? /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/playback-sessions$/.exec(url.pathname)
+      : null;
+    if (createPlaybackSessionMatch) {
+      const actor = resolveDemoActor(request);
+      const creatorId = decodeURIComponent(createPlaybackSessionMatch[1]);
+      const assetId = decodeURIComponent(createPlaybackSessionMatch[2]);
+      const asset = assetById.get(assetId);
+      const catalogueItem = creatorLibraryCatalogue.get(assetId);
+      if (!asset || !catalogueItem || catalogueItem.creatorId !== creatorId ||
+          asset.ownerId !== creatorId || asset.product !== "creator_library") {
+        throw new HttpError(404, "Creator library video not found.");
+      }
+      refreshAssetLifecycle(asset);
+      ensureAssetNotPublished(asset);
+      authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
+      const sessionId = randomUUID();
+      const expiresAt = new Date(FIXED_NOW.getTime() + PLAYBACK_SESSION_TTL_MS);
+      playbackSessions.set(sessionId, {
+        id: sessionId,
+        actorId: actor,
+        creatorId,
+        assetId,
+        createdAt: FIXED_NOW.toISOString(),
+        expiresAt,
+        purpose: "playback",
+      });
+      return sendJson(response, 201, {
+        sessionId,
+        assetId,
+        creatorId,
+        playbackPath: "/media/library/" + assetId + "/sessions/" + sessionId,
+        expiresAt: expiresAt.toISOString(),
+        expiresInSeconds: PLAYBACK_SESSION_TTL_MS / 1000,
+        purpose: "playback_only",
+        note: "Opaque mock session; every media request rechecks viewer identity, session expiry, asset state and current creator membership.",
+      });
     }
 
     if (request.method === "GET" && url.pathname.startsWith("/api/creators/") && url.pathname.endsWith("/membership")) {
@@ -554,14 +595,26 @@ async function handle(request, response) {
         return sendMedia(request, response, { ...asset, objectKey: item.thumbnailObjectKey, contentType: "application/octet-stream" });
       }
 
-      const libraryId = matchPath(url.pathname, /^\/media\/library\/([^/]+)$/);
-      if (libraryId) {
+      const playbackMediaMatch = /^\/media\/library\/([^/]+)\/sessions\/([^/]+)$/.exec(url.pathname);
+      if (playbackMediaMatch) {
         const actor = resolveDemoActor(request);
-        const asset = assetById.get(libraryId);
-        if (!asset) throw new HttpError(404, "Media not found.");
+        const assetId = decodeURIComponent(playbackMediaMatch[1]);
+        const sessionId = decodeURIComponent(playbackMediaMatch[2]);
+        const asset = assetById.get(assetId);
+        const session = playbackSessions.get(sessionId);
+        if (!asset || asset.product !== "creator_library") throw new HttpError(404, "Media not found.");
+        if (!session || session.assetId !== assetId || session.actorId !== actor ||
+            session.purpose !== "playback") {
+          throw new HttpError(403, "A valid playback session for this viewer and video is required.");
+        }
+        if (session.expiresAt <= FIXED_NOW) {
+          playbackSessions.delete(sessionId);
+          throw new HttpError(410, "Playback session expired; create a new session.");
+        }
+        refreshAssetLifecycle(asset);
         ensureAssetNotPublished(asset);
-        const operation = url.searchParams.get("download") === "1" ? "download" : "playback";
-        authorizeCreatorLibrary({ actor, asset, operation, now: FIXED_NOW });
+        if (asset.ownerId !== session.creatorId) throw new HttpError(403, "Playback session creator binding is invalid.");
+        authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
         return sendMedia(request, response, asset);
       }
     }
