@@ -318,7 +318,7 @@ async function uploadFileResumable({ userId, file, onProgress, onStage, signal }
     throw error
   }
 }
-async function publishMoment({ userId, file, caption, visibility, threshold, onProgress, onStage, signal }) {
+async function publishMoment({ userId, file, caption, visibility, threshold, publishAttemptId, onProgress, onStage, signal }) {
   let prepared = null
   let finalized = null
 
@@ -331,7 +331,16 @@ async function publishMoment({ userId, file, caption, visibility, threshold, onP
     if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
     onStage('Publishing your moment…')
     const roomId = await getPersonalRoom(userId)
-    const { error } = await supabase.from('posts').insert({
+
+    // The client-generated UUID is the post's primary key. Reusing it makes retries
+    // idempotent even when the previous insert succeeded but its response was lost.
+    const { data: existingPost, error: lookupError } = await supabase.from('posts')
+      .select('id').eq('id', publishAttemptId).eq('owner_id', userId).maybeSingle()
+    if (lookupError) throw lookupError
+    if (existingPost) return { postId: existingPost.id }
+
+    const { error: insertError } = await supabase.from('posts').insert({
+      id: publishAttemptId,
       room_id: roomId,
       owner_id: userId,
       media_id: finalized.media.id,
@@ -341,7 +350,15 @@ async function publishMoment({ userId, file, caption, visibility, threshold, onP
       status: 'published',
       published_at: new Date().toISOString(),
     })
-    if (error) throw error
+    if (insertError) {
+      // A network error can hide a successful commit. Confirm by the same primary key
+      // before reporting failure or allowing the user to retry.
+      const { data: confirmedPost, error: confirmError } = await supabase.from('posts')
+        .select('id').eq('id', publishAttemptId).eq('owner_id', userId).maybeSingle()
+      if (confirmError) throw insertError
+      if (!confirmedPost) throw insertError
+    }
+    return { postId: publishAttemptId }
   } catch (publishError) {
     if (prepared?.bucket && prepared?.object_key) {
       let canCleanUp = true
@@ -384,6 +401,7 @@ export default function PostComposerModal({ userId, onClose }) {
   const [uploadCancelled, setUploadCancelled] = useState(false)
   const [hasResumableUpload, setHasResumableUpload] = useState(false)
   const uploadAbortRef = useRef(null)
+  const publishAttemptIdRef = useRef(null)
   const dialogRef = useRef(null)
 
   useEffect(() => {
@@ -398,8 +416,10 @@ export default function PostComposerModal({ userId, onClose }) {
       setUploadCancelled(false)
       uploadAbortRef.current = controller
       try {
+        if (!publishAttemptIdRef.current) publishAttemptIdRef.current = crypto.randomUUID()
         return await publishMoment({
           userId, file, caption, visibility, threshold,
+          publishAttemptId: publishAttemptIdRef.current,
           onProgress: setUploadProgress,
           onStage: stage => {
             setUploadStage(stage)
@@ -445,6 +465,7 @@ export default function PostComposerModal({ userId, onClose }) {
       return
     }
     setFile(selected)
+    publishAttemptIdRef.current = null
     if (selected) setHasResumableUpload(Boolean(readResume(uploadResumeKey(userId, selected), userId, selected)))
   }
 
@@ -460,7 +481,7 @@ export default function PostComposerModal({ userId, onClose }) {
           <small>JPEG, PNG, WebP, AVIF or GIF · up to 50 MB</small>
           <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" onChange={selectFile} disabled={mutation.isPending} />
         </label>
-        {file && previewUrl && <div className="composer-media-preview"><img src={previewUrl} alt="Selected moment preview" /><div><strong>Ready to publish</strong><span>{file.name}</span></div><button type="button" onClick={() => setFile(null)} disabled={mutation.isPending}>Remove</button></div>}
+        {file && previewUrl && <div className="composer-media-preview"><img src={previewUrl} alt="Selected moment preview" /><div><strong>Ready to publish</strong><span>{file.name}</span></div><button type="button" onClick={() => { setFile(null); publishAttemptIdRef.current = null }} disabled={mutation.isPending}>Remove</button></div>}
         {fileError && <p className="composer-error">{fileError}</p>}
         {file && hasResumableUpload && !mutation.isPending && <p className="composer-upload-resume" role="status"><strong>Unfinished upload found.</strong> Sign in to the same account that started it, then publish this same photo to resume from the last confirmed upload position. If you switch accounts, this upload stays hidden until you return to its original account. If you leave the app or lose connection, reopen the composer and select this same photo again.</p>}
         {mutation.isPending && <div className="composer-upload-status" aria-live="polite">
