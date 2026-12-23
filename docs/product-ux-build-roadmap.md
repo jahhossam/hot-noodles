@@ -10,9 +10,10 @@ This roadmap is an implementation inventory, not a claim that every existing fea
 
 - Build a credible, polished social product with interaction quality and feature depth inspired by leading social platforms, while retaining a distinct Hot-noodles identity.
 - Prioritize complete UX, navigation, interactions, product rules, and backend capability before the final visual/theme overhaul.
-- Keep the product focused on individual profiles and individual photo posts.
+- Keep the product focused on individual profiles and individual posts; support multi-photo posts and a separately controlled view-once video format.
 - Do not add groups, shared/multi-account rooms, group spaces, or chatrooms.
-- Keep the experience picture-only; no video feed is in scope.
+- Expand the media scope in a controlled sequence: multi-photo posts first, then a separately engineered view-once video format. Ordinary persistent video posts are not in scope.
+- View-once video must not become a conventional stored video library or reusable feed asset. Its delivery, one-time access, expiry, and capture limitations require a security design before implementation.
 - Do not activate staged migrations, deploy staged Edge Functions, merge draft PRs, or change production data without explicit authorization.
 - Do not begin testing until explicitly reopened.
 
@@ -34,9 +35,9 @@ The repository already contains a documented React UI rebuild (`react/UI_REBUILD
 | Discover | People list and search for people/caption matches | Exists; weak as a discovery destination |
 | Member profile | Identity, bio, follow action, stats and paginated photo gallery | Exists; basic |
 | Own profile editing | Avatar, display name, username and bio | Exists; basic |
-| Photo composer | Image upload, caption, public/locked access and boost target | Exists |
+| Photo composer | Image upload, caption, public/locked access and boost target | Exists; currently one image per post |
 | Post management | Caption edit, locked-post target edit and delete | Exists |
-| Photo viewer | Full-screen image viewing and download | Exists |
+| Photo viewer | Full-screen image viewing and download | Exists; download policy needs public/locked enforcement |
 | Comments | Read, add and owner-delete comments | Exists; current query returns the earliest 100 and does not page older/newer history |
 | Likes | Like/unlike | Exists |
 | Boosts | Explicit Boost button and one-unit RPC action | Exists; interaction model needs redesign |
@@ -78,6 +79,7 @@ The current profile editor supports avatar, display name, username and bio. Publ
 
 Not found in the current production profile model:
 - Cover/banner image
+- Profile background/cover presentation and highlighted bio items
 - Verification status or verification application
 - Official or custom badges
 - Profile theme/accent customization
@@ -93,6 +95,7 @@ Not found in the current production profile model:
 - Saved feed follows bookmark creation order.
 - Discover loads people by recency when no search is entered. Caption-matched posts are queried when a search term is present.
 - No recommendation/ranking engine was found in the current `post_feed` view or client query.
+- No user-controlled recommendation preferences for interests, age range, gender preference, or coarse location were found.
 - No evidence of a personalised "For You" ranking model, topic/interest graph, content diversity controls, seen-post suppression, or recommendation feedback loop.
 
 Feed algorithm work must be designed as a product capability rather than merely changing a sort order. Ranking should consider relevance, recency, relationship, quality/engagement signals, content diversity, and freshness while avoiding a feedback loop that only rewards already-popular accounts.
@@ -125,6 +128,7 @@ Not found in the current user-facing product:
 ### 1.6 Other current limitations and opportunities
 
 - Comments currently fetch the first 100 in ascending chronological order, not the latest 100; there is no pagination and the visible count is derived from the loaded rows, so counts can be wrong when a post has more than 100 comments.
+- The current comment experience is not a full conversation system: threaded replies, comment likes, sticker payloads, rich emoji input, and comprehensive moderation/management are not present.
 - Discover needs richer discovery destinations and ranking, not only a search field and people list.
 - No report, block, mute, or user-facing moderation workflow was identified in the inspected React surfaces.
 - No official verification workflow, badge administration, or creator/administrator console was identified.
@@ -179,9 +183,33 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Preserve mobile-first behavior and accessibility.
 - Do not begin final brand/theme overhaul here.
 
-### Phase 2 — Feed experience and recommendation logic
+### Phase 2 — Feed experience, conversations and recommendation logic
+
+#### 2A. Complete post conversations
+- Correct comment retrieval and exact counts, with cursor pagination.
+- Add threaded replies with clear parent/child relationships and bounded nesting.
+- Add comment likes/reactions with unique per-user records and authoritative counts.
+- Support text, Unicode emoji, and a curated/stored sticker catalogue; do not accept arbitrary executable or remote sticker markup.
+- Add edit/delete-own-comment rules, post-owner moderation controls, report flows, rate limits and abuse handling.
+- Preserve chronological context and provide clear reply navigation.
+- Keep comment and reaction writes idempotent and resilient to rapid interaction.
+
+#### 2B. Multi-photo post format
+- Extend a post to support one to three ordered images while preserving every existing single-image post.
+- Store media as child records associated with a post, with stable ordering and per-item metadata; do not overload one image URL field.
+- Composer must support selecting, previewing, reordering and removing up to three images before publishing.
+- Feed cards and the full-screen viewer must render a swipeable horizontal slideshow with smooth, accessible transitions and position indicators.
+- Define upload failure, partial retry, deletion, locked/public access, thumbnail generation and media cleanup behavior for every image in a post.
+- Keep existing single-image records readable during a staged migration and backward-compatible rollout.
+
+#### 2C. Feed recommendations and personalisation
 - Define distinct Home/For You, Following, Saved and Discover purposes.
 - Design recommendation signals, freshness, relationship relevance and content diversity.
+- Use explicit user-provided interests and profile context as relevance signals; bio matching should be semantic/relevance-based and must not expose private profile data.
+- Allow optional, user-controlled discovery preferences for gender matching, age range and coarse location only where lawful and appropriate. Do not infer sensitive traits, silently derive exact location, or make gender/age hard eligibility rules.
+- Apply the gender preference only when the user has explicitly selected it and eligible alternatives exist; otherwise fall back to other relevant content.
+- Treat location as approximate/coarse and optional; never expose a user's precise location through recommendations.
+- Provide controls to review, change or disable personalisation signals.
 - Add seen-post suppression and duplicate prevention.
 - Add ranking safeguards against spam, manipulation and popularity-only feedback loops.
 - Improve discover landing content, people recommendations and post exploration.
@@ -200,6 +228,9 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Do not ship an unbounded request-per-tap implementation.
 
 ### Phase 4 — Complete member profiles
+- Add an optional profile banner/background image with safe dimensions, crop/position controls and fallback behavior.
+- Redesign member profiles as an immersive full-screen profile destination on mobile, while retaining responsive desktop behavior and predictable navigation.
+- Add up to three owner-selected bio highlights (not unlimited promotional fields), with clear display order and privacy/visibility rules.
 - Expand profile identity and presentation.
 - Add cover image and profile layout options where useful.
 - Add richer profile statistics and clear gallery organization.
@@ -231,7 +262,22 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Add administrative economy controls, limits and fraud monitoring.
 - Never treat a client-side balance as authoritative.
 
-### Phase 8 — Final visual and motion design system
+### Phase 8 — Ephemeral video architecture and view-once posts
+- Treat this as a major media-platform expansion, not an ordinary upload-field addition.
+- Define the exact view-once contract: whether access is consumed when playback starts or completes; how interrupted playback, retries, multiple devices and concurrent requests behave; and whether a creator can revoke an unviewed item.
+- Enforce one-time access server-side with an atomic per-viewer claim/lease so parallel requests cannot obtain multiple valid playback grants.
+- Do not persist a reusable video asset in normal post storage. Evaluate a transient relay/in-memory delivery design first; if reliable delivery requires short-lived encrypted staging, explicitly document its TTL, deletion guarantees, cache controls, backup exclusions and operational trade-offs.
+- Use short-lived, viewer-bound playback authorisation; never expose a permanent public video URL.
+- Prevent prefetching from consuming a view. Define when the one-time claim is committed and how playback tokens expire.
+- Set strict duration, file-size, codec, resolution, bitrate and upload-rate limits after device/network profiling; transcode or reject unsupported media safely.
+- Prevent video bytes, signed URLs or sensitive playback tokens from entering analytics, logs, crash reports or CDN caches.
+- Define feed presentation, autoplay policy, muted preview, explicit playback start, loading/error states and data-usage controls.
+- Provide creator-side expiry/status visibility without retaining the video itself.
+- Add abuse reporting and a moderation strategy that does not require permanent video retention by default.
+- Document the platform limitation: browser/PWA clients cannot guarantee screenshot or screen-recording prevention. Native Android secure-window controls may reduce capture, but cannot prevent external cameras or all capture paths. Do not market this as absolute protection.
+- Build and validate this feature only after a dedicated threat model, storage/delivery decision, privacy review and rollout plan are approved.
+
+### Phase 9 — Final visual and motion design system
 - Revisit brand identity, typography, color, spacing, radii, shadows and iconography.
 - Curate feed, profile, discovery, composer, viewer and settings surfaces as one coherent product.
 - Add polished skeletons, empty states, errors and success states.
@@ -239,7 +285,7 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Respect reduced-motion settings.
 - Verify visual consistency across small phones, tablets and desktop.
 
-### Phase 9 — Public release readiness
+### Phase 10 — Public release readiness
 - Reopen testing only when explicitly authorized.
 - Run functional, security, privacy, accessibility and performance validation.
 - Validate rapid boost accounting under concurrency and network failure.
