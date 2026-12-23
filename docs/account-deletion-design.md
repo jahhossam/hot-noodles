@@ -306,7 +306,7 @@ The function is intentionally VOLATILE because it takes a row lock. This adds a 
 
 The complete PR review identified an additional race in the original write guard: `private.account_can_write` only read the deletion-lock table, so an ordinary authenticated write could pass the policy check before deletion installed its lock and commit afterward. The staged migration now makes this function VOLATILE and takes the same profile-row `FOR UPDATE` lock used by deletion start and upload reservations. The staged avatar Storage policy uses its own matching lock-aware function.
 
-The audit also confirmed that the live public schema currently has 12 writable/readable application tables covered by the restrictive write-policy loop. The only user-invoked SECURITY DEFINER write path identified in the live schema is the boost implementation, which is explicitly guarded. Trigger-based writes are reached through their parent writes or Auth lifecycle.
+The audit also confirmed that the live public schema currently has 12 application tables, all included in the restrictive write-policy loop for INSERT, UPDATE, and DELETE (where those operations are otherwise granted). The only user-invoked SECURITY DEFINER write path identified in the live schema is the boost implementation, which is explicitly guarded. Trigger-based writes are reached through their parent writes or Auth lifecycle.
 
 The repository config now explicitly enables JWT verification for all five user-facing Edge Functions. The rollout checklist and media-cleanup runbook now include all four staged migrations and require the cleanup function to be active before the React cleanup queue is released.
 
