@@ -48,6 +48,19 @@ export default function App() {
   const { toggleLike, toggleSave, boostPost, toggleFollow, editCaption, editBoostTarget, deletePost, updateCommentCount } = useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError })
 
   useEffect(() => {
+    if (!profileRouteId) return undefined
+
+    function handleProfileEscape(event) {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      navigate(location.state?.from || `/${view}`, { replace: true })
+    }
+
+    document.addEventListener('keydown', handleProfileEscape)
+    return () => document.removeEventListener('keydown', handleProfileEscape)
+  }, [profileRouteId, location.state, view, navigate])
+
+  useEffect(() => {
     if (!VIEWS.some(item => item.id === routeView) && !(routeView === 'profile' && profileRouteId)) {
       navigate('/feed', { replace: true })
     }
