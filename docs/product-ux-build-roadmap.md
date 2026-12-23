@@ -13,6 +13,7 @@ This roadmap is an implementation inventory, not a claim that every existing fea
 - Keep the product focused on individual profiles and individual posts; support multi-photo photo posts and a separate ephemeral View Once status feature.
 - Do not add groups, shared/multi-account rooms, group spaces, or chatrooms.
 - The main feed remains photo-only. Photo posts may contain up to seven images. Video is permitted only inside the separate View Once status feature; video posts must never enter the ordinary feed.
+- Official verification/badge administration and the boost-token economy are deferred together until the future Admin Panel and business-systems phase; they are not prerequisites for the current View Once architecture work.
 - View Once is a 12-hour status feature, not a video-feed format. Each status cube can contain up to six short clips, each no longer than 10 seconds and each expiring 12 hours after its own publication. Each viewer can watch each clip only once. Its delivery, one-time access, expiry, replies, boosts and capture limitations require a security design before implementation.
 - Do not activate staged migrations, deploy staged Edge Functions, merge draft PRs, or change production data without explicit authorization.
 - Do not begin testing until explicitly reopened.
@@ -266,6 +267,11 @@ These items are intentionally postponed until the dedicated administrator consol
 - Central administrator permissions, operational audit trails and system-wide controls required by these workflows.
 
 ### Phase 6 — View Once status architecture and feature
+
+- [x] Document initial interaction, expiry, one-view claim/completion and privacy requirements in `docs/view-once-architecture.md`.
+- [x] Research media-delivery constraints: reject Telegram hosted Bot API as the direct playback path; document Supabase private Storage as a proof-of-concept candidate, including signed-URL revocation/cache limitations, Free-plan quotas and Edge Function processing constraints.
+- [ ] Run a dedicated media proof-of-concept after the architecture is approved; app-wide testing remains postponed.
+- [ ] Select and approve the production media origin, playback authorization, cache and deletion model before implementing the feature.
 - Keep the ordinary Home/Following/Discover/Saved post feeds strictly photo-only. Do not add video posts, video cards or video autoplay to those feeds.
 - Introduce a distinct **View Once** status capability, presented as a vertical stack/rail of small floating cubes along the left edge above the feed. The cube rail is an overlay, not part of the feed layout, and has its own independent vertical scroll and selection/navigation state; scrolling the rail must not scroll the feed and vice versa.
 - Each owner's cube uses that owner's profile picture as its persistent cube thumbnail. Use an animated, living glow outline rather than a static border colour. Respect reduced-motion preferences and avoid obscuring feed controls.
