@@ -1,0 +1,172 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { PostgresAccessRepository } from "../src/postgres-access-repository.js";
+
+const { Pool } = pg;
+const DATABASE_URL = process.env.DATABASE_URL;
+
+test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) => {
+  const pool = new Pool({ connectionString: DATABASE_URL, max: 8 });
+  const schema = "private_media";
+  const now = "2026-12-23T12:00:00.000Z";
+  const memberId = "member-" + randomUUID();
+  const creatorId = "creator-" + randomUUID();
+  const assetId = "asset-" + randomUUID();
+  const sessionId = randomUUID();
+  const cookieHash = "ab".repeat(32);
+  const repository = new PostgresAccessRepository({ pool });
+
+  try {
+    await pool.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS private_media.creator_memberships (
+        member_id text NOT NULL,
+        creator_id text NOT NULL,
+        status text NOT NULL CHECK (status IN ('active','suspended','revoked')),
+        started_at timestamptz NOT NULL,
+        expires_at timestamptz NOT NULL,
+        suspended_at timestamptz,
+        revoked_at timestamptz,
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (member_id, creator_id)
+      );
+      CREATE TABLE IF NOT EXISTS private_media.playback_sessions (
+        id text PRIMARY KEY,
+        viewer_id text NOT NULL,
+        creator_id text NOT NULL,
+        asset_id text NOT NULL,
+        cookie_token_hash bytea NOT NULL CHECK (octet_length(cookie_token_hash) = 32),
+        state text NOT NULL CHECK (state IN ('active','revoked','expired')),
+        created_at timestamptz NOT NULL,
+        last_activity_at timestamptz NOT NULL,
+        idle_expires_at timestamptz NOT NULL,
+        absolute_expires_at timestamptz NOT NULL,
+        revoked_at timestamptz,
+        expired_at timestamptz,
+        CHECK (idle_expires_at <= absolute_expires_at)
+      );
+      CREATE INDEX IF NOT EXISTS playback_sessions_viewer_creator_active_idx
+        ON private_media.playback_sessions(viewer_id, creator_id)
+        WHERE state = 'active';
+    `);
+
+    await pool.query(
+      `INSERT INTO private_media.creator_memberships
+       (member_id, creator_id, status, started_at, expires_at)
+       VALUES ($1,$2,'active',$3,$4)`,
+      [memberId, creatorId, "2026-12-20T00:00:00.000Z", "2027-01-20T00:00:00.000Z"],
+    );
+
+    const session = {
+      id: sessionId,
+      actorId: memberId,
+      creatorId,
+      assetId,
+      cookieHash,
+      state: "active",
+      createdAt: now,
+      lastActivityAt: now,
+      expiresAt: "2026-12-23T12:10:00.000Z",
+      absoluteExpiresAt: "2026-12-23T13:00:00.000Z",
+    };
+
+    await t.test("membership-gated session creation and native media authorization", async () => {
+      const created = await repository.createAuthorizedPlaybackSession(session, now);
+      assert.equal(created.id, sessionId);
+      assert.equal(created.cookieHash, cookieHash);
+
+      const authorized = await repository.authorizePlaybackRequest({
+        sessionId, actorId: memberId, assetId, now: "2026-12-23T12:02:00.000Z", idleTtlMs: 600_000,
+      });
+      assert.equal(authorized.id, sessionId);
+      assert.equal(authorized.expiresAt, "2026-12-23T12:12:00.000Z");
+
+      const wrongAsset = await repository.authorizePlaybackRequest({
+        sessionId, actorId: memberId, assetId: "another-asset", now: "2026-12-23T12:03:00.000Z", idleTtlMs: 600_000,
+      });
+      assert.equal(wrongAsset, null);
+    });
+
+    await t.test("membership suspension revokes sessions and blocks subsequent media requests", async () => {
+      const suspended = await repository.transitionMembership({
+        memberId, creatorId, status: "suspended", now: "2026-12-23T12:04:00.000Z",
+      });
+      assert.equal(suspended.status, "suspended");
+
+      const denied = await repository.authorizePlaybackRequest({
+        sessionId, actorId: memberId, assetId, now: "2026-12-23T12:05:00.000Z", idleTtlMs: 600_000,
+      });
+      assert.equal(denied, null);
+      const stored = await repository.getPlaybackSession(sessionId);
+      assert.equal(stored.state, "revoked");
+    });
+
+    await t.test("database state survives a pool/process restart", async () => {
+      await pool.query(
+        `UPDATE private_media.creator_memberships SET status='active', suspended_at=NULL
+         WHERE member_id=$1 AND creator_id=$2`,
+        [memberId, creatorId],
+      );
+      const secondId = randomUUID();
+      await repository.createAuthorizedPlaybackSession({
+        ...session, id: secondId, createdAt: "2026-12-23T12:06:00.000Z",
+        lastActivityAt: "2026-12-23T12:06:00.000Z",
+      }, "2026-12-23T12:06:00.000Z");
+      await pool.end();
+
+      const restartedPool = new Pool({ connectionString: DATABASE_URL, max: 2 });
+      try {
+        const afterRestart = new PostgresAccessRepository({ pool: restartedPool });
+        const persisted = await afterRestart.getPlaybackSession(secondId);
+        assert.equal(persisted.id, secondId);
+        assert.equal(persisted.actorId, memberId);
+        assert.equal(persisted.assetId, assetId);
+      } finally {
+        await restartedPool.end();
+      }
+    });
+
+    await t.test("failed transaction rolls back and connection remains usable", async () => {
+      const duplicate = { ...session, id: sessionId };
+      await assert.rejects(repository.createPlaybackSession(duplicate));
+      const result = await pool.query("SELECT 1 AS ok");
+      assert.equal(result.rows[0].ok, 1);
+    });
+
+    await t.test("concurrent authorization and suspension leave access revoked", async () => {
+      await pool.query(
+        `UPDATE private_media.creator_memberships SET status='active', suspended_at=NULL
+         WHERE member_id=$1 AND creator_id=$2`,
+        [memberId, creatorId],
+      );
+      const anotherId = randomUUID();
+      await repository.createAuthorizedPlaybackSession({
+        ...session, id: anotherId, createdAt: "2026-12-23T12:07:00.000Z",
+        lastActivityAt: "2026-12-23T12:07:00.000Z",
+      }, "2026-12-23T12:07:00.000Z");
+
+      const outcomes = await Promise.all([
+        repository.authorizePlaybackRequest({
+          sessionId: anotherId, actorId: memberId, assetId,
+          now: "2026-12-23T12:08:00.000Z", idleTtlMs: 600_000,
+        }),
+        repository.transitionMembership({
+          memberId, creatorId, status: "revoked", now: "2026-12-23T12:08:00.000Z",
+        }),
+      ]);
+      assert.ok(outcomes[1]);
+      const afterRace = await repository.authorizePlaybackRequest({
+        sessionId: anotherId, actorId: memberId, assetId,
+        now: "2026-12-23T12:09:00.000Z", idleTtlMs: 600_000,
+      });
+      assert.equal(afterRace, null);
+      assert.equal((await repository.getPlaybackSession(anotherId)).state, "revoked");
+    });
+  } finally {
+    await pool.query("DELETE FROM private_media.playback_sessions WHERE viewer_id = $1", [memberId]).catch(() => {});
+    await pool.query("DELETE FROM private_media.creator_memberships WHERE member_id = $1", [memberId]).catch(() => {});
+    await pool.end().catch(() => {});
+  }
+});
