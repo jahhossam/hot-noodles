@@ -153,7 +153,9 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
     }
     await queryClient.invalidateQueries({ queryKey: communityKeys.all(user.id) })
 
-    if (mediaId) enqueueMediaCleanup(mediaId)
+    if (mediaId && !enqueueMediaCleanup(mediaId)) {
+      setError('Post deleted, but this browser could not save the media cleanup retry. The media file was retained safely.')
+    }
   }
 
   const updateCommentCount = useCallback((postId, count) => {
