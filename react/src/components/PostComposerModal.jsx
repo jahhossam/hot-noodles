@@ -516,30 +516,21 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
   } catch (publishError) {
     if (preservePreparedForRecovery) throw publishError
     if (prepared?.bucket && prepared?.object_key) {
-      let canCleanUp = true
+      // Once a media row exists, a count-then-delete cleanup is not race-safe:
+      // another request could create a post reference between those operations.
+      // Preserve registered media on every uncertain publish failure. A later
+      // retry can reuse the same ready row and exact Storage object.
       if (finalized?.media?.id) {
-        const { count, error: referenceError } = await supabase.from('posts')
-          .select('id', { count: 'exact', head: true })
-          .eq('media_id', finalized.media.id)
-        canCleanUp = !referenceError && count === 0
+        throw new Error(`${publishError.message || 'Could not publish this moment.'} The registered photo was preserved because a post may still reference it. Retry this same publishing attempt to recover safely.`)
       }
 
-      if (canCleanUp) {
-        const { error: storageError } = await supabase.storage.from(prepared.bucket).remove([prepared.object_key])
-        if (!storageError) {
-          updatePublishAttempt(userId, file, { prepared: null })
-          if (finalized?.media?.id) {
-          const { error: recordError } = await supabase.from('media_objects').delete()
-            .eq('id', finalized.media.id).eq('owner_id', userId)
-          if (recordError) {
-            throw new Error(`${publishError.message || 'Could not publish this moment.'} The unused media file was removed, but its database record still needs cleanup.`)
-          }
-          }
-        } else if (storageError) {
-          throw new Error(`${publishError.message || 'Could not publish this moment.'} The uploaded media could not be cleaned up and may need manual review.`)
-        }
-      } else if (finalized?.media?.id) {
-        throw new Error(`${publishError.message || 'Could not publish this moment.'} Publication may have completed, so the media was preserved for safety. Refresh your feed before retrying.`)
+      // Before registration, no post can reference this object through media_id.
+      // It is safe to remove the unregistered upload after a confirmed failure.
+      const { error: storageError } = await supabase.storage.from(prepared.bucket).remove([prepared.object_key])
+      if (!storageError) {
+        updatePublishAttempt(userId, file, { prepared: null })
+      } else {
+        throw new Error(`${publishError.message || 'Could not publish this moment.'} The unregistered uploaded photo could not be cleaned up and was preserved for safety.`)
       }
     }
     throw publishError
