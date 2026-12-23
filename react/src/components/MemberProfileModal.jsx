@@ -204,7 +204,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
           <div><span>Display name</span><strong>{data.profile.display_name || 'Not provided'}</strong></div>
           <div><span>Username</span><strong>{data.profile.username ? `@${data.profile.username}` : 'Not set'}</strong></div>
           <div><span>About</span><strong className="member-profile-about-bio">{data.profile.bio || 'This member has not added a bio yet.'}</strong></div>
-          <div><span>Website</span><strong>{data.profile.website_url ? <a href={data.profile.website_url} target="_blank" rel="noopener noreferrer">{data.profile.website_url.replace(/^https?:\\/\\//i, '').replace(/\\/$/, '')}</a> : 'Not added'}</strong></div>
+          <div><span>Website</span><strong>{data.profile.website_url ? <a href={data.profile.website_url} target="_blank" rel="noopener noreferrer">{data.profile.website_url.replace(/^https?:\/\//i, '').replace(/\/$/, '')}</a> : 'Not added'}</strong></div>
           <div><span>Member since</span><strong>{data.profile.created_at ? new Date(data.profile.created_at).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : 'Hot-noodles member'}</strong></div>
           <div><span>Account visibility</span><strong>{data.profile.is_private ? 'Private account' : 'Public account'}</strong></div>
         </section>}
