@@ -42,6 +42,40 @@ test('local Creator Library uses a path-scoped HttpOnly cookie for native media 
   expect(protectedHead.cache).toContain('private')
   expect(protectedHead.cache).toContain('no-store')
 
+  const mediaMetadata = await page.locator('video').evaluate(video => ({
+    width: video.videoWidth,
+    height: video.videoHeight,
+    duration: video.duration,
+    ready: video.readyState,
+  }))
+  expect(mediaMetadata.width).toBe(1280)
+  expect(mediaMetadata.height).toBe(720)
+  expect(mediaMetadata.duration).toBeGreaterThan(19)
+  expect(mediaMetadata.ready).toBeGreaterThanOrEqual(1)
+
+  const rangeResult = await page.locator('video').evaluate(async video => {
+    const response = await fetch(video.src, {
+      headers: { Range: 'bytes=4096-8191' },
+      credentials: 'same-origin',
+    })
+    const bytes = await response.arrayBuffer()
+    return {
+      status: response.status,
+      contentRange: response.headers.get('content-range'),
+      byteLength: bytes.byteLength,
+    }
+  })
+  expect(rangeResult.status).toBe(206)
+  expect(rangeResult.contentRange).toContain('bytes 4096-8191/')
+  expect(rangeResult.byteLength).toBe(4096)
+
+  await page.locator('video').evaluate(async video => {
+    video.muted = true
+    await video.play()
+  })
+  await expect.poll(() => page.locator('video').evaluate(video => video.currentTime)).toBeGreaterThan(0.5)
+  await page.locator('video').evaluate(video => video.pause())
+
   const denied = await page.evaluate(async () => {
     const response = await fetch('/api/creators/owner-1/library/catalogue', {
       headers: { 'X-Demo-User': 'expired-member-1' },
