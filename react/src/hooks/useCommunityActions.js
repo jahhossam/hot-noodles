@@ -161,6 +161,8 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
         setError('Post deleted, but media cleanup did not finish. The media was left in place safely.')
       } else if (cleanup?.reason === 'unsupported_provider') {
         setError('Post deleted. This media provider needs its own cleanup integration; its file was retained.')
+      } else if (cleanup?.reason === 'lease_superseded') {
+        setError('Post deleted. Another cleanup attempt took over; the media record remains protected for a later retry.')
       } else if (cleanup?.error) {
         setError('Post deleted, but media cleanup did not finish. The media was left in place safely.')
       }
