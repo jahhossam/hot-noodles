@@ -63,16 +63,29 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         ON private_media.playback_sessions(viewer_id, creator_id)
         WHERE state = 'active';
       ALTER TABLE private_media.creator_memberships ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE private_media.creator_memberships FORCE ROW LEVEL SECURITY;
       ALTER TABLE private_media.playback_sessions ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE private_media.playback_sessions FORCE ROW LEVEL SECURITY;
       DROP POLICY IF EXISTS private_media_gateway_memberships ON private_media.creator_memberships;
+      DROP POLICY IF EXISTS private_media_gateway_memberships_insert ON private_media.creator_memberships;
+      DROP POLICY IF EXISTS private_media_gateway_memberships_update ON private_media.creator_memberships;
       DROP POLICY IF EXISTS private_media_gateway_playback_sessions ON private_media.playback_sessions;
+      DROP POLICY IF EXISTS private_media_gateway_playback_sessions_insert ON private_media.playback_sessions;
+      DROP POLICY IF EXISTS private_media_gateway_playback_sessions_update ON private_media.playback_sessions;
       CREATE POLICY private_media_gateway_memberships
-        ON private_media.creator_memberships FOR ALL TO private_media_gateway
-        USING (true) WITH CHECK (true);
+        ON private_media.creator_memberships FOR SELECT TO private_media_gateway USING (true);
+      CREATE POLICY private_media_gateway_memberships_insert
+        ON private_media.creator_memberships FOR INSERT TO private_media_gateway WITH CHECK (true);
+      CREATE POLICY private_media_gateway_memberships_update
+        ON private_media.creator_memberships FOR UPDATE TO private_media_gateway USING (true) WITH CHECK (true);
       CREATE POLICY private_media_gateway_playback_sessions
-        ON private_media.playback_sessions FOR ALL TO private_media_gateway
-        USING (true) WITH CHECK (true);
-      GRANT SELECT, INSERT, UPDATE, DELETE
+        ON private_media.playback_sessions FOR SELECT TO private_media_gateway USING (true);
+      CREATE POLICY private_media_gateway_playback_sessions_insert
+        ON private_media.playback_sessions FOR INSERT TO private_media_gateway WITH CHECK (true);
+      CREATE POLICY private_media_gateway_playback_sessions_update
+        ON private_media.playback_sessions FOR UPDATE TO private_media_gateway USING (true) WITH CHECK (true);
+      REVOKE ALL ON TABLE private_media.creator_memberships, private_media.playback_sessions FROM PUBLIC;
+      GRANT SELECT, INSERT, UPDATE
         ON private_media.creator_memberships, private_media.playback_sessions
         TO private_media_gateway;
     `);
