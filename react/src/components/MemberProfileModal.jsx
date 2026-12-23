@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation } from '@tanstack/react-query'
+import { usePostComments, useAddPostComment, useDeletePostComment, commentKeys } from '../hooks/usePostComments'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Avatar } from './CommunityComponents'
 import { memberProfileKey, useMemberProfile } from '../hooks/useMemberProfile'
@@ -71,6 +72,77 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
   const [selectedMoment, setSelectedMoment] = useState(null)
   const [viewerLoading, setViewerLoading] = useState(false)
   const [viewerError, setViewerError] = useState('')
+  const [viewerComment, setViewerComment] = useState('')
+  const [viewerActionMessage, setViewerActionMessage] = useState('')
+  const activePostId = selectedMoment?.moment?.id || null
+  const commentsQuery = usePostComments(activePostId, Boolean(activePostId))
+  const addViewerComment = useAddPostComment(activePostId, viewerId)
+  const deleteViewerComment = useDeletePostComment(activePostId, viewerId)
+  const likedQuery = useQuery({
+    queryKey: ['profile-viewer-like', viewerId, activePostId],
+    enabled: Boolean(activePostId),
+    queryFn: async () => {
+      const { data: row, error: likeError } = await supabase.from('likes').select('post_id')
+        .eq('post_id', activePostId).eq('user_id', viewerId).maybeSingle()
+      if (likeError) throw likeError
+      return Boolean(row)
+    },
+    staleTime: 10_000,
+  })
+  const likeMutation = useMutation({
+    mutationFn: async () => {
+      if (!activePostId) return
+      if (likedQuery.data) {
+        const { error: removeError } = await supabase.from('likes').delete()
+          .eq('post_id', activePostId).eq('user_id', viewerId)
+        if (removeError) throw removeError
+      } else {
+        const { error: addError } = await supabase.from('likes').insert({ post_id: activePostId, user_id: viewerId })
+        if (addError) throw addError
+      }
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['profile-viewer-like', viewerId, activePostId] })
+      await queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) })
+      setViewerActionMessage(likedQuery.data ? 'Like removed.' : 'You liked this moment.')
+    },
+    onError: error => setViewerActionMessage(error.message || 'Could not update like.'),
+  })
+  const boostMutation = useMutation({
+    mutationFn: async () => {
+      if (!activePostId) return null
+      const { data: result, error: boostError } = await supabase.rpc('boost_post', {
+        p_post_id: activePostId,
+        p_idempotency_key: crypto.randomUUID(),
+      })
+      if (boostError) throw boostError
+      return result
+    },
+    onSuccess: async result => {
+      if (result && selectedMoment) {
+        setMoments(current => current.map(item => item.id === activePostId
+          ? { ...item, boost_total: result.boost_total, boost_threshold: result.boost_threshold, image_unlocked_at: result.image_unlocked_at, owner_boosts_received: result.owner_boosts_received }
+          : item))
+        setSelectedMoment(current => current ? { ...current, moment: { ...current.moment, boost_total: result.boost_total, boost_threshold: result.boost_threshold, image_unlocked_at: result.image_unlocked_at, owner_boosts_received: result.owner_boosts_received } } : current)
+      }
+      await queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) })
+      setViewerActionMessage('Boost recorded.')
+    },
+    onError: error => setViewerActionMessage(error.message || 'Could not boost this moment.'),
+  })
+  async function submitViewerComment(event) {
+    event.preventDefault()
+    const body = viewerComment.trim()
+    if (!body || addViewerComment.isPending) return
+    try {
+      await addViewerComment.mutateAsync(body)
+      setViewerComment('')
+      setViewerActionMessage('Comment posted.')
+    } catch (error) {
+      setViewerActionMessage(error.message || 'Could not post comment.')
+    }
+  }
+
 
   const audienceQuery = useQuery({
     queryKey: ['profile-audience', memberId, audienceList],
@@ -287,6 +359,25 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
               </div> : <p className="member-profile-message">No {audienceList} yet.</p>}
           </section>
         </div>}
-      {selectedMoment && <PhotoViewer imageUrl={selectedMoment.imageUrl} mediaId={selectedMoment.moment.media_id} postId={selectedMoment.moment.id} caption={selectedMoment.moment.caption} currentIndex={moments.findIndex(item => item.id === selectedMoment.moment.id)} totalCount={moments.length} onPrevious={() => moveMomentViewer(-1)} onNext={() => moveMomentViewer(1)} navigationDisabled={viewerLoading} navigationError={viewerError} onClose={() => { setSelectedMoment(null); setViewerError('') }} />}
+      {selectedMoment && <PhotoViewer imageUrl={selectedMoment.imageUrl} mediaId={selectedMoment.moment.media_id} postId={selectedMoment.moment.id} caption={selectedMoment.moment.caption} currentIndex={moments.findIndex(item => item.id === selectedMoment.moment.id)} totalCount={moments.length} onPrevious={() => moveMomentViewer(-1)} onNext={() => moveMomentViewer(1)} navigationDisabled={viewerLoading} navigationError={viewerError} onClose={() => { setSelectedMoment(null); setViewerError(''); setViewerActionMessage('') }} footer={<div className="photo-viewer-social">
+          <div className="photo-viewer-actions">
+            <button type="button" className={likedQuery.data ? 'is-liked' : ''} onClick={() => likeMutation.mutate()} disabled={likedQuery.isLoading || likeMutation.isPending} aria-pressed={Boolean(likedQuery.data)}>♥ {likedQuery.data ? 'Liked' : 'Like'}</button>
+            <span>{Number(selectedMoment.moment.like_count || 0).toLocaleString()} likes</span>
+            <button type="button" onClick={() => boostMutation.mutate()} disabled={boostMutation.isPending}>⚡ {boostMutation.isPending ? 'Boosting…' : 'Boost'}</button>
+            <span>{Number(selectedMoment.moment.boost_total || 0).toLocaleString()} boosts</span>
+          </div>
+          <section className="photo-viewer-comments" aria-label="Comments">
+            <h3>Comments {commentsQuery.data ? `(${commentsQuery.data.length})` : ''}</h3>
+            {commentsQuery.isLoading ? <p>Loading comments…</p> : commentsQuery.isError ? <p>{commentsQuery.error.message || 'Could not load comments.'}</p> : commentsQuery.data?.length ? commentsQuery.data.map(comment => <article key={comment.id} className="photo-viewer-comment">
+              <span><strong>{comment.profile?.display_name || comment.profile?.username || 'Member'}</strong><small>{comment.body}</small></span>
+              {comment.user_id === viewerId && <button type="button" onClick={() => deleteViewerComment.mutate(comment.id)} disabled={deleteViewerComment.isPending}>Delete</button>}
+            </article>) : <p>No comments yet. Start the conversation.</p>}
+            <form onSubmit={submitViewerComment}>
+              <input value={viewerComment} onChange={event => setViewerComment(event.target.value)} maxLength={1000} placeholder="Write a comment…" aria-label="Write a comment" />
+              <button type="submit" disabled={!viewerComment.trim() || addViewerComment.isPending}>{addViewerComment.isPending ? 'Sending…' : 'Post'}</button>
+            </form>
+          </section>
+          {viewerActionMessage && <p className="photo-viewer-error" role="status">{viewerActionMessage}</p>}
+        </div>} />}
     </section>
 }
