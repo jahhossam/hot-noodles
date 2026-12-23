@@ -58,7 +58,7 @@ const accessRepository = await (async () => {
     idleTimeoutMillis: 30000,
   });
   await databasePool.query("SELECT 1");
-  return new PostgresAccessRepository({ pool: databasePool });
+  return new PostgresAccessRepository({ pool: databasePool, databaseRole: process.env.DATABASE_ROLE || null });
 })();
 let claimGeneration = 0;
 
