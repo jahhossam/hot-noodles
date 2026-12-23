@@ -234,7 +234,7 @@ Prepare a migration dependency and release-order plan for the existing PR #4 and
 
 ## 11. RLS and grants reconciliation — read-only inspection (2026-12-23)
 
-The current role/grant/RLS findings and proposed per-relation policy matrix are documented in [Private Media — RLS and Authorization Policy Matrix](private-media-rls-authorization-policy-matrix.md). Key live findings:
+The current role/grant/RLS findings and proposed per-relation policy matrix are documented in [Private Media — RLS and Authorization Policy Matrix](private-media-authorization-matrix.md). Key live findings:
 
 - All 13 inspected application tables across `public` and `private` have RLS enabled; none currently has FORCE RLS.
 - `public.post_feed` and `public.profile_boost_totals` both have `security_invoker=true`.
