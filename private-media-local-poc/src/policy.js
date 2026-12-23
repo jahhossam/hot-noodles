@@ -17,7 +17,7 @@ export function resolveDemoActor(request) {
 
 export function getMembershipState(membership, now = FIXED_NOW) {
   if (!membership || membership.status === "revoked") return "revoked";
-  if (membership.expiresAt && membership.expiresAt <= now) return "expired";
+  if (membership.expiresAt && new Date(membership.expiresAt).getTime() <= new Date(now).getTime()) return "expired";
   if (membership.status === "suspended") return "suspended";
   return "active";
 }
