@@ -6,7 +6,7 @@
 
 This roadmap is an implementation inventory, not a claim that every existing feature is production-ready. "Exists" means a corresponding screen, query, mutation, table, or backend function was found. It does not mean the full user experience has been validated. Testing remains deliberately postponed until the owner explicitly reopens it.
 
-- [Private Media — Production Data Model and Job Orchestration Contract](private-media-production-data-model-and-job-orchestration.md) — proposed Supabase-aligned data entities, transactional outbox, durable job lifecycle, leases/fencing, processing and publication contracts.
+- [Private Media Logical Data Model](private-media-logical-data-model.md) — includes the current Supabase-aligned production data model and job-orchestration appendix.
 
 ## Product principles and hard boundaries
 
