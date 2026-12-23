@@ -75,6 +75,7 @@ async function loadMemberProfile(viewerId, memberId) {
     profile,
     badges: badgesResult.data || [],
     featuredMoments,
+    collections,
     featuredPostIds: featuredMoments.map(moment => moment.id),
     hasPrivateAccess,
     momentCount: hasPrivateAccess ? momentCountResult.count || 0 : 0,
