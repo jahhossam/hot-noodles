@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { FunctionsHttpError } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 
@@ -27,10 +28,8 @@ async function invokeDeletion() {
   if (!error) return data || {}
 
   let details = null
-  try {
-    details = await error.context?.clone?.().json()
-  } catch {
-    try { details = await error.context?.json?.() } catch { /* keep the SDK error */ }
+  if (error instanceof FunctionsHttpError) {
+    try { details = await error.context.json() } catch { /* keep the SDK error */ }
   }
 
   const failure = new Error(details?.error || error.message || 'Account deletion could not be completed.')
