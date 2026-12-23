@@ -114,6 +114,12 @@ function clearPublishAttempt(userId, file) {
   try { localStorage.removeItem(publishAttemptKey(userId, file)) } catch { /* Storage may be unavailable. */ }
 }
 
+function updatePublishAttempt(userId, file, patch) {
+  const current = readPublishAttempt(userId, file)
+  if (!current) return
+  writePublishAttempt(userId, file, { ...current, ...patch })
+}
+
 function encodeTusMetadata(value) {
   return btoa(value)
 }
@@ -349,6 +355,7 @@ async function uploadFileResumable({ userId, file, onProgress, onStage, signal }
 async function publishMoment({ userId, file, caption, visibility, threshold, publishAttemptId, onProgress, onStage, signal }) {
   let prepared = null
   let finalized = null
+  let preservePreparedForRecovery = false
 
   try {
     // Recover a previously committed post before uploading the photo again.
@@ -357,11 +364,44 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
     if (existingError) throw existingError
     if (alreadyPublished) return { postId: alreadyPublished.id }
 
-    prepared = await uploadFileResumable({ userId, file, onProgress, onStage, signal })
+    const savedAttempt = readPublishAttempt(userId, file)
+    if (savedAttempt?.prepared?.bucket && savedAttempt?.prepared?.object_key) {
+      prepared = savedAttempt.prepared
+      onStage('Recovering uploaded photo…')
+    } else {
+      prepared = await uploadFileResumable({ userId, file, onProgress, onStage, signal })
+      updatePublishAttempt(userId, file, { prepared: { bucket: prepared.bucket, object_key: prepared.object_key } })
+    }
     if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
 
-    onStage('Finalizing photo…')
-    finalized = await edge('media-finalize', { object_key: prepared.object_key, mime_type: file.type }, signal)
+    // A finalize response can be lost after its database insert. Reuse the media row for this exact object.
+    const findReadyMedia = () => supabase.from('media_objects')
+      .select('id, owner_id, bucket_name, object_key, mime_type, size_bytes, status, created_at')
+      .eq('owner_id', userId).eq('bucket_name', prepared.bucket)
+      .eq('object_key', prepared.object_key).eq('status', 'ready').maybeSingle()
+
+    onStage('Checking photo registration…')
+    const firstLookup = await findReadyMedia()
+    if (firstLookup.error) {
+      preservePreparedForRecovery = true
+      throw new Error('Could not confirm photo registration. Your uploaded photo is preserved; retry this same publishing attempt.')
+    }
+    if (firstLookup.data) {
+      finalized = { media: firstLookup.data }
+    } else {
+      onStage('Finalizing photo…')
+      try {
+        finalized = await edge('media-finalize', { object_key: prepared.object_key, mime_type: file.type }, signal)
+      } catch (finalizeError) {
+        // The function may have committed before the connection failed.
+        preservePreparedForRecovery = true
+        const recovery = await findReadyMedia()
+        if (recovery.error) throw new Error('Photo finalization could not be confirmed. Your uploaded photo is preserved; retry this same publishing attempt.')
+        if (!recovery.data) throw new Error((finalizeError.message || 'Could not finalize photo.') + ' The uploaded photo is preserved so this same attempt can be retried safely.')
+        finalized = { media: recovery.data }
+        preservePreparedForRecovery = false
+      }
+    }
     if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
     onStage('Publishing your moment…')
     const roomId = await getPersonalRoom(userId)
@@ -394,6 +434,7 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
     }
     return { postId: publishAttemptId }
   } catch (publishError) {
+    if (preservePreparedForRecovery) throw publishError
     if (prepared?.bucket && prepared?.object_key) {
       let canCleanUp = true
       if (finalized?.media?.id) {
@@ -405,11 +446,14 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
 
       if (canCleanUp) {
         const { error: storageError } = await supabase.storage.from(prepared.bucket).remove([prepared.object_key])
-        if (!storageError && finalized?.media?.id) {
+        if (!storageError) {
+          updatePublishAttempt(userId, file, { prepared: null })
+          if (finalized?.media?.id) {
           const { error: recordError } = await supabase.from('media_objects').delete()
             .eq('id', finalized.media.id).eq('owner_id', userId)
           if (recordError) {
             throw new Error(`${publishError.message || 'Could not publish this moment.'} The unused media file was removed, but its database record still needs cleanup.`)
+          }
           }
         } else if (storageError) {
           throw new Error(`${publishError.message || 'Could not publish this moment.'} The uploaded media could not be cleaned up and may need manual review.`)
