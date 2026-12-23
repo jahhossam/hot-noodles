@@ -47,7 +47,7 @@ export const assets = [
     expiresAt: null,
     removedAt: null,
     downloadsEnabled: false,
-    contentType: "application/octet-stream",
+    contentType: "video/mp4",
   },
 ];
 
