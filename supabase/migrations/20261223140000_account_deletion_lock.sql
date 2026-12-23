@@ -12,24 +12,38 @@ grant all on table public.account_deletion_locks to service_role;
 
 create or replace function private.account_can_write(p_user_id uuid)
 returns boolean
-language sql
-stable
+language plpgsql
+volatile
 security definer
 set search_path = ''
 set row_security = off
-as $$
-  select p_user_id = (select auth.uid())
-    and exists (
-      select 1
-      from public.profiles p
-      where p.id = p_user_id
-        and not exists (
-          select 1
-          from public.account_deletion_locks l
-          where l.user_id = p.id
-        )
-    );
-$$;
+as $
+declare
+  v_profile_id uuid;
+begin
+  if p_user_id is null or p_user_id <> (select auth.uid()) then
+    return false;
+  end if;
+
+  -- Every authenticated write takes this same per-account lock. Deletion
+  -- start takes it before installing the durable lock, so in-flight writes
+  -- finish first and later writes observe the deletion lock.
+  select p.id into v_profile_id
+  from public.profiles p
+  where p.id = p_user_id
+  for update;
+
+  if v_profile_id is null then
+    return false;
+  end if;
+
+  return not exists (
+    select 1
+    from public.account_deletion_locks l
+    where l.user_id = p_user_id
+  );
+end;
+$;
 
 revoke all on function private.account_can_write(uuid) from public, anon;
 grant usage on schema private to authenticated;
