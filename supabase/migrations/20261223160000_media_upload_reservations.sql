@@ -223,13 +223,35 @@ begin
     raise exception 'Account profile not found' using errcode = 'P0002';
   end if;
 
-  insert into public.account_deletion_locks (user_id, requested_at)
-  values (p_user_id, clock_timestamp())
-  on conflict (user_id) do nothing;
-
   select l.requested_at into v_requested_at
   from public.account_deletion_locks l
   where l.user_id = p_user_id;
+
+  -- Reject unsupported external storage before freezing a new account.
+  -- The profile row lock serializes this preflight with every authenticated
+  -- write to storage_connections and media_objects. Existing deletion locks
+  -- are allowed through so an interrupted request can still recover/reconcile.
+  if v_requested_at is null then
+    if exists (
+      select 1 from public.storage_connections sc
+      where sc.owner_id = p_user_id
+    ) or exists (
+      select 1 from public.media_objects mo
+      where mo.owner_id = p_user_id
+        and mo.storage_provider is distinct from 'supabase'
+    ) then
+      raise exception 'Account uses an external media storage provider that cannot currently be deleted automatically'
+        using errcode = '0A000';
+    end if;
+
+    insert into public.account_deletion_locks (user_id, requested_at)
+    values (p_user_id, clock_timestamp())
+    on conflict (user_id) do nothing;
+
+    select l.requested_at into v_requested_at
+    from public.account_deletion_locks l
+    where l.user_id = p_user_id;
+  end if;
 
   select max(r.expires_at) into v_latest_reservation_expiry
   from private.media_upload_reservations r
