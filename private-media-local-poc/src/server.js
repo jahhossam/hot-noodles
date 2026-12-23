@@ -1,4 +1,5 @@
 import http from "node:http";
+import { sendMedia } from "./media-delivery.js";
 import { createHash, randomUUID } from "node:crypto";
 import { assets, FIXED_NOW, identities, memberships, storageSeed, creatorProfiles, creatorLibraryCatalogue } from "./fixtures.js";
 import { MemoryStorageAdapter } from "./storage.js";
@@ -64,31 +65,6 @@ function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-function sendMedia(request, response, asset, { attachment = false } = {}) {
-  const metadata = storage.getMetadata(asset.objectKey);
-  if (!metadata) throw new HttpError(404, "Media object not found.");
-  const range = parseSingleRange(request.headers.range, metadata.size);
-  const start = range ? range.start : 0;
-  const end = range ? range.end : metadata.size - 1;
-  const body = storage.readRange(asset.objectKey, start, end);
-  const headers = {
-    "Content-Type": asset.contentType,
-    "Content-Length": String(body.length),
-    "Accept-Ranges": "bytes",
-    "Cache-Control": "private, no-store, max-age=0",
-    "Pragma": "no-cache",
-    "X-Content-Type-Options": "nosniff",
-  };
-  if (attachment) {
-    const safeId = String(asset.id).replace(/[^a-zA-Z0-9_-]/g, "_");
-    headers["Content-Disposition"] = 'attachment; filename="hot-noodles-' + safeId + '.bin"';
-    headers["X-Download-Options"] = "noopen";
-  }
-  if (range) headers["Content-Range"] = "bytes " + start + "-" + end + "/" + metadata.size;
-  response.writeHead(range ? 206 : 200, headers);
-  if (request.method === "HEAD") response.end();
-  else response.end(body);
-}
 
 function matchPath(pathname, expression) {
   const match = expression.exec(pathname);
@@ -1039,7 +1015,7 @@ async function handle(request, response) {
         if (!asset) throw new HttpError(404, "Media not found.");
         ensureAssetNotPublished(asset);
         authorizeViewOnce({ actor, asset, claims });
-        return sendMedia(request, response, asset);
+        return await sendMedia(request, response, asset, { storage });
       }
 
 
@@ -1054,7 +1030,7 @@ async function handle(request, response) {
         ensureAssetNotPublished(asset);
         auditContext.creatorId = asset.ownerId;
         authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
-        sendMedia(request, response, { ...asset, objectKey: item.thumbnailObjectKey, contentType: "application/octet-stream" });
+        await sendMedia(request, response, { ...asset, id: asset.id + "-thumbnail", objectKey: item.thumbnailObjectKey, contentType: "application/octet-stream" }, { storage });
         recordAccessAudit(auditContext, request, "allow", request.headers.range ? 206 : 200, "thumbnail_access_granted");
         return;
       }
@@ -1076,7 +1052,7 @@ async function handle(request, response) {
         authorizeCreatorLibrary({ actor, asset, operation: "download", now: FIXED_NOW });
         grant.lastRequestAt = new Date().toISOString();
         grant.requestCount = (grant.requestCount || 0) + 1;
-        sendMedia(request, response, asset, { attachment: true });
+        await sendMedia(request, response, asset, { storage, attachment: true });
         recordAccessAudit(auditContext, request, "allow", request.headers.range ? 206 : 200, "download_access_granted");
         return;
       }
@@ -1100,7 +1076,7 @@ async function handle(request, response) {
         const now = new Date();
         session.lastActivityAt = now.toISOString();
         session.expiresAt = new Date(Math.min(now.getTime() + PLAYBACK_SESSION_IDLE_TTL_MS, session.absoluteExpiresAt.getTime()));
-        sendMedia(request, response, asset);
+        await sendMedia(request, response, asset, { storage });
         recordAccessAudit(auditContext, request, "allow", request.headers.range ? 206 : 200, "playback_access_granted");
         return;
       }
