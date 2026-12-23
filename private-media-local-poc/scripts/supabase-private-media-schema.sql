@@ -23,6 +23,8 @@ GRANT USAGE ON SCHEMA private_media TO private_media_gateway;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA private_media
   REVOKE ALL ON TABLES FROM PUBLIC, anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA private_media
+  REVOKE ALL ON TABLES FROM private_media_gateway;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA private_media
   GRANT SELECT, INSERT, UPDATE ON TABLES TO private_media_gateway;
 
 CREATE TABLE IF NOT EXISTS private_media.creator_memberships (
