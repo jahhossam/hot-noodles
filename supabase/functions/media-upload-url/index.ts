@@ -52,13 +52,16 @@ Deno.serve(async (req: Request) => {
   const { data: authData, error: authError } = await admin.auth.getUser(token);
   if (authError || !authData.user) return response({ error: "Invalid or expired session" }, 401);
 
-  const { data: deletionLock, error: lockError } = await admin
-    .from("account_deletion_locks")
-    .select("user_id")
-    .eq("user_id", authData.user.id)
-    .maybeSingle();
-  if (lockError || deletionLock) {
-    return response({ error: "This account cannot start an upload while account deletion is pending." }, 403);
+  // Reserve this upload under the same per-profile row lock used by
+  // account deletion. The short reservation is not enough to expose a token;
+  // it must be confirmed after Storage creates the token.
+  const { data: reservationRows, error: reservationError } = await admin.rpc(
+    "reserve_account_media_upload",
+    { p_user_id: authData.user.id },
+  );
+  const reservation = Array.isArray(reservationRows) ? reservationRows[0] : null;
+  if (reservationError || !reservation?.reservation_id) {
+    return response({ error: "This account cannot start an upload while account deletion is pending. Please retry if deletion has not been requested." }, 403);
   }
 
   let body: { mime_type?: string; size_bytes?: number };
@@ -80,7 +83,23 @@ Deno.serve(async (req: Request) => {
   const objectKey = authData.user.id + "/" + crypto.randomUUID() + "." + extension;
   const { data, error } = await admin.storage.from(bucket).createSignedUploadUrl(objectKey);
   if (error || !data?.token) {
+    // The short reservation expires automatically if token creation fails.
     return response({ error: "Could not prepare a secure upload" }, 503);
+  }
+
+  // Confirm only after token creation. This transaction serializes against
+  // deletion-lock creation and extends the drain deadline to 26 hours after
+  // token issuance. If deletion won the race, do not return the token.
+  const { data: confirmationRows, error: confirmationError } = await admin.rpc(
+    "confirm_account_media_upload",
+    {
+      p_user_id: authData.user.id,
+      p_reservation_id: reservation.reservation_id,
+    },
+  );
+  const confirmation = Array.isArray(confirmationRows) ? confirmationRows[0] : null;
+  if (confirmationError || !confirmation?.expires_at) {
+    return response({ error: "Account deletion began while the upload was being prepared. The upload token was not issued." }, 409);
   }
 
   return response({ bucket, object_key: objectKey, token: data.token }, 201);
