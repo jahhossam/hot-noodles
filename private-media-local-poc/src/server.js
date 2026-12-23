@@ -46,6 +46,12 @@ if (postgresTestCreatorId) {
   if (!SUPABASE_AUTH_TEST_STUB || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(postgresTestCreatorId)) {
     throw new Error("PRIVATE_MEDIA_TEST_CREATOR_ID is allowed only with the local Auth test stub and a valid UUID.");
   }
+  identities.add(postgresTestCreatorId);
+  const testMemberId = process.env.PRIVATE_MEDIA_TEST_MEMBER_ID || null;
+  if (!testMemberId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(testMemberId)) {
+    throw new Error("PRIVATE_MEDIA_TEST_MEMBER_ID must be a UUID in the local Auth test environment.");
+  }
+  identities.add(testMemberId);
   const testAsset = assets.find((asset) => asset.id === "library-video-a");
   const testCatalogueEntry = creatorLibraryCatalogue.get("library-video-a");
   if (!testAsset || !testCatalogueEntry) throw new Error("PostgreSQL smoke-test media fixture is unavailable.");
