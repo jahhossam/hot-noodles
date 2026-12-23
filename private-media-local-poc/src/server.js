@@ -10,7 +10,6 @@ import { PostgresAccessRepository } from "./postgres-access-repository.js";
 import {
   HttpError,
   resolveDemoActor,
-  authorizeViewOnce,
   getMembershipState,
 } from "./policy.js";
 
@@ -29,7 +28,6 @@ const MAX_JSON_BYTES = 8 * 1024;
 const UPLOAD_SESSION_TTL_MS = 30 * 60 * 1000;
 const PLAYBACK_SESSION_IDLE_TTL_MS = 10 * 60 * 1000;
 const PLAYBACK_SESSION_ABSOLUTE_TTL_MS = 60 * 60 * 1000;
-const claims = new Map();
 const uploadSessions = new Map();
 const downloadGrants = new Map();
 const accessAudit = [];
@@ -73,6 +71,21 @@ if (postgresTestCreatorId) {
   });
 }
 const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+const { InMemoryViewOnceRepository } = await import("./view-once-repository.js");
+const viewOnceRepository = new InMemoryViewOnceRepository();
+const viewOnceStatuses = new Map();
+for (const asset of assets.filter(item => item.product === "view_once" && item.lifecycleState === "published")) {
+  let statusId = viewOnceStatuses.get(asset.ownerId);
+  if (!statusId) {
+    statusId = "view-once-status:" + asset.ownerId;
+    await viewOnceRepository.createStatus({ statusId, ownerId: asset.ownerId, now: asset.publishedAt.toISOString() });
+    viewOnceStatuses.set(asset.ownerId, statusId);
+  }
+  await viewOnceRepository.publishClip({
+    statusId, ownerId: asset.ownerId, clipId: asset.id, objectKey: asset.objectKey,
+    durationMs: (asset.durationSeconds || 10) * 1000, publishedAt: asset.publishedAt.toISOString(),
+  });
+}
 let databasePool = null;
 const accessRepository = await (async () => {
   if (process.env.ACCESS_REPOSITORY !== "postgres") {
@@ -94,7 +107,6 @@ const accessRepository = await (async () => {
   await databasePool.query("SELECT 1");
   return new PostgresAccessRepository({ pool: databasePool, databaseRole: process.env.DATABASE_ROLE || null });
 })();
-let claimGeneration = 0;
 
 function sendJson(response, status, payload, extraHeaders = {}) {
   response.writeHead(status, {
@@ -183,12 +195,10 @@ function refreshAssetLifecycle(asset) {
   return asset;
 }
 
-function revokeAssetClaims(assetId) {
-  for (const [key, claim] of claims.entries()) {
-    if (key.startsWith(assetId + ":") && claim.state === "claimed") {
-      claim.state = "revoked";
-      claim.revokedAt = FIXED_NOW.toISOString();
-    }
+async function revokeAssetClaims(assetId) {
+  const asset = assetById.get(assetId);
+  if (asset?.product === "view_once") {
+    await viewOnceRepository.removeClip({ ownerId: asset.ownerId, clipId: assetId, now: new Date().toISOString() });
   }
 }
 
@@ -536,7 +546,7 @@ async function handle(request, response) {
         }
         asset.removedAt = new Date(FIXED_NOW);
         asset.lifecycleState = "removed";
-        revokeAssetClaims(asset.id);
+        await revokeAssetClaims(asset.id);
         await revokePlaybackSessions({ assetId: asset.id });
         revokeDownloadGrants({ assetId: asset.id });
         return sendJson(response, 200, {
@@ -749,7 +759,7 @@ async function handle(request, response) {
           asset.lifecycleState = "removed";
           asset.moderationStatus = "removed";
           asset.removedAt = new Date(FIXED_NOW);
-          revokeAssetClaims(asset.id);
+          await revokeAssetClaims(asset.id);
           await revokePlaybackSessions({ assetId: asset.id });
           revokeDownloadGrants({ assetId: asset.id });
         }
@@ -1157,6 +1167,12 @@ async function handle(request, response) {
         });
       }
 
+      if (request.method === "GET" && url.pathname === "/api/view-once/rail") {
+        const actor = resolveActor(request);
+        const rail = await viewOnceRepository.listRail({ viewerId: actor, now: new Date().toISOString() });
+        return sendJson(response, 200, { statuses: rail });
+      }
+
       const clipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/claim$/);
       if (clipId) {
         const actor = resolveActor(request);
@@ -1166,43 +1182,38 @@ async function handle(request, response) {
             asset.removedAt || asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
           throw new HttpError(404, "Clip is unavailable.");
         }
-        const key = clipId + ":" + actor;
-        const existing = claims.get(key);
-        if (existing && existing.state === "completed") {
-          throw new HttpError(409, "This viewer has already completed this clip.");
+        const leaseId = randomUUID();
+        const claim = await viewOnceRepository.claimClip({
+          viewerId: actor, clipId, leaseId, now: new Date().toISOString(), leaseMs: 30_000,
+        });
+        if (!claim) {
+          const previous = await viewOnceRepository.getClaim({ viewerId: actor, clipId });
+          throw new HttpError(409, previous?.state === "completed"
+            ? "This viewer has already completed this clip."
+            : "This clip is already claimed on another device or is unavailable.");
         }
-        if (existing && existing.state === "claimed") {
-          return sendJson(response, 200, { claimId: existing.id, generation: existing.generation, state: existing.state });
-        }
-        const claim = {
-          id: randomUUID(),
-          generation: ++claimGeneration,
-          state: "claimed",
-          claimedAt: FIXED_NOW.toISOString(),
-          completedAt: null,
-        };
-        claims.set(key, claim);
-        return sendJson(response, 201, { claimId: claim.id, generation: claim.generation, state: claim.state });
+        return sendJson(response, 201, {
+          claimId: claim.leaseId, state: claim.state, leaseExpiresAt: claim.leaseExpiresAt,
+        });
+      }
+
+      const releaseClipId = request.method === "DELETE"
+        ? matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/claim$/)
+        : null;
+      if (releaseClipId) {
+        const actor = resolveActor(request);
+        const leaseId = url.searchParams.get("leaseId");
+        if (!leaseId) throw new HttpError(400, "leaseId is required.");
+        const released = await viewOnceRepository.releaseInterruptedClaim({
+          viewerId: actor, clipId: releaseClipId, leaseId, now: new Date().toISOString(),
+        });
+        return sendJson(response, released ? 200 : 409, { released });
       }
 
       const completeClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/complete$/);
       if (completeClipId) {
-        const actor = resolveActor(request);
-        const asset = assetById.get(completeClipId);
-        if (asset) refreshAssetLifecycle(asset);
-        if (!asset || asset.product !== "view_once" || asset.lifecycleState !== "published" ||
-            asset.removedAt || asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
-          throw new HttpError(404, "Clip is unavailable.");
-        }
-        const claim = claims.get(completeClipId + ":" + actor);
-        if (!claim) throw new HttpError(403, "A current clip claim is required.");
-        if (claim.state === "completed") {
-          return sendJson(response, 200, { state: "completed", completedAt: claim.completedAt });
-        }
-        if (claim.state !== "claimed") throw new HttpError(403, "Claim is not active.");
-        claim.state = "completed";
-        claim.completedAt = FIXED_NOW.toISOString();
-        return sendJson(response, 200, { state: claim.state, completedAt: claim.completedAt });
+        // Completion must be emitted by a trusted playback verifier, never by a client.
+        throw new HttpError(403, "Playback completion is accepted only from the trusted playback service.");
       }
     }
 
@@ -1231,7 +1242,10 @@ async function handle(request, response) {
         const asset = assetById.get(viewOnceId);
         if (!asset) throw new HttpError(404, "Media not found.");
         ensureAssetNotPublished(asset);
-        authorizeViewOnce({ actor, asset, claims });
+        const activeClaim = await viewOnceRepository.getActiveClaim({
+          viewerId: actor, clipId: asset.id, now: new Date().toISOString(),
+        });
+        if (!activeClaim) throw new HttpError(403, "A live, viewer-specific playback lease is required.");
         return await sendMedia(request, response, asset, { storage });
       }
 
