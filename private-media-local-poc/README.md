@@ -249,10 +249,10 @@ A checksum mismatch discards staged bytes and rejects the session. Repeated fina
 Validate and publish the resulting asset using its returned `assetId`:
 
 ```sh
-curl -X POST -H 'X-Demo-User: owner-1' \\
+curl -X POST -H 'X-Demo-User: owner-1' \
   http://localhost:4179/api/assets/<asset-id>/validate
 
-curl -X POST -H 'X-Demo-User: owner-1' \\
+curl -X POST -H 'X-Demo-User: owner-1' \
   http://localhost:4179/api/assets/<asset-id>/publish
 ```
 
@@ -317,8 +317,8 @@ Supported categories:
 
 Submit a private report:
 ```sh
-curl -X POST -H 'X-Demo-User: member-1' -H 'Content-Type: application/json' \\
-  -d '{"category":"copyright_or_rights","explanation":"I believe this video uses material I own without permission."}' \\
+curl -X POST -H 'X-Demo-User: member-1' -H 'Content-Type: application/json' \
+  -d '{"category":"copyright_or_rights","explanation":"I believe this video uses material I own without permission."}' \
   http://localhost:4179/api/creators/owner-1/library/library-video-a/reports
 ```
 
@@ -330,8 +330,8 @@ curl -H 'X-Demo-User: member-1' http://localhost:4179/api/reports/<report-id>
 Only the synthetic `moderator-1` identity can access the moderation queue or review reports:
 ```sh
 curl -H 'X-Demo-User: moderator-1' http://localhost:4179/api/moderation/reports
-curl -H 'X-Demo-User: moderator-1' -H 'Content-Type: application/json' \\
-  -d '{"status":"triaged","internalReviewNote":"Evidence requires review."}' \\
+curl -H 'X-Demo-User: moderator-1' -H 'Content-Type: application/json' \
+  -d '{"status":"triaged","internalReviewNote":"Evidence requires review."}' \
   http://localhost:4179/api/moderation/reports/<report-id>/review
 ```
 
