@@ -297,8 +297,8 @@ export default function ProfileSettingsModal({ onClose }) {
           </>}
         </section>
         {mutation.isError && <p className="composer-error">{mutation.error.message || 'Could not save your profile.'}</p>}
-        <button className="button button-primary composer-submit" type="submit" disabled={mutation.isPending}>
-          {mutation.isPending ? 'Saving profile…' : 'Save profile'}
+        <button className="button button-primary composer-submit" type="submit" disabled={mutation.isPending || socialLinksLoading || Boolean(socialLinksError)}>
+          {mutation.isPending ? 'Saving profile…' : socialLinksLoading ? 'Loading social links…' : 'Save profile'}
         </button>
       </form>
     </section>
