@@ -391,6 +391,7 @@ Deno.serve(async (req: Request) => {
     const postIds = (posts ?? []).map((post) => post.id);
     if (postIds.length === 0) break;
 
+    await renewLease();
     const { error: deletePostsError } = await admin.from("posts").delete().in("id", postIds);
     if (deletePostsError) {
       return response({ error: "Storage is clean, but account posts still need deletion. Retry this request.", retryable: true }, 503);
@@ -408,7 +409,7 @@ Deno.serve(async (req: Request) => {
   // Storage pass and relational cleanup were running.
   try {
     for (const bucketName of STORAGE_BUCKETS) {
-      const result = await removeOwnedObjects(admin, bucketName, userId, budget);
+      const result = await removeOwnedObjects(admin, bucketName, userId, budget, renewLease);
       if (result === "budget_reached") {
         return response({
           error: "Final Storage reconciliation is continuing. Submit the same confirmation again to continue.",
