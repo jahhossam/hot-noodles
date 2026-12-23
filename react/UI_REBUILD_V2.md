@@ -236,3 +236,11 @@ Create the shared design-token layer and foundational CSS without changing featu
 - Preserved the originating section when opening a member profile so Back returns to the same feed/discovery context.
 - Standardized shared action buttons across secondary surfaces and contained nested modal scrolling on touch devices.
 - Added dynamic viewport sizing for the authentication screen.
+
+
+## Stage 10 — end-to-end navigation and route consistency
+- All member-profile entry points now use the same React Router helper, preserving the originating route for the profile Back action.
+- The header brand/home control now navigates through React Router instead of directly mutating the browser hash.
+- Added Playwright desktop and mobile browser coverage using an isolated mocked Supabase API; tests do not mutate production data.
+- Navigation coverage includes Home, Following, Saved, Discover, direct route entry, unknown-route recovery, member profiles opened from feed/discovery/account/notifications, profile return, browser Back/Forward, notification Escape dismissal, composer/profile overlays, mobile bottom navigation, horizontal paging, vertical-swipe protection, profile-route swipe isolation, and narrow viewport overflow.
+- CI runs the end-to-end suite on the PR. Passing browser tests validate the tested Chromium flows against mocked API responses; live Supabase data, media upload/download, realtime delivery, and physical Android browser behavior remain separate validation targets.
