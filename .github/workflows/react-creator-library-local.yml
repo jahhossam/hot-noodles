@@ -44,7 +44,7 @@ jobs:
       - name: Build React production bundle
         working-directory: react
         env:
-          VITE_SUPABASE_URL: https://localauth123456789012.supabase.co
+          VITE_SUPABASE_URL: https://localauth12345678901.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_test_key
         run: npm run build
       - name: Confirm demo identity header is absent from production output
