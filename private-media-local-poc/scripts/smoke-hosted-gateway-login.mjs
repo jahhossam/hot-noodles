@@ -17,8 +17,20 @@ if (parsed.searchParams.get("sslmode") !== "require") {
   throw new Error("Gateway database URL must use sslmode=require");
 }
 
+const rootCertificate = process.env.PEOPLEKNOW_DATABASE_CA_CERT;
+if (!rootCertificate || !rootCertificate.includes("-----BEGIN CERTIFICATE-----")) {
+  throw new Error("PEOPLEKNOW_DATABASE_CA_CERT must contain the Supabase database root certificate PEM");
+}
+
+// node-postgres currently interprets sslmode=require as verify-full. Supply
+// Supabase's downloaded CA explicitly and keep hostname verification enabled.
+parsed.searchParams.delete("sslmode");
 const pool = new pg.Pool({
-  connectionString,
+  connectionString: parsed.toString(),
+  ssl: {
+    ca: rootCertificate,
+    rejectUnauthorized: true,
+  },
   max: 1,
   connectionTimeoutMillis: 15000,
   idleTimeoutMillis: 1000,
