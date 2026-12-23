@@ -567,3 +567,13 @@
 .hn-accent-options button:disabled { opacity: .6; cursor: wait; }
 .hn-accent-swatch { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--swatch); color: #fff; font-size: 15px; box-shadow: 0 1px 3px #0002; }
 @media (max-width: 390px) { .hn-accent-options { gap: 5px; } .hn-accent-options button { padding-inline: 2px; font-size: 9px; } .hn-accent-swatch { width: 26px; height: 26px; } }
+
+
+/* Accessibility preference controls */
+.hn-accessibility-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 14px 0; border-top: 1px solid var(--hn-border); }
+.hn-accessibility-options { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.hn-accessibility-options button { min-height: 36px; border: 1px solid var(--hn-border); border-radius: 999px; padding: 0 11px; background: var(--hn-surface); color: var(--hn-text-secondary); font-size: 12px; font-weight: 700; }
+.hn-accessibility-options button.is-selected { border-color: var(--hn-brand-hover); background: var(--hn-brand-soft); color: var(--hn-brand-hover); }
+.hn-accessibility-options button:focus-visible { outline: 3px solid var(--hn-focus); outline-offset: 2px; }
+.hn-accessibility-options button:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 520px) { .hn-accessibility-control { grid-template-columns: 1fr; gap: 10px; } .hn-accessibility-options { justify-content: flex-start; } }
