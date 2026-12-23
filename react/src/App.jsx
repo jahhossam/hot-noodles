@@ -6,6 +6,7 @@ import { useCommunityRealtime } from './hooks/useCommunityRealtime'
 import { useAuth } from './contexts/AuthContext'
 import { supabase } from './lib/supabase'
 import AuthPage from './pages/AuthPage'
+import PasswordRecoveryPage from './pages/PasswordRecoveryPage'
 import { AppHeader, SidebarNavigation, MobileNavigation, CommunitySectionHeader, ErrorBanner, VIEWS } from './components/AppNavigation'
 import DiscoverPage from './pages/DiscoverPage'
 import CommunityFeedPage from './pages/CommunityFeedPage'
@@ -14,7 +15,7 @@ import PostComposerModal from './components/PostComposerModal'
 import ProfileSettingsModal from './components/ProfileSettingsModal'
 
 export default function App() {
-  const { user, profile, authReady, signOut } = useAuth()
+  const { user, profile, authReady, recoveryMode, clearRecoveryMode, signOut } = useAuth()
   useCommunityRealtime(user)
   const location = useLocation()
   const navigate = useNavigate()
@@ -119,6 +120,7 @@ export default function App() {
     }
   }
 
+  if (recoveryMode) return <PasswordRecoveryPage onComplete={clearRecoveryMode} />
   if (!authReady) return <div className="boot-screen"><div className="brand">hot-noodles <span>🍜</span></div><p>Connecting…</p></div>
   if (!user) return <AuthPage />
 
