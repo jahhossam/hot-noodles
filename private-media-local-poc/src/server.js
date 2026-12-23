@@ -41,6 +41,21 @@ const storage = new FileFixtureStorageAdapter(memoryStorage, {
   directory: process.env.MEDIA_FIXTURE_DIR || null,
   objects: { "fixture/creator-library/library-video-a": "landscape-720p-audio-normalized.mp4" },
 });
+const postgresTestCreatorId = process.env.PRIVATE_MEDIA_TEST_CREATOR_ID || null;
+if (postgresTestCreatorId) {
+  if (!SUPABASE_AUTH_TEST_STUB || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(postgresTestCreatorId)) {
+    throw new Error("PRIVATE_MEDIA_TEST_CREATOR_ID is allowed only with the local Auth test stub and a valid UUID.");
+  }
+  const testAsset = assets.find((asset) => asset.id === "library-video-a");
+  const testCatalogueEntry = creatorLibraryCatalogue.get("library-video-a");
+  if (!testAsset || !testCatalogueEntry) throw new Error("PostgreSQL smoke-test media fixture is unavailable.");
+  testAsset.ownerId = postgresTestCreatorId;
+  testCatalogueEntry.creatorId = postgresTestCreatorId;
+  creatorProfiles.set(postgresTestCreatorId, {
+    ...creatorProfiles.get("owner-1"),
+    creatorId: postgresTestCreatorId,
+  });
+}
 const assetById = new Map(assets.map((asset) => [asset.id, asset]));
 let databasePool = null;
 const accessRepository = await (async () => {
