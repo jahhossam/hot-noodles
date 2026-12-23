@@ -94,6 +94,24 @@ function matchPath(pathname, expression) {
   return match && match[1] ? decodeURIComponent(match[1]) : null;
 }
 
+function resolveActor(request) {
+  return request.authenticatedActor || resolveDemoActor(request);
+}
+
+async function authenticateApiRequest(request) {
+  if (!SUPABASE_AUTH_MODE) {
+    request.authenticatedActor = resolveDemoActor(request);
+    return;
+  }
+  const token = readSupabaseBearerToken(request);
+  if (!token) throw new HttpError(401, "A Supabase bearer access token is required.");
+  try {
+    request.authenticatedActor = await verifySupabaseAccessToken(token);
+  } catch (error) {
+    throw new HttpError(error.status || 503, error.message || "Supabase Auth verification failed.");
+  }
+}
+
 function getOwnedUploadSession(request, sessionId) {
   const actor = resolveActor(request);
   const session = uploadSessions.get(sessionId);
