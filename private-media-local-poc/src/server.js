@@ -1,12 +1,13 @@
 import http from "node:http";
 import { createHash, randomUUID } from "node:crypto";
-import { assets, FIXED_NOW, storageSeed } from "./fixtures.js";
+import { assets, FIXED_NOW, identities, memberships, storageSeed } from "./fixtures.js";
 import { MemoryStorageAdapter } from "./storage.js";
 import {
   HttpError,
   resolveDemoActor,
   authorizeViewOnce,
   authorizeCreatorLibrary,
+  getMembershipState,
 } from "./policy.js";
 import { parseSingleRange } from "./range.js";
 
@@ -234,6 +235,66 @@ async function handle(request, response) {
       }
     }
 
+    if (request.method === "GET" && url.pathname.startsWith("/api/creators/") && url.pathname.endsWith("/membership")) {
+      const match = /^\/api\/creators\/([^/]+)\/membership$/.exec(url.pathname);
+      if (match) {
+        const actor = resolveDemoActor(request);
+        const creatorId = decodeURIComponent(match[1]);
+        const membership = memberships.get(actor + ":" + creatorId);
+        if (!membership) throw new HttpError(404, "Membership not found.");
+        return sendJson(response, 200, {
+          creatorId,
+          memberId: actor,
+          status: getMembershipState(membership),
+          startedAt: membership.startedAt,
+          expiresAt: membership.expiresAt,
+          suspendedAt: membership.suspendedAt,
+          revokedAt: membership.revokedAt,
+        });
+      }
+    }
+
+      const membershipRoute = /^\/api\/creators\/([^/]+)\/memberships\/([^/]+)\/(suspend|reinstate)$/.exec(url.pathname);
+      if (membershipRoute) {
+        const actor = resolveDemoActor(request);
+        const [, creatorId, memberId, action] = membershipRoute.map((part) => decodeURIComponent(part));
+        if (actor !== creatorId) throw new HttpError(404, "Creator membership not found.");
+        if (!identities.has(memberId) || memberId === creatorId) throw new HttpError(404, "Member not found.");
+        const key = memberId + ":" + creatorId;
+        const membership = memberships.get(key);
+        if (!membership) throw new HttpError(404, "Membership not found.");
+        if (getMembershipState(membership) === "expired" || membership.status === "revoked") {
+          throw new HttpError(409, "Expired or revoked membership cannot be reinstated.");
+        }
+        if (action === "suspend") {
+          membership.status = "suspended";
+          membership.suspendedAt = new Date(FIXED_NOW);
+        } else {
+          membership.status = "active";
+          membership.suspendedAt = null;
+        }
+        return sendJson(response, 200, {
+          creatorId,
+          memberId,
+          status: getMembershipState(membership),
+          expiresAt: membership.expiresAt,
+          suspendedAt: membership.suspendedAt,
+        });
+      }
+
+      const revokeMembershipRoute = /^\/api\/creators\/([^/]+)\/memberships\/([^/]+)$/.exec(url.pathname);
+      if (request.method === "DELETE" && revokeMembershipRoute) {
+        const actor = resolveDemoActor(request);
+        const [, creatorId, memberId] = revokeMembershipRoute.map((part) => decodeURIComponent(part));
+        if (actor !== creatorId) throw new HttpError(404, "Creator membership not found.");
+        const membership = memberships.get(memberId + ":" + creatorId);
+        if (!membership) throw new HttpError(404, "Membership not found.");
+        membership.status = "revoked";
+        membership.revokedAt = new Date(FIXED_NOW);
+        membership.suspendedAt = null;
+        return sendJson(response, 200, { creatorId, memberId, status: "revoked", revokedAt: membership.revokedAt });
+      }
+
     if (request.method === "POST") {
       const validateAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\\/validate$/);
       if (validateAssetId) {
@@ -448,7 +509,7 @@ async function handle(request, response) {
         if (!asset) throw new HttpError(404, "Media not found.");
         ensureAssetNotPublished(asset);
         const operation = url.searchParams.get("download") === "1" ? "download" : "playback";
-        authorizeCreatorLibrary({ actor, asset, operation });
+        authorizeCreatorLibrary({ actor, asset, operation, now: FIXED_NOW });
         return sendMedia(request, response, asset);
       }
     }
