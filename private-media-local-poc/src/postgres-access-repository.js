@@ -70,11 +70,15 @@ function sessionIsLive(row, now) {
 }
 
 export class PostgresAccessRepository {
-  constructor({ pool }) {
+  constructor({ pool, databaseRole = null }) {
     if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function") {
       throw new TypeError("A pg-compatible pool with connect() and query() is required.");
     }
+    if (databaseRole !== null && !/^[a-z_][a-z0-9_]*$/.test(databaseRole)) {
+      throw new TypeError("databaseRole must be a simple lowercase PostgreSQL role name.");
+    }
     this.pool = pool;
+    this.databaseRole = databaseRole;
   }
 
   async #transaction(operation) {
@@ -83,6 +87,9 @@ export class PostgresAccessRepository {
     try {
       await client.query("BEGIN");
       began = true;
+      if (this.databaseRole) {
+        await client.query(`SET LOCAL ROLE "${this.databaseRole}"`);
+      }
       const result = await operation(client);
       await client.query("COMMIT");
       return result;
@@ -109,21 +116,25 @@ export class PostgresAccessRepository {
   }
 
   async getMembership(memberId, creatorId) {
-    const result = await this.pool.query(
-      `SELECT creator_id, member_id, status, started_at, expires_at, suspended_at, revoked_at
-       FROM private_media.creator_memberships
-       WHERE member_id = $1 AND creator_id = $2`,
-      [memberId, creatorId],
-    );
-    return membershipFromRow(result.rows[0]);
+    return this.#transaction(async client => {
+      const result = await client.query(
+        `SELECT creator_id, member_id, status, started_at, expires_at, suspended_at, revoked_at
+         FROM private_media.creator_memberships
+         WHERE member_id = $1 AND creator_id = $2`,
+        [memberId, creatorId],
+      );
+      return membershipFromRow(result.rows[0]);
+    });
   }
 
   async getPlaybackSession(sessionId) {
-    const result = await this.pool.query(
-      `SELECT ${SESSION_COLUMNS} FROM private_media.playback_sessions WHERE id = $1`,
-      [sessionId],
-    );
-    return sessionFromRow(result.rows[0]);
+    return this.#transaction(async client => {
+      const result = await client.query(
+        `SELECT ${SESSION_COLUMNS} FROM private_media.playback_sessions WHERE id = $1`,
+        [sessionId],
+      );
+      return sessionFromRow(result.rows[0]);
+    });
   }
 
   async createPlaybackSession(session) {
@@ -299,13 +310,15 @@ export class PostgresAccessRepository {
     if (creatorId !== null) { values.push(creatorId); filters.push(`creator_id = $${values.length}`); }
     if (assetId !== null) { values.push(assetId); filters.push(`asset_id = $${values.length}`); }
     if (!filters.length) throw new Error("At least one playback-session revocation filter is required.");
-    const result = await this.pool.query(
-      `UPDATE private_media.playback_sessions
-       SET state = 'revoked', revoked_at = $1
-       WHERE state = 'active' AND ${filters.join(" AND ")}`,
-      values,
-    );
-    return result.rowCount || 0;
+    return this.#transaction(async client => {
+      const result = await client.query(
+        `UPDATE private_media.playback_sessions
+         SET state = 'revoked', revoked_at = $1
+         WHERE state = 'active' AND ${filters.join(" AND ")}`,
+        values,
+      );
+      return result.rowCount || 0;
+    });
   }
 
   async transitionMembership({ memberId, creatorId, status, now }) {
