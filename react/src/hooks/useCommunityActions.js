@@ -12,54 +12,66 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       previous?.pages ? { ...previous, pages: previous.pages.map((page, index) => updater(page, index)) } : previous ? updater(previous) : previous)
   }
 
+  function snapshotCommunity() {
+    return queryClient.getQueriesData({ queryKey: communityKeys.all(user.id) })
+  }
+
+  function restoreCommunity(snapshot) {
+    for (const [key, data] of snapshot) queryClient.setQueryData(key, data)
+  }
+
   function updateCachedPosts(updater) {
     updateCachedCommunity(previous => ({ ...previous, posts: updater(previous.posts || []) }))
   }
 
   async function toggleLike(postId) {
     const wasLiked = likedIds.has(postId)
+    const snapshot = snapshotCommunity()
+    updateCachedCommunity(previous => ({
+      ...previous,
+      likedIds: (previous.posts || []).some(post => post.id === postId)
+        ? (wasLiked ? (previous.likedIds || []).filter(id => id !== postId) : [...(previous.likedIds || []).filter(id => id !== postId), postId])
+        : (previous.likedIds || []),
+      posts: (previous.posts || []).map(post => post.id === postId
+        ? { ...post, like_count: Math.max(0, (Number(post.like_count) || 0) + (wasLiked ? -1 : 1)) }
+        : post),
+    }))
     try {
       const result = wasLiked
         ? await supabase.from('likes').delete().eq('post_id', postId).eq('user_id', user.id)
         : await supabase.from('likes').insert({ post_id: postId, user_id: user.id })
       if (result.error) throw result.error
-      updateCachedCommunity((previous) => ({
-        ...previous,
-        likedIds: (previous.posts || []).some(post => post.id === postId)
-          ? (wasLiked ? (previous.likedIds || []).filter(id => id !== postId) : [...(previous.likedIds || []).filter(id => id !== postId), postId])
-          : (previous.likedIds || []),
-        posts: (previous.posts || []).map(post => post.id === postId
-          ? { ...post, like_count: Math.max(0, (Number(post.like_count) || 0) + (wasLiked ? -1 : 1)) }
-          : post),
-      }))
     } catch (actionError) {
+      restoreCommunity(snapshot)
       setError(actionError.message || 'Could not update like.')
     }
   }
 
   async function toggleSave(postId) {
     const wasSaved = savedIds.has(postId)
+    const snapshot = snapshotCommunity()
+    updateCachedCommunity(previous => ({
+      ...previous,
+      savedIds: (previous.posts || []).some(post => post.id === postId)
+        ? (wasSaved ? (previous.savedIds || []).filter(id => id !== postId) : [...(previous.savedIds || []).filter(id => id !== postId), postId])
+        : (previous.savedIds || []),
+    }))
+    if (wasSaved && view === 'saved') {
+      queryClient.setQueryData(communityKeys.view(user.id, 'saved'), previous => {
+        const removeFromPage = page => ({ ...page, posts: (page.posts || []).filter(post => post.id !== postId) })
+        return previous?.pages
+          ? { ...previous, pages: previous.pages.map(removeFromPage) }
+          : previous ? removeFromPage(previous) : previous
+      })
+    }
     try {
       const result = wasSaved
         ? await supabase.from('bookmarks').delete().eq('post_id', postId).eq('user_id', user.id)
         : await supabase.from('bookmarks').insert({ post_id: postId, user_id: user.id })
       if (result.error) throw result.error
-      updateCachedCommunity(previous => ({
-        ...previous,
-        savedIds: (previous.posts || []).some(post => post.id === postId)
-          ? (wasSaved ? (previous.savedIds || []).filter(id => id !== postId) : [...(previous.savedIds || []).filter(id => id !== postId), postId])
-          : (previous.savedIds || []),
-      }))
-      if (wasSaved && view === 'saved') {
-        queryClient.setQueryData(communityKeys.view(user.id, 'saved'), previous => {
-          const removeFromPage = page => ({ ...page, posts: (page.posts || []).filter(post => post.id !== postId) })
-          return previous?.pages
-            ? { ...previous, pages: previous.pages.map(removeFromPage) }
-            : previous ? removeFromPage(previous) : previous
-        })
-      }
       await queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'saved') })
     } catch (actionError) {
+      restoreCommunity(snapshot)
       setError(actionError.message || 'Could not update saved moments.')
     }
   }
@@ -82,6 +94,13 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
 
   async function toggleFollow(memberId) {
     const wasFollowing = followingIds.has(memberId)
+    const snapshot = snapshotCommunity()
+    updateCachedCommunity((previous, pageIndex) => ({
+      ...previous,
+      followingIds: pageIndex === 0
+        ? (wasFollowing ? (previous.followingIds || []).filter(id => id !== memberId) : [...(previous.followingIds || []).filter(id => id !== memberId), memberId])
+        : (previous.followingIds || []),
+    }))
     try {
       if (wasFollowing) {
         const { error: removeError } = await supabase.from('follows').delete().eq('follower_id', user.id).eq('followed_id', memberId)
@@ -90,17 +109,12 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
         const { error: addError } = await supabase.from('follows').insert({ follower_id: user.id, followed_id: memberId })
         if (addError) throw addError
       }
-      updateCachedCommunity((previous, pageIndex) => ({
-        ...previous,
-        followingIds: pageIndex === 0
-          ? (wasFollowing ? (previous.followingIds || []).filter(id => id !== memberId) : [...(previous.followingIds || []).filter(id => id !== memberId), memberId])
-          : (previous.followingIds || []),
-      }))
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'following') }),
         queryClient.invalidateQueries({ queryKey: memberProfileKey(user.id, memberId) }),
       ])
     } catch (followError) {
+      restoreCommunity(snapshot)
       setError(followError.message || 'Could not update follow.')
     }
   }
