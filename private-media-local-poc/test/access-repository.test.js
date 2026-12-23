@@ -40,8 +40,14 @@ test("session touch extends idle expiry but never the absolute expiry", async ()
   });
   assert.equal(touched.expiresAt, "2026-12-23T12:19:00.000Z");
 
-  const nearAbsoluteLimit = await repository.touchPlaybackSession({
-    sessionId: "session-a",
+  const absoluteLimitRepository = new InMemoryAccessRepository({
+    playbackSessions: [session({
+      id: "absolute-session",
+      expiresAt: "2026-12-23T12:59:00.000Z",
+    })],
+  });
+  const nearAbsoluteLimit = await absoluteLimitRepository.touchPlaybackSession({
+    sessionId: "absolute-session",
     actorId: "member-a",
     now: "2026-12-23T12:59:00.000Z",
     idleTtlMs: 10 * 60 * 1000,
