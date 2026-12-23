@@ -374,9 +374,8 @@
   .hn-header-actions { gap: 5px; }
   .hn-create-button { width: 38px; min-height: 38px; padding: 0; border-radius: 50%; }
   .hn-create-button span { display: none; }
-  .hn-header-divider, .hn-account-button > span, .hn-edit-profile, .hn-signout { display: none; }
-  .hn-account-button { padding: 0; }
-  .hn-account-button .avatar { width: 34px; height: 34px; flex-basis: 34px; }
+  .hn-header-divider, .hn-account-button, .hn-edit-profile, .hn-signout { display: none; }
+  .hn-mobile-account-menu { display: block; }
   .hn-icon-button { width: 36px; height: 36px; flex-basis: 36px; }
   .hn-app-frame { display: block; width: 100%; margin: 0 auto; padding: 23px 16px 0; }
   .hn-sidebar { display: none; }
