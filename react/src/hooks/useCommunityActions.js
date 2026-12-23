@@ -139,15 +139,7 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       : post))
   }
 
-  async function deletePost(postId, mediaId) {
-    const { data: media, error: mediaError } = await supabase.from('media_objects')
-      .select('id,bucket_name,object_key,storage_provider,owner_id')
-      .eq('id', mediaId).eq('owner_id', user.id).maybeSingle()
-    if (mediaError) throw mediaError
-    if (!media) throw new Error('Could not verify ownership of this post’s media.')
-    const { count: referenceCount, error: referenceError } = await supabase.from('posts')
-      .select('id', { count: 'exact', head: true }).eq('media_id', mediaId)
-    if (referenceError) throw referenceError
+  async function deletePost(postId) {
     const snapshot = snapshotCommunity()
     updateCachedCommunity(previous => ({ ...previous, posts: (previous.posts || []).filter(post => post.id !== postId) }))
     try {
@@ -160,18 +152,10 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       throw deleteError
     }
     await queryClient.invalidateQueries({ queryKey: communityKeys.all(user.id) })
-    if (referenceCount === 1 && media.storage_provider === 'supabase') {
-      const { error: storageError } = await supabase.storage.from(media.bucket_name).remove([media.object_key])
-      if (storageError) {
-        setError('Post deleted, but its unused media file still needs storage cleanup.')
-        return
-      }
-      const { error: recordError } = await supabase.from('media_objects').delete()
-        .eq('id', mediaId).eq('owner_id', user.id)
-      if (recordError) setError('Post deleted, but its media record still needs cleanup.')
-    } else if (referenceCount === 1) {
-      setError('Post deleted. Its external media provider still needs cleanup.')
-    }
+    // Keep media records and Storage objects after post deletion. A count-then-delete
+    // sequence can race with another post attaching the same media, and deleting the
+    // Storage object before the RESTRICT foreign key check could break that post.
+    // A coordinated server-side cleanup flow can reclaim unreferenced media later.
   }
 
   const updateCommentCount = useCallback((postId, count) => {
