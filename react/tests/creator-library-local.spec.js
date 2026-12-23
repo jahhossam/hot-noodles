@@ -39,8 +39,18 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('Supabase Auth verified identity exchanges for a path-scoped HttpOnly cookie', async ({ page, context }) => {
+  page.on('console', message => console.log('BROWSER', message.type(), message.text()))
+  page.on('response', response => {
+    if (response.url().includes('/library/catalogue')) {
+      void response.text().then(body => console.log('CATALOGUE', response.status(), body))
+    }
+  })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/#/__local/creator-library/owner-1')
+  console.log('LOCAL_AUTH_STORAGE', JSON.stringify(await page.evaluate(() => ({
+    keys: Object.keys(localStorage),
+    hasSession: Boolean(localStorage.getItem('sb-local-auth-test-auth-token')),
+  }))))
 
   await expect(page.getByRole('heading', { name: 'Creator Library' })).toBeVisible()
   await expect(page.getByText('Private sample lesson')).toBeVisible()
