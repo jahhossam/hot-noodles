@@ -140,24 +140,46 @@
 .post-owner-menu-popover button:disabled { opacity: .5; cursor: wait; }
 
 .post-media {
+  position: relative;
   width: 100%;
-  height: auto;
-  min-height: 180px;
-  aspect-ratio: auto;
+  min-height: 0;
+  aspect-ratio: 4 / 3;
   display: grid;
   place-items: center;
   overflow: hidden;
   border-radius: 16px;
-  background: #f2f1ee;
+  isolation: isolate;
+  background: linear-gradient(135deg, #f1efeb, #eae7e1);
 }
 
 .post-image {
+  position: relative;
+  z-index: 1;
   width: 100%;
-  height: auto;
+  height: 100%;
   max-height: min(78vh, 760px);
+  aspect-ratio: 4 / 3;
   display: block;
   object-fit: contain;
-  background: #f4f3f0;
+  background: transparent;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+
+.post-image.is-loaded { opacity: 1; }
+
+.post-media-placeholder {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  min-height: 0;
+  background: linear-gradient(110deg, #eeece8 8%, #f6f5f2 18%, #eeece8 33%);
+  background-size: 200% 100%;
+  animation: hn-media-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes hn-media-shimmer {
+  to { background-position-x: -200%; }
 }
 
 .post-image-expandable { cursor: zoom-in; }
@@ -220,7 +242,7 @@
 
 .media-message {
   width: 100%;
-  min-height: 250px;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -427,7 +449,7 @@
   .post-owner-menu-wrap { gap: 4px; }
   .you-tag { padding: 5px 7px; font-size: 10px; }
   .post-owner-menu summary { width: 31px; height: 31px; }
-  .post-media { min-height: 140px; border-radius: 13px; }
+  .post-media { min-height: 0; border-radius: 13px; }
   .post-image { max-height: 72vh; }
   .post-locked { min-height: 250px; }
   .post-caption { margin-top: 12px; font-size: 12px; }
@@ -447,7 +469,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .media-spinner, .hn-skeleton-author i, .hn-skeleton-line, .hn-skeleton-actions i, .hn-skeleton-media { animation: none; }
+  .media-spinner, .hn-skeleton-author i, .hn-skeleton-line, .hn-skeleton-actions i, .hn-skeleton-media, .post-media-placeholder { animation: none; }
+  .post-image { transition: none; }
 }
 
 
@@ -463,4 +486,73 @@
 }
 @media (max-width: 380px) {
   .action-button { font-size: 10px; }
+}
+
+
+/* Lightweight feed freshness prompt; does not displace the current scroll position. */
+.hn-freshness-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 11px 14px;
+  border: 1px solid var(--hn-border);
+  border-radius: 14px;
+  background: var(--hn-surface);
+  color: var(--hn-text-secondary);
+  font-size: 11px;
+}
+.hn-freshness-notice button {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: var(--hn-radius-pill);
+  padding: 8px 12px;
+  background: var(--hn-brand-soft);
+  color: var(--hn-brand-hover);
+  font: 700 11px/1 var(--hn-font-body);
+}
+.hn-freshness-notice button:hover { filter: brightness(.97); }
+@media (max-width: 420px) {
+  .hn-freshness-notice { align-items: flex-start; flex-direction: column; }
+}
+
+
+/* Let the browser skip layout/paint work for cards far outside the viewport.
+   The remembered intrinsic size avoids collapsing the feed while scrolling. */
+.post-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 620px;
+}
+
+
+/* Progressive media: retain the low-bandwidth preview until the original decodes. */
+.post-media { position: relative; }
+.post-image-thumbnail {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  max-height: min(78vh, 760px);
+  object-fit: contain;
+  opacity: 0;
+  filter: blur(0);
+  transition: opacity 140ms ease-out;
+}
+.post-image-thumbnail.is-loaded { opacity: 1; }
+.post-image-expandable {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.post-image-expandable.is-loaded { opacity: 1; }
+@media (max-width: 700px) {
+  .post-image-thumbnail { max-height: 72vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .post-image-thumbnail { transition: none; }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Avatar } from './CommunityComponents'
 import { memberProfileKey, useMemberProfile } from '../hooks/useMemberProfile'
@@ -20,34 +20,77 @@ async function requestSignedMedia(mediaId) {
   })
   const payload = await response.json()
   if (!response.ok) throw new Error(payload.error || 'Media is unavailable.')
-  return payload.signed_url
+  return { full: payload.signed_url, thumbnail: payload.thumbnail_url || null }
 }
 
 function MemberMoment({ moment, ownerView }) {
+  const cardRef = useRef(null)
+  const [nearViewport, setNearViewport] = useState(false)
   const [imageUrl, setImageUrl] = useState('')
+  const [thumbnailUrl, setThumbnailUrl] = useState('')
+  const [thumbnailFailed, setThumbnailFailed] = useState(false)
+  const [fullImageFailed, setFullImageFailed] = useState(false)
   const [imageError, setImageError] = useState('')
   const [viewerOpen, setViewerOpen] = useState(false)
   const unlocked = ownerView || Boolean(moment.image_unlocked_at) || moment.visibility === 'public' ||
     Number(moment.boost_total) >= Number(moment.boost_threshold)
 
+  // Start signed-URL work shortly before the gallery card enters view.
+  // Browsers without IntersectionObserver retain the safe eager fallback.
   useEffect(() => {
-    let cancelled = false
-    if (!unlocked || !moment.media_id) return undefined
-    requestSignedMedia(moment.media_id)
-      .then(url => { if (!cancelled) setImageUrl(url) })
-      .catch(error => { if (!cancelled) setImageError(error.message || 'Media unavailable.') })
-    return () => { cancelled = true }
+    const node = cardRef.current
+    if (!node || !unlocked || !moment.media_id) return undefined
+    if (!('IntersectionObserver' in window)) {
+      setNearViewport(true)
+      return undefined
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setNearViewport(true)
+        observer.disconnect()
+      }
+    }, { rootMargin: '500px 0px' })
+    observer.observe(node)
+    return () => observer.disconnect()
   }, [moment.media_id, unlocked])
 
-  return <article className="member-moment">
-    {unlocked && imageUrl
+  useEffect(() => {
+    let cancelled = false
+    setImageUrl('')
+    setThumbnailUrl('')
+    setThumbnailFailed(false)
+    setFullImageFailed(false)
+    setImageError('')
+    if (!nearViewport || !unlocked || !moment.media_id) return undefined
+    requestSignedMedia(moment.media_id)
+      .then(urls => {
+        if (!cancelled) {
+          setImageUrl(urls.full)
+          setThumbnailUrl(urls.thumbnail)
+        }
+      })
+      .catch(error => { if (!cancelled) setImageError(error.message || 'Media unavailable.') })
+    return () => { cancelled = true }
+  }, [moment.media_id, nearViewport, unlocked])
+
+  return <article ref={cardRef} className="member-moment">
+    {unlocked && imageUrl && !fullImageFailed
       ? <button type="button" className="member-moment-media" onClick={() => setViewerOpen(true)} aria-label="Open moment">
-          <img src={imageUrl} alt="" loading="lazy" />
+          <img
+            src={thumbnailUrl && !thumbnailFailed ? thumbnailUrl : imageUrl}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onError={() => {
+              if (thumbnailUrl && !thumbnailFailed) setThumbnailFailed(true)
+              else { setFullImageFailed(true); setImageError('Image unavailable.') }
+            }}
+          />
           <span className="member-moment-open-hint">View</span>
         </button>
       : <div className={`member-moment-cover ${unlocked ? 'is-loading' : 'is-locked'}`}>
           {unlocked
-            ? imageError ? <span className="member-moment-error">Image unavailable</span> : <span className="member-moment-loading" />
+            ? imageError || fullImageFailed ? <span className="member-moment-error">Image unavailable</span> : <span className="member-moment-loading" />
             : <><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg><span>Locked moment</span></>}
         </div>}
     {viewerOpen && imageUrl && <PhotoViewer imageUrl={imageUrl} mediaId={moment.media_id} postId={moment.id} caption={moment.caption} onClose={() => setViewerOpen(false)} />}

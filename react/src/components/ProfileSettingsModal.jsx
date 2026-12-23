@@ -4,6 +4,7 @@ import { Avatar } from './CommunityComponents'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { useDialogAccessibility } from '../hooks/useDialogAccessibility'
+import AccountDeletionPanel from './AccountDeletionPanel'
 
 const AVATAR_TYPES = {
   'image/jpeg': 'jpg',
@@ -155,6 +156,7 @@ export default function ProfileSettingsModal({ onClose }) {
           {mutation.isPending ? 'Saving profile…' : 'Save profile'}
         </button>
       </form>
+      <AccountDeletionPanel />
     </section>
   </div>
 }

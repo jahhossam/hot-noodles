@@ -4,18 +4,18 @@ import { Avatar, EmptyState, PostCard } from '../components/CommunityComponents'
 export default function DiscoverPage({
   people, posts, followingIds, search, onSearchChange, onToggleFollow, onOpenProfile,
   userId, likedIds, savedIds, onToggleLike, onToggleSave, onBoost, onCommentCountChange,
-  onEditCaption, onEditBoostTarget, onDeletePost, loading, hasNextPage, loadingMore, onLoadMore,
+  onEditCaption, onEditBoostTarget, onDeletePost, loading, hasNextPage, loadingMore, loadMoreError, onLoadMore, onRetryLoadMore,
 }) {
   const loadMoreRef = useRef(null)
   useEffect(() => {
     const node = loadMoreRef.current
-    if (!node || !hasNextPage || loadingMore) return undefined
+    if (!node || !hasNextPage || loadingMore || loadMoreError) return undefined
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) onLoadMore?.()
     }, { rootMargin: '500px 0px' })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [hasNextPage, loadingMore, onLoadMore])
+  }, [hasNextPage, loadingMore, loadMoreError, onLoadMore])
 
   const searching = Boolean(search.trim())
 
@@ -70,6 +70,6 @@ export default function DiscoverPage({
     </section>}
 
     {!loading && searching && people.length === 0 && posts.length === 0 && <EmptyState title="No results found.">Try a different name, username or caption keyword.</EmptyState>}
-    {hasNextPage && <div ref={loadMoreRef} className="load-more-trigger">{loadingMore ? 'Loading more results…' : 'Scroll to load more'}</div>}
+    {hasNextPage && <div ref={loadMoreRef} className="load-more-trigger" aria-live="polite">{loadingMore ? 'Loading more results…' : loadMoreError ? <><span>Could not load more results.</span> <button type="button" className="button button-light" onClick={onRetryLoadMore}>Retry</button></> : 'Scroll to load more'}</div>}
   </section>
 }
