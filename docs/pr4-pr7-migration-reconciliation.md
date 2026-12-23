@@ -152,7 +152,7 @@ The eight overlapping React files now have a separate [file-by-file integration 
 - PR #7: deferred trust-badge migration and dependent profile query/render/styles removed.
 - The former migration-version collision is resolved: PR #4 upload reservations retain `20261223160000`; PR #7 accent preference now uses the CLI-generated `20261223164958` version.
 - No database writes or schema changes were made during this reconciliation.
-- No tests, builds or runtime checks were run.
+- No manual tests or builds were run. Automated GitHub Actions were triggered unintentionally by updates to PR #4/#7: both React build checks succeeded, PR #4 navigation E2E succeeded, and PR #7 navigation E2E failed. Do not rerun or investigate until testing is explicitly reopened.
 - No Edge Functions deployed; no Storage bucket/policy changes made.
 - Integration branch `integration/pr4-pr7-reconciled` exists at `523ef0da218e3d9de70d93a3697147629c1d7f29`; no integration PR has been opened.\n- No PR merged or production deployment performed.\n- Automated GitHub Actions ran unintentionally when PR #4/#7 branches were updated: both build checks succeeded, PR #4 navigation E2E succeeded, PR #7 navigation E2E failed. No manual test was started; testing remains closed and the failure is not being investigated until explicitly reopened.
 - Verification badges and admin issuance/review remain deferred.
