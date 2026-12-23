@@ -153,7 +153,7 @@ export default function App() {
         {loading && <p className="loading-note">Loading {VIEWS.find(item => item.id === view)?.label.toLowerCase()}…</p>}
         </>}
       </main>
-      <MobileNavigation view={view} onNavigate={handleNavigate} onCreatePost={() => setComposerOpen(true)} />
+      <MobileNavigation view={isSettingsRoute ? 'settings' : view} onNavigate={handleNavigate} onCreatePost={() => setComposerOpen(true)} />
     </div>
     {composerOpen && <PostComposerModal userId={user.id} onClose={() => setComposerOpen(false)} />}
     {profileSettingsOpen && <ProfileSettingsModal onClose={() => setProfileSettingsOpen(false)} />}
