@@ -80,7 +80,10 @@ create policy "Follows visible to profile audience"
   on public.follows for select to anon, authenticated
   using (
     follower_id = (select auth.uid())
-    or (select private.can_view_profile(followed_id))
+    or (
+      (select private.can_view_profile(follower_id))
+      and (select private.can_view_profile(followed_id))
+    )
   );
 
 -- Published post metadata is visible only to the owner or the account's audience.
@@ -96,6 +99,15 @@ create policy "Published posts are visible to account audience"
   );
 
 -- The feed view must execute with the caller's privileges so posts/profiles RLS applies.
+-- Aggregate profile totals follow the same private-account audience boundary.
+create or replace view public.profile_boost_totals as
+select
+  pr.id as owner_id,
+  coalesce(t.total_boosts, 0::bigint) as total_boosts
+from public.profiles pr
+left join private.account_boost_totals t on t.owner_id = pr.id
+where (select private.can_view_profile(pr.id));
+
 create or replace view public.post_feed
 with (security_invoker = true)
 as
