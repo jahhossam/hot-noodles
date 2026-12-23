@@ -1,5 +1,6 @@
 import http from "node:http";
 import { sendMedia } from "./media-delivery.js";
+import { createSupabaseAuthVerifier, readSupabaseBearerToken } from "./supabase-auth.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { assets, FIXED_NOW, identities, memberships, storageSeed, creatorProfiles, creatorLibraryCatalogue } from "./fixtures.js";
 import { FileFixtureStorageAdapter, MemoryStorageAdapter } from "./storage.js";
@@ -13,6 +14,13 @@ import {
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 4179);
+const SUPABASE_AUTH_MODE = process.env.SUPABASE_AUTH_MODE === "true";
+const verifySupabaseAccessToken = SUPABASE_AUTH_MODE
+  ? createSupabaseAuthVerifier({
+      supabaseUrl: process.env.SUPABASE_AUTH_URL,
+      publishableKey: process.env.SUPABASE_PUBLISHABLE_KEY,
+    })
+  : null;
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
 const MAX_JSON_BYTES = 8 * 1024;
 const UPLOAD_SESSION_TTL_MS = 30 * 60 * 1000;
@@ -87,7 +95,7 @@ function matchPath(pathname, expression) {
 }
 
 function getOwnedUploadSession(request, sessionId) {
-  const actor = resolveDemoActor(request);
+  const actor = resolveActor(request);
   const session = uploadSessions.get(sessionId);
   if (!session || session.ownerId !== actor) throw new HttpError(404, "Upload session not found.");
   if (session.expiresAt <= new Date()) throw new HttpError(410, "Upload session expired.");
@@ -278,6 +286,7 @@ async function handle(request, response) {
   try {
     const url = new URL(request.url, "http://" + HOST + ":" + PORT);
     auditContext = classifyAccessRequest(request.method, url.pathname);
+    if (url.pathname.startsWith("/api/")) await authenticateApiRequest(request);
 
     if (request.method === "GET" && url.pathname === "/__local/player") {
       const actor = url.searchParams.get("actor") || "member-1";
@@ -328,7 +337,7 @@ async function handle(request, response) {
     }
 
     if (request.method === "POST" && url.pathname === "/api/uploads") {
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       const input = await readJson(request);
       if (!input || !["view_once", "creator_library"].includes(input.product)) {
         throw new HttpError(400, "product must be view_once or creator_library.");
@@ -415,7 +424,7 @@ async function handle(request, response) {
     if (request.method === "DELETE") {
       const removeAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)$/);
       if (removeAssetId) {
-        const actor = resolveDemoActor(request);
+        const actor = resolveActor(request);
         const asset = assetById.get(removeAssetId);
         if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
         if (asset.lifecycleState === "removed") {
@@ -444,7 +453,7 @@ async function handle(request, response) {
       if (!creator || !creator.libraryEnabled) throw new HttpError(404, "Creator library not found.");
       let viewerMembership = null;
       try {
-        const actor = resolveDemoActor(request);
+        const actor = resolveActor(request);
         const membership = memberships.get(actor + ":" + creatorId);
         viewerMembership = actor === creatorId ? "owner" : membership ? getMembershipState(membership) : "none";
       } catch (error) {
@@ -462,7 +471,7 @@ async function handle(request, response) {
       ? /^\/api\/moderation\/creator-library\/pending$/.exec(url.pathname)
       : null;
     if (pendingMediaQueueMatch) {
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       if (actor !== "moderator-1") throw new HttpError(404, "Moderation queue not found.");
       const pending = assets.filter(asset => asset.product === "creator_library" &&
         asset.lifecycleState === "validation_passed" && asset.moderationStatus === "pending_review")
@@ -478,7 +487,7 @@ async function handle(request, response) {
       ? /^\/api\/moderation\/creator-library\/([^/]+)\/review$/.exec(url.pathname)
       : null;
     if (reviewMediaMatch) {
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       if (actor !== "moderator-1") throw new HttpError(404, "Moderation item not found.");
       const asset = assetById.get(decodeURIComponent(reviewMediaMatch[1]));
       if (!asset || asset.product !== "creator_library" || asset.lifecycleState !== "validation_passed") {
@@ -510,7 +519,7 @@ async function handle(request, response) {
       ? /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/reports$/.exec(url.pathname)
       : null;
     if (createReportMatch) {
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       const creatorId = decodeURIComponent(createReportMatch[1]);
       const assetId = decodeURIComponent(createReportMatch[2]);
       const asset = assetById.get(assetId);
@@ -559,7 +568,7 @@ async function handle(request, response) {
       ? /^\/api\/reports\/([^/]+)$/.exec(url.pathname)
       : null;
     if (reporterReportMatch) {
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       const report = reports.get(decodeURIComponent(reporterReportMatch[1]));
       if (!report || report.reporterId !== actor) throw new HttpError(404, "Report not found.");
       return sendJson(response, 200, {
@@ -574,7 +583,7 @@ async function handle(request, response) {
       ? /^\/api\/moderation\/reports$/.exec(url.pathname)
       : null;
     if (moderationQueueMatch) {
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       if (actor !== "moderator-1") throw new HttpError(404, "Moderation queue not found.");
       const status = url.searchParams.get("status");
       const allowedStatuses = ["submitted", "triaged", "actioned", "dismissed"];
@@ -595,7 +604,7 @@ async function handle(request, response) {
 
     const moderationReportMatch = /^\/api\/moderation\/reports\/([^/]+)$/.exec(url.pathname);
     if (request.method === "GET" && moderationReportMatch) {
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       if (actor !== "moderator-1") throw new HttpError(404, "Moderation report not found.");
       const report = reports.get(decodeURIComponent(moderationReportMatch[1]));
       if (!report) throw new HttpError(404, "Moderation report not found.");
@@ -606,7 +615,7 @@ async function handle(request, response) {
       ? /^\/api\/moderation\/reports\/([^/]+)\/review$/.exec(url.pathname)
       : null;
     if (reviewReportMatch) {
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       if (actor !== "moderator-1") throw new HttpError(404, "Moderation report not found.");
       const report = reports.get(decodeURIComponent(reviewReportMatch[1]));
       if (!report) throw new HttpError(404, "Moderation report not found.");
@@ -658,7 +667,7 @@ async function handle(request, response) {
       ? /^\/api\/creators\/([^/]+)\/access-audit$/.exec(url.pathname)
       : null;
     if (accessAuditMatch) {
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       const creatorId = decodeURIComponent(accessAuditMatch[1]);
       if (actor !== creatorId) throw new HttpError(404, "Access audit not found.");
       const requestedLimit = Number(url.searchParams.get("limit") || 50);
@@ -680,7 +689,7 @@ async function handle(request, response) {
     }
     const catalogueMatch = request.method === "GET" ? /^\/api\/creators\/([^/]+)\/library\/catalogue$/.exec(url.pathname) : null;
     if (catalogueMatch) {
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       const creatorId = decodeURIComponent(catalogueMatch[1]);
       auditContext.creatorId = creatorId;
       if (actor !== creatorId && getMembershipState(memberships.get(actor + ":" + creatorId)) !== "active") {
@@ -703,7 +712,7 @@ async function handle(request, response) {
       ? /^\/api\/assets\/([^/]+)\/download-permission$/.exec(url.pathname)
       : null;
     if (downloadPermissionMatch) {
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       const assetId = decodeURIComponent(downloadPermissionMatch[1]);
       auditContext.assetId = assetId;
       const asset = assetById.get(assetId);
@@ -722,7 +731,7 @@ async function handle(request, response) {
       ? /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/downloads$/.exec(url.pathname)
       : null;
     if (createDownloadGrantMatch) {
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       const creatorId = decodeURIComponent(createDownloadGrantMatch[1]);
       const assetId = decodeURIComponent(createDownloadGrantMatch[2]);
       auditContext.creatorId = creatorId;
@@ -749,7 +758,7 @@ async function handle(request, response) {
       ? /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/playback-sessions$/.exec(url.pathname)
       : null;
     if (createPlaybackSessionMatch) {
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       const creatorId = decodeURIComponent(createPlaybackSessionMatch[1]);
       const assetId = decodeURIComponent(createPlaybackSessionMatch[2]);
       auditContext.creatorId = creatorId;
@@ -789,7 +798,7 @@ async function handle(request, response) {
         auditContext.creatorId = knownSession.creatorId;
         auditContext.assetId = knownSession.assetId;
       }
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       const current = getActivePlaybackSession(sessionId, actor);
       auditContext.creatorId = current.creatorId;
       auditContext.assetId = current.assetId;
@@ -827,7 +836,7 @@ async function handle(request, response) {
         auditContext.creatorId = knownSession.creatorId;
         auditContext.assetId = knownSession.assetId;
       }
-      const actor = resolveDemoActor(request);
+      const actor = resolveActor(request);
       const session = playbackSessions.get(sessionId);
       if (!session || session.actorId !== actor) throw new HttpError(404, "Playback session not found.");
       if (session.state === "active") { session.state = "revoked"; session.revokedAt = new Date().toISOString(); }
@@ -838,7 +847,7 @@ async function handle(request, response) {
     if (request.method === "GET" && url.pathname.startsWith("/api/creators/") && url.pathname.endsWith("/membership")) {
       const match = /^\/api\/creators\/([^/]+)\/membership$/.exec(url.pathname);
       if (match) {
-        const actor = resolveDemoActor(request);
+        const actor = resolveActor(request);
         const creatorId = decodeURIComponent(match[1]);
         const membership = memberships.get(actor + ":" + creatorId);
         if (!membership) throw new HttpError(404, "Membership not found.");
@@ -856,7 +865,7 @@ async function handle(request, response) {
 
       const membershipRoute = /^\/api\/creators\/([^/]+)\/memberships\/([^/]+)\/(suspend|reinstate)$/.exec(url.pathname);
       if (request.method === "POST" && membershipRoute) {
-        const actor = resolveDemoActor(request);
+        const actor = resolveActor(request);
         const [, creatorId, memberId, action] = membershipRoute.map((part) => decodeURIComponent(part));
         if (actor !== creatorId) throw new HttpError(404, "Creator membership not found.");
         if (!identities.has(memberId) || memberId === creatorId) throw new HttpError(404, "Member not found.");
@@ -886,7 +895,7 @@ async function handle(request, response) {
 
       const revokeMembershipRoute = /^\/api\/creators\/([^/]+)\/memberships\/([^/]+)$/.exec(url.pathname);
       if (request.method === "DELETE" && revokeMembershipRoute) {
-        const actor = resolveDemoActor(request);
+        const actor = resolveActor(request);
         const [, creatorId, memberId] = revokeMembershipRoute.map((part) => decodeURIComponent(part));
         if (actor !== creatorId) throw new HttpError(404, "Creator membership not found.");
         const membership = memberships.get(memberId + ":" + creatorId);
@@ -902,7 +911,7 @@ async function handle(request, response) {
     if (request.method === "POST") {
       const validateAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\/validate$/);
       if (validateAssetId) {
-        const actor = resolveDemoActor(request);
+        const actor = resolveActor(request);
         const asset = assetById.get(validateAssetId);
         if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
         if (asset.lifecycleState === "published") throw new HttpError(409, "Published media cannot be revalidated.");
@@ -955,7 +964,7 @@ async function handle(request, response) {
 
       const publishAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\/publish$/);
       if (publishAssetId) {
-        const actor = resolveDemoActor(request);
+        const actor = resolveActor(request);
         const asset = assetById.get(publishAssetId);
         if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
         if (asset.lifecycleState === "published") {
@@ -1052,7 +1061,7 @@ async function handle(request, response) {
 
       const clipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/claim$/);
       if (clipId) {
-        const actor = resolveDemoActor(request);
+        const actor = resolveActor(request);
         const asset = assetById.get(clipId);
         if (asset) refreshAssetLifecycle(asset);
         if (!asset || asset.product !== "view_once" || asset.lifecycleState !== "published" ||
@@ -1080,7 +1089,7 @@ async function handle(request, response) {
 
       const completeClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/complete$/);
       if (completeClipId) {
-        const actor = resolveDemoActor(request);
+        const actor = resolveActor(request);
         const asset = assetById.get(completeClipId);
         if (asset) refreshAssetLifecycle(asset);
         if (!asset || asset.product !== "view_once" || asset.lifecycleState !== "published" ||
@@ -1102,7 +1111,7 @@ async function handle(request, response) {
     if (request.method === "GET") {
       const assetStatusId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)$/);
       if (assetStatusId) {
-        const actor = resolveDemoActor(request);
+        const actor = resolveActor(request);
         const asset = assetById.get(assetStatusId);
         if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
         refreshAssetLifecycle(asset);
@@ -1120,7 +1129,7 @@ async function handle(request, response) {
     if (request.method === "GET" || request.method === "HEAD") {
       const viewOnceId = matchPath(url.pathname, /^\/media\/view-once\/([^/]+)$/);
       if (viewOnceId) {
-        const actor = resolveDemoActor(request);
+        const actor = resolveActor(request);
         const asset = assetById.get(viewOnceId);
         if (!asset) throw new HttpError(404, "Media not found.");
         ensureAssetNotPublished(asset);
@@ -1131,7 +1140,7 @@ async function handle(request, response) {
 
       const thumbnailMatch = /^\/media\/library\/([^/]+)\/thumbnail$/.exec(url.pathname);
       if (thumbnailMatch) {
-        const actor = resolveDemoActor(request);
+        const actor = resolveActor(request);
         const assetId = decodeURIComponent(thumbnailMatch[1]);
         auditContext.assetId = assetId;
         const asset = assetById.get(assetId);
@@ -1147,7 +1156,7 @@ async function handle(request, response) {
 
       const downloadMediaMatch = /^\/media\/library\/([^/]+)\/downloads\/([^/]+)$/.exec(url.pathname);
       if (downloadMediaMatch) {
-        const actor = resolveDemoActor(request);
+        const actor = resolveActor(request);
         const assetId = decodeURIComponent(downloadMediaMatch[1]);
         const downloadId = decodeURIComponent(downloadMediaMatch[2]);
         auditContext.assetId = assetId;
