@@ -796,6 +796,9 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
       {isLoading && <p className="member-profile-message">Loading profile…</p>}
       {error && <p className="member-profile-message error-text">{error.message || 'Could not load this profile.'}</p>}
       {data && <>
+        {data.bannerUrl && <div className="member-profile-banner">
+          <img src={data.bannerUrl} alt="" loading="lazy" style={{ objectPosition: `${data.profile.banner_position_x ?? 50}% ${data.profile.banner_position_y ?? 50}%` }} />
+        </div>}
         <div className="member-profile-hero">
           <div className="member-profile-head">
             <Avatar url={data.profile.avatar_url} name={data.profile.display_name || data.profile.username || 'Member'} large />
