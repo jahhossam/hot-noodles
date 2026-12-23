@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { usePostComments, useAddPostComment, useDeletePostComment } from '../hooks/usePostComments'
 import { Avatar } from './CommunityComponents'
@@ -71,6 +71,9 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
   const [loadingMore, setLoadingMore] = useState(false)
   const [momentsError, setMomentsError] = useState('')
   const [moments, setMoments] = useState([])
+  const [gallerySearch, setGallerySearch] = useState('')
+  const [galleryFilter, setGalleryFilter] = useState('all')
+  const [gallerySort, setGallerySort] = useState('newest')
   const [hasMoreMoments, setHasMoreMoments] = useState(false)
   const [activeSection, setActiveSection] = useState('posts')
   const [shareMessage, setShareMessage] = useState('')
@@ -180,6 +183,23 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
     },
     staleTime: 15_000,
   })
+
+  const visibleMoments = useMemo(() => {
+    const query = gallerySearch.trim().toLocaleLowerCase()
+    return moments
+      .filter(moment => !query || (moment.caption || '').toLocaleLowerCase().includes(query))
+      .filter(moment => {
+        if (galleryFilter === 'all') return true
+        const unlocked = memberId === viewerId || Boolean(moment.image_unlocked_at) ||
+          moment.visibility === 'public' || Number(moment.boost_total) >= Number(moment.boost_threshold)
+        return galleryFilter === 'unlocked' ? unlocked : !unlocked
+      })
+      .sort((a, b) => {
+        if (gallerySort === 'oldest') return new Date(a.published_at || a.created_at) - new Date(b.published_at || b.created_at)
+        if (gallerySort === 'boosted') return Number(b.boost_total || 0) - Number(a.boost_total || 0)
+        return new Date(b.published_at || b.created_at) - new Date(a.published_at || a.created_at)
+      })
+  }, [moments, gallerySearch, galleryFilter, gallerySort, memberId, viewerId])
 
   useEffect(() => {
     setMoments(data?.moments || [])
@@ -341,10 +361,31 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
           <div><span className="eyebrow">THE GALLERY</span><h3 className="member-moments-heading">Published moments</h3></div>
           <span className="member-moments-count">{data.momentCount.toLocaleString()} total</span>
         </div>
+        <div className="member-gallery-tools" aria-label="Search and organise gallery">
+          <label className="member-gallery-search">
+            <span className="sr-only">Search captions in loaded moments</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg>
+            <input type="search" value={gallerySearch} onChange={event => setGallerySearch(event.target.value)} placeholder="Search captions…" />
+            {gallerySearch && <button type="button" onClick={() => setGallerySearch('')} aria-label="Clear gallery search">×</button>}
+          </label>
+          <div className="member-gallery-control-row">
+            <div className="member-gallery-filters" role="group" aria-label="Filter moments">
+              {['all', 'unlocked', 'locked'].map(filter => <button key={filter} type="button" className={galleryFilter === filter ? 'is-active' : ''} aria-pressed={galleryFilter === filter} onClick={() => setGalleryFilter(filter)}>{filter === 'all' ? 'All' : filter === 'unlocked' ? 'Unlocked' : 'Locked'}</button>)}
+            </div>
+            <label className="member-gallery-sort">Sort
+              <select value={gallerySort} onChange={event => setGallerySort(event.target.value)} aria-label="Sort gallery moments">
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+                <option value="boosted">Most boosted</option>
+              </select>
+            </label>
+          </div>
+          <p className="member-gallery-scope">Showing {visibleMoments.length} of {moments.length} loaded moments{hasMoreMoments ? ' · load more to search the rest' : ''}</p>
+        </div>
         <div className="member-moments">
-          {moments.length
-            ? moments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} onOpenViewer={openMomentViewer} />)
-            : <p className="member-profile-message">No published moments yet.</p>}
+          {visibleMoments.length
+            ? visibleMoments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} onOpenViewer={openMomentViewer} />)
+            : <p className="member-profile-message">{moments.length ? 'No moments match these search and filter settings.' : 'No published moments yet.'}</p>}
         </div>
         {momentsError && <p className="member-profile-message error-text">{momentsError}</p>}
         {hasMoreMoments && <button type="button" className="button button-light member-load-more" onClick={loadMoreMoments} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more moments'}</button>}
