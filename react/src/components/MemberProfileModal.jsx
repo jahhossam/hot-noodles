@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react'
-import { useQuery, useMutation } from '@tanstack/react-query'
-import { usePostComments, useAddPostComment, useDeletePostComment, commentKeys } from '../hooks/usePostComments'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { usePostComments, useAddPostComment, useDeletePostComment } from '../hooks/usePostComments'
 import { Avatar } from './CommunityComponents'
 import { memberProfileKey, useMemberProfile } from '../hooks/useMemberProfile'
 import { communityKeys } from '../hooks/useCommunityData'
@@ -28,19 +27,26 @@ async function requestSignedMedia(mediaId) {
 function MemberMoment({ moment, ownerView, onOpenViewer }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
+  const cardRef = useRef(null)
   const unlocked = ownerView || Boolean(moment.image_unlocked_at) || moment.visibility === 'public' ||
     Number(moment.boost_total) >= Number(moment.boost_threshold)
 
   useEffect(() => {
     let cancelled = false
-    if (!unlocked || !moment.media_id) return undefined
-    requestSignedMedia(moment.media_id)
-      .then(url => { if (!cancelled) setImageUrl(url) })
-      .catch(error => { if (!cancelled) setImageError(error.message || 'Media unavailable.') })
-    return () => { cancelled = true }
-  }, [moment.media_id, unlocked])
+    if (!unlocked || !moment.media_id || imageUrl || !cardRef.current) return undefined
+    const node = cardRef.current
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return
+      observer.disconnect()
+      requestSignedMedia(moment.media_id)
+        .then(url => { if (!cancelled) setImageUrl(url) })
+        .catch(error => { if (!cancelled) setImageError(error.message || 'Media unavailable.') })
+    }, { rootMargin: '320px 0px' })
+    observer.observe(node)
+    return () => { cancelled = true; observer.disconnect() }
+  }, [moment.media_id, unlocked, imageUrl])
 
-  return <article className="member-moment">
+  return <article ref={cardRef} className="member-moment">
     {unlocked && imageUrl
       ? <button type="button" className="member-moment-media" onClick={() => onOpenViewer(moment, imageUrl)} aria-label="Open moment">
           <img src={imageUrl} alt="" loading="lazy" />
@@ -201,25 +207,26 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
   }
 
   async function loadMoreMoments() {
-    if (!data || loadingMore || !hasMoreMoments) return
+    if (!data || loadingMore || !hasMoreMoments || !data.hasPrivateAccess) return []
     setLoadingMore(true)
     setMomentsError('')
     try {
-      if (!data.hasPrivateAccess) return
       const from = moments.length
-      const to = from + 11
       const { data: next, error: nextError } = await supabase
         .from('post_feed')
         .select('id,media_id,caption,visibility,boost_total,boost_threshold,image_unlocked_at,published_at,created_at,owner_boosts_received')
         .eq('owner_id', memberId)
         .order('published_at', { ascending: false })
         .order('id', { ascending: false })
-        .range(from, to)
+        .range(from, from + 11)
       if (nextError) throw nextError
-      setMoments(current => [...current, ...(next || [])])
-      setHasMoreMoments((next || []).length === 12 && from + (next || []).length < data.momentCount)
+      const uniqueNext = (next || []).filter(item => !moments.some(existing => existing.id === item.id))
+      setMoments(current => [...current, ...uniqueNext])
+      setHasMoreMoments(from + (next || []).length < data.momentCount)
+      return uniqueNext
     } catch (loadError) {
       setMomentsError(loadError.message || 'Could not load more moments.')
+      return []
     } finally {
       setLoadingMore(false)
     }
@@ -235,8 +242,13 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
     if (!selectedMoment || viewerLoading) return
     const currentIndex = moments.findIndex(item => item.id === selectedMoment.moment.id)
     const nextIndex = currentIndex + direction
-    if (nextIndex < 0 || nextIndex >= moments.length) return
-    const nextMoment = moments[nextIndex]
+    if (nextIndex < 0) return
+    let nextMoment = moments[nextIndex]
+    if (!nextMoment && direction > 0 && hasMoreMoments) {
+      const added = await loadMoreMoments()
+      nextMoment = added[0]
+    }
+    if (!nextMoment) return
     const unlocked = memberId === viewerId || Boolean(nextMoment.image_unlocked_at) ||
       nextMoment.visibility === 'public' || Number(nextMoment.boost_total) >= Number(nextMoment.boost_threshold)
     if (!unlocked) {
