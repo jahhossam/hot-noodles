@@ -46,10 +46,31 @@ try {
   assert.equal(playbackCookie.httpOnly, true);
   assert.equal(playbackCookie.sameSite, "Lax");
   assert.match(playbackCookie.path, /^\/media\/library\/library-video-a\/sessions\//);
-  await page.waitForFunction(() => {
-    const video = document.querySelector("video");
-    return video && video.readyState >= HTMLMediaElement.HAVE_METADATA && video.duration > 0;
-  }, null, { timeout: 15000 });
+  try {
+    await page.waitForFunction(() => {
+      const video = document.querySelector("video");
+      return video && video.readyState >= HTMLMediaElement.HAVE_METADATA && video.duration > 0;
+    }, null, { timeout: 15000 });
+  } catch (error) {
+    const diagnostics = await page.evaluate(() => {
+      const video = document.querySelector("video");
+      return {
+        status: document.querySelector("#status")?.textContent || null,
+        video: video ? {
+          readyState: video.readyState,
+          networkState: video.networkState,
+          errorCode: video.error?.code || null,
+          errorMessage: video.error?.message || null,
+          currentSrc: video.currentSrc,
+          duration: video.duration,
+        } : null,
+        documentCookie: document.cookie,
+      };
+    });
+    throw new Error("Native media did not reach HAVE_METADATA: " + JSON.stringify({
+      diagnostics, mediaRequests, mediaResponses, cause: error.message,
+    }));
+  }
   const initial = await page.locator("video").evaluate(video => ({
     duration: video.duration,
     width: video.videoWidth,
