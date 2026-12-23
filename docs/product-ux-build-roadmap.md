@@ -218,13 +218,13 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Improve feed refresh, pagination, search and state continuity.
 - Keep server-side ranking scalable; avoid downloading a user's entire social graph to the client.
 
-### Phase 3 — Boost interaction and economy foundation
-- Specify boost semantics, eligibility, unit value, free versus paid sources and unlock rules.
+### Phase 3 — Boost interaction and accounting foundation (wallet deferred)
+- Specify boost semantics, eligibility, unit value and unlock rules using the existing server-authoritative contribution ledger; do not introduce a credits wallet or purchase flow in this phase.
 - Design tap-anywhere interaction on eligible media.
 - Add immediate tap-position heart/particle feedback.
 - Ensure rapid repeated taps are accepted and accounted for individually.
 - Design client-side optimistic feedback plus a reliable server-side queue/batch/idempotency protocol.
-- Reconcile authoritative boost totals, balances and unlock state.
+- Reconcile authoritative boost totals and unlock state. Any spendable credit balance, purchase, reservation, refund or payout remains deferred to the Admin Panel/business-systems phase.
 - Prevent self-boosting, replay, duplicate requests, race conditions and overspending.
 - Preserve accessibility and provide a non-gesture alternative.
 - Do not ship an unbounded request-per-tap implementation.
