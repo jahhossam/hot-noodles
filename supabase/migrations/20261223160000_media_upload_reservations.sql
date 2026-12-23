@@ -18,6 +18,23 @@ create index if not exists media_upload_reservations_user_expiry_idx
 revoke all on table private.media_upload_reservations from public, anon, authenticated;
 grant all on table private.media_upload_reservations to service_role;
 
+-- Serialize destructive account-deletion attempts across tabs/devices. A lease
+-- expires automatically if an Edge Function invocation terminates unexpectedly.
+alter table public.account_deletion_locks
+  add column if not exists attempt_token uuid,
+  add column if not exists attempt_expires_at timestamptz;
+
+alter table public.account_deletion_locks
+  drop constraint if exists account_deletion_locks_attempt_lease_check;
+
+alter table public.account_deletion_locks
+  add constraint account_deletion_locks_attempt_lease_check
+  check (
+    (attempt_token is null and attempt_expires_at is null)
+    or
+    (attempt_token is not null and attempt_expires_at is not null)
+  );
+
 -- Direct profile-avatar uploads use the authenticated Storage API rather
 -- than the signed TUS token endpoint. Lock the same profile row during Storage
 -- RLS authorization so deletion start cannot pass an in-flight upload check.
@@ -174,7 +191,12 @@ $$;
 -- durable lock. The returned drain deadline covers legacy tokens (26h from
 -- deletion request) and every confirmed reservation (26h from token issuance).
 create or replace function public.begin_account_deletion(p_user_id uuid)
-returns table (requested_at timestamptz, drain_until timestamptz)
+returns table (
+  requested_at timestamptz,
+  drain_until timestamptz,
+  attempt_token uuid,
+  attempt_expires_at timestamptz
+)
 language plpgsql
 security definer
 set search_path = ''
@@ -185,6 +207,8 @@ declare
   v_requested_at timestamptz;
   v_latest_reservation_expiry timestamptz;
   v_drain_until timestamptz;
+  v_attempt_token uuid;
+  v_attempt_expires_at timestamptz;
 begin
   if p_user_id is null then
     raise exception 'User ID is required' using errcode = '22023';
@@ -217,11 +241,33 @@ begin
     coalesce(v_latest_reservation_expiry, v_requested_at)
   );
 
+  -- Once the upload drain has elapsed, claim a bounded processing lease.
+  -- A concurrent request receives no token while another worker's lease is active.
+  if v_drain_until <= clock_timestamp() then
+    update public.account_deletion_locks l
+    set attempt_token = gen_random_uuid(),
+        attempt_expires_at = clock_timestamp() + interval '15 minutes'
+    where l.user_id = p_user_id
+      and (
+        l.attempt_token is null
+        or l.attempt_expires_at <= clock_timestamp()
+      )
+    returning l.attempt_token, l.attempt_expires_at
+      into v_attempt_token, v_attempt_expires_at;
+
+    if v_attempt_token is null then
+      select l.attempt_expires_at
+        into v_attempt_expires_at
+      from public.account_deletion_locks l
+      where l.user_id = p_user_id;
+    end if;
+  end if;
+
   delete from private.media_upload_reservations r
   where r.user_id = p_user_id
     and r.expires_at <= clock_timestamp();
 
-  return query select v_requested_at, v_drain_until;
+  return query select v_requested_at, v_drain_until, v_attempt_token, v_attempt_expires_at;
 end;
 $$;
 
