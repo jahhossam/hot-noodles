@@ -1,6 +1,6 @@
 # Account deletion design
 
-Status: design only. No account-deletion endpoint, migration, UI, or production change is activated by this document.
+Status: backend implementation staged on draft PR #4. No account-deletion endpoint, migration, UI, or production change is activated.
 
 ## Current-state findings
 
@@ -37,7 +37,7 @@ Implement a dedicated authenticated Edge Function (proposed name: `account-delet
 6. Delete the Auth user through the server-only Auth Admin API. This should cascade to `profiles` only after the missing profile-to-auth foreign key has been added and validated.
 7. If Auth deletion succeeds, return success. The client then clears local auth state and caches.
 
-## Required database migration (not yet written or applied)
+## Required database migrations (written on the draft branch; not applied)
 
 Before enabling the workflow:
 
@@ -86,9 +86,9 @@ The first backend implementation is now staged in PR #4. It is not deployed or e
   - Uses Auth Admin deletion only from the server-side function; the secret key is never added to the React app.
 - A second read-only live preflight returned zero media rows outside the supported provider/bucket/path convention. No production data was changed.
 
-### Important remaining safety gate
+### Remaining activation gates
 
-This is backend source for review, not a production-ready user workflow yet. The current implementation does not yet install a durable account-deletion lock that blocks concurrent writes/uploads while cleanup is running. Before exposing or deploying it, add and review that lock across database writes, Storage upload policies, and the upload/finalize Edge Functions; otherwise an already-active session could create new content during the deletion window. Partial cleanup is retryable, but after Storage removal a later database failure can leave the still-existing account's posts without their images until the retry completes.
+The durable database lock and upload-endpoint checks are now staged, but they are not active until the migrations and Edge Functions are reviewed and deployed in the correct order. The account-deletion UI is still absent. The function deliberately freezes the account for a 26-hour upload-drain window before permanent cleanup; the future UI must explain this delay and let the user resume deletion after signing in again.
 
 The React UI is intentionally untouched. No function was deployed, no migration was applied, no PR was merged, and no tests were run (testing remains deferred).
 
