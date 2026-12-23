@@ -234,3 +234,28 @@ This was a metadata/function-definition inspection only. No policies or function
 ### Migration sequence correction
 
 The PR already contained `20261223130000_profiles_auth_user_cascade.sql`. A redundant second copy was briefly added during checklist preparation, then removed. The rollout checklist now uses the existing migration once, followed by `20261223140000_account_deletion_lock.sql`. The draft PR therefore has one Auth-to-profile cascade migration, not two.
+
+
+### Recovery-path review update (2026-12-23)
+
+The latest failure-path review identified and corrected a lock-release reporting flaw:
+
+- When unsupported media, an external storage connection, or a foreign post reference blocks deletion before Storage cleanup, the function now deletes the account lock and verifies that the lock row is absent.
+- It only reports the request as safely blocked/cancelled after that verification.
+- If lock removal or verification fails, it returns a retryable service error and explicitly tells the user to contact support; it no longer silently reports a normal 409 refusal while leaving the account potentially frozen.
+
+The function intentionally retains the lock after partial destructive progress (for example, some Storage objects removed or posts partly deleted). This is required to prevent new writes while the user retries cleanup. The handler is designed to resume idempotently: it re-lists Storage from offset zero, deletes remaining owned posts in bounded batches, performs final Storage reconciliation, then retries Auth deletion.
+
+### Remaining concurrency gate: upload-token issuance versus deletion lock
+
+Static review identified a narrow race that must be closed before production activation:
+
+1. A media-upload-url request checks that no deletion lock exists.
+2. A deletion request creates the lock immediately after that check.
+3. The upload-url request may still create a signed upload token after the lock timestamp was recorded.
+
+The 26-hour drain and final Storage sweep mitigate late uploads, but the current code does not atomically serialize token issuance against lock creation. A post-creation lock recheck alone would still leave a small race between that check and returning the token.
+
+Before activation, replace the independent check/insert sequence with a database-serialized upload reservation protocol: reserve an upload while holding a per-account database row lock; create the signed token only after reservation succeeds; create the deletion lock under the same row lock; and make deletion wait for all pre-lock reservations to expire. Preserve a conservative expiry window for already-issued tokens from before the protocol is deployed. Do not treat the current 26-hour wait as a proof that this race is impossible.
+
+This is a known release blocker, not a production incident. It was found by static review; no tests were run and no production state was changed.
