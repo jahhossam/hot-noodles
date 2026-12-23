@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useDialogAccessibility } from '../hooks/useDialogAccessibility'
 
-export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClose }) {
+export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClose, currentIndex = 0, totalCount = 1, onPrevious, onNext, navigationDisabled = false, navigationError = '' }) {
   const [downloadState, setDownloadState] = useState('')
   const dialogRef = useRef(null)
   const closeButtonRef = useRef(null)
@@ -43,9 +43,9 @@ export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClos
     }
   }
 
-  return <div ref={dialogRef} tabIndex={-1} className="photo-viewer" role="dialog" aria-modal="true" aria-label="Photo viewer" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
+  return <div ref={dialogRef} tabIndex={-1} className="photo-viewer" role="dialog" aria-modal="true" aria-label="Photo viewer" onKeyDown={event => { if (event.key === 'ArrowLeft' && currentIndex > 0) { event.preventDefault(); onPrevious?.() } if (event.key === 'ArrowRight' && currentIndex < totalCount - 1) { event.preventDefault(); onNext?.() } }} onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
     <div className="photo-viewer-toolbar">
-      <span>{caption || 'Shared moment'}</span>
+      <span className="photo-viewer-heading"><span>{caption || 'Shared moment'}</span>{totalCount > 1 && <small>{currentIndex + 1} / {totalCount}</small>}</span>
       <div>
         <button type="button" className="photo-viewer-download" onClick={downloadImage} disabled={downloadState === 'downloading'}>
           {downloadState === 'downloading' ? 'Preparing…' : downloadState === 'complete' ? 'Downloaded' : 'Download'}
@@ -54,8 +54,11 @@ export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClos
       </div>
     </div>
     <div className="photo-viewer-stage">
+      {totalCount > 1 && <button type="button" className="photo-viewer-nav photo-viewer-prev" onClick={onPrevious} disabled={currentIndex <= 0 || navigationDisabled} aria-label="Previous photo">‹</button>}
       <img src={imageUrl} alt={caption || 'Shared moment'} />
+      {totalCount > 1 && <button type="button" className="photo-viewer-nav photo-viewer-next" onClick={onNext} disabled={currentIndex >= totalCount - 1 || navigationDisabled} aria-label="Next photo">›</button>}
     </div>
+    {navigationError && <p className="photo-viewer-error" role="status">{navigationError}</p>}
     {downloadState === 'error' && <p className="photo-viewer-error">Could not download this image. Try opening it in a new tab.</p>}
   </div>
 }
