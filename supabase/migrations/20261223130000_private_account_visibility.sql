@@ -65,7 +65,14 @@ revoke all on function private.can_view_profile(uuid) from public;
 revoke all on function private.boost_post_impl(uuid, text) from public, anon;
 grant execute on function private.boost_post_impl(uuid, text) to authenticated;
 grant usage on schema private to anon, authenticated;
+
 grant execute on function private.can_view_profile(uuid) to anon, authenticated;
+
+-- Profile rows themselves must follow the same audience boundary as their content.
+drop policy if exists "Profiles are publicly readable" on public.profiles;
+create policy "Profiles visible to profile audience"
+  on public.profiles for select to anon, authenticated
+  using ((select private.can_view_profile(id)));
 
 -- Private accounts cannot be followed by inserting directly into follows.
 drop policy if exists "Users follow others" on public.follows;
