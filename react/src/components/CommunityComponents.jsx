@@ -81,11 +81,13 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
   const [mediaNearViewport, setMediaNearViewport] = useState(false)
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
+  const [imageLoaded, setImageLoaded] = useState(false)
   const mediaRetryRef = useRef(0)
   useEffect(() => {
     mediaRetryRef.current = 0
     setImageUrl('')
     setImageError('')
+    setImageLoaded(false)
   }, [post.media_id])
   const [busyActions, setBusyActions] = useState({})
   const setActionBusy = (key, value) => setBusyActions(current => ({ ...current, [key]: value }))
@@ -124,6 +126,7 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
     let cancelled = false
     if (locked || !post.media_id || !mediaNearViewport) return undefined
     setImageError('')
+    setImageLoaded(false)
     getSignedMediaUrl(post.media_id, currentUserId)
       .then(url => { if (!cancelled) setImageUrl(url) })
       .catch(error => { if (!cancelled) setImageError(error.message || 'Media is unavailable.') })
@@ -217,7 +220,10 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
         <strong>Something special is waiting</strong>
         <span>{total.toLocaleString()} of {target.toLocaleString()} boosts</span>
         <span className="locked-hint">Help unlock this moment for everyone</span>
-      </div> : imageUrl ? <img className="post-image post-image-expandable" src={imageUrl} alt="Open shared moment" loading="lazy" decoding="async" role="button" tabIndex={0} onError={async () => {
+      </div> : <>
+        {!imageUrl && <div className={imageError ? 'media-message media-error' : 'media-message post-media-placeholder'}>{imageError || <><span className="media-spinner" />Loading moment…</>}</div>}
+        {imageUrl && <img className={imageLoaded ? 'post-image post-image-expandable is-loaded' : 'post-image post-image-expandable'} src={imageUrl} alt="Open shared moment" loading="lazy" decoding="async" role="button" tabIndex={0} onLoad={() => setImageLoaded(true)} onError={async () => {
+          setImageLoaded(false)
           if (mediaRetryRef.current > 0) {
             setImageError('This image could not be loaded.')
             setImageUrl('')
@@ -233,8 +239,8 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
           } catch (error) {
             setImageError(error.message || 'Media is unavailable.')
           }
-        }} onClick={() => setViewerOpen(true)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewerOpen(true) } }} /> :
-        <div className={imageError ? 'media-message media-error' : 'media-message'}>{imageError || <><span className="media-spinner" />Loading moment…</>}</div>}
+        }} onClick={() => setViewerOpen(true)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewerOpen(true) } }} />}
+      </>}
     </div>
     {post.caption && <p className="post-caption">{post.caption}</p>}
     {viewerOpen && imageUrl && <PhotoViewer imageUrl={imageUrl} mediaId={post.media_id} postId={post.id} caption={post.caption} onClose={() => setViewerOpen(false)} />}
