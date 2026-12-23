@@ -7,6 +7,7 @@ export const identities = new Set([
   "suspended-member-1",
   "non-member-1",
   "owner-2",
+  "moderator-1",
 ]);
 
 function syntheticBytes(seed, length = 64 * 1024) {
