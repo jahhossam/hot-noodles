@@ -197,3 +197,56 @@
 .composer-upload-status small{color:var(--muted);font-size:10px;line-height:1.5}
 @keyframes hn-upload-indeterminate{0%{transform:translateX(-110%)}100%{transform:translateX(300%)}}
 @media(prefers-reduced-motion:reduce){.composer-upload-track span{transition:none}.composer-upload-track span.is-indeterminate{animation:none;width:100%}}
+
+
+/* Account deletion — deliberately separated from routine profile editing. */
+.account-delete-section {
+  display: grid;
+  gap: 14px;
+  margin-top: 25px;
+  padding: 20px;
+  border: 1px solid #ead7d2;
+  border-radius: 17px;
+  background: #fffaf8;
+}
+.account-delete-heading { display: grid; gap: 6px; }
+.account-delete-heading h3 { margin: 0; color: #312a28; font: 700 17px/1.25 'Space Grotesk', sans-serif; letter-spacing: -.35px; }
+.account-delete-heading p,
+.account-delete-explanation { margin: 0; color: #766b66; font-size: 11px; line-height: 1.65; }
+.account-delete-open {
+  justify-self: start;
+  min-height: 38px;
+  border: 1px solid #d9a69a;
+  border-radius: 11px;
+  padding: 0 14px;
+  background: #fff;
+  color: #a83d2e;
+  font: 700 11px 'DM Sans', sans-serif;
+}
+.account-delete-open:hover { background: #fff1ed; }
+.account-delete-form { display: grid; gap: 13px; }
+.account-delete-notice {
+  display: grid;
+  gap: 5px;
+  border: 1px solid #e8c9a0;
+  border-radius: 12px;
+  padding: 13px;
+  background: #fff8eb;
+  color: #71501f;
+  font-size: 11px;
+  line-height: 1.55;
+}
+.account-delete-notice strong { color: #684313; font-size: 12px; }
+.account-delete-status { margin: 0; color: #655a53; font-size: 11px; line-height: 1.6; }
+.account-delete-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 9px; }
+.account-delete-actions .button,
+.account-delete-confirm { min-height: 39px; border-radius: 10px; padding: 0 14px; font: 700 11px 'DM Sans', sans-serif; }
+.account-delete-confirm { border: 1px solid #a73527; background: #b83f30; color: #fff; }
+.account-delete-confirm:hover:not(:disabled) { background: #9f3024; }
+.account-delete-confirm:disabled { opacity: .55; cursor: not-allowed; }
+.account-delete-signout { justify-self: start; border: 0; padding: 4px 0; background: transparent; color: #8b5146; font: 700 11px 'DM Sans', sans-serif; text-decoration: underline; text-underline-offset: 3px; }
+@media(max-width:480px) {
+  .account-delete-section { margin-top: 20px; padding: 15px; }
+  .account-delete-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .account-delete-actions > * { width: 100%; }
+}
