@@ -244,3 +244,7 @@ Create the shared design-token layer and foundational CSS without changing featu
 - Added Playwright desktop and mobile browser coverage using an isolated mocked Supabase API; tests do not mutate production data.
 - Navigation coverage includes Home, Following, Saved, Discover, direct route entry, unknown-route recovery, member profiles opened from feed/discovery/account/notifications, profile return, browser Back/Forward, notification Escape dismissal, composer/profile overlays, mobile bottom navigation, horizontal paging, vertical-swipe protection, profile-route swipe isolation, and narrow viewport overflow.
 - CI runs the end-to-end suite on the PR. Passing browser tests validate the tested Chromium flows against mocked API responses; live Supabase data, media upload/download, realtime delivery, and physical Android browser behavior remain separate validation targets.
+
+- The active section is now derived from the current router location (including the profile's saved origin) rather than a second synchronized state value, eliminating a one-render stale-section window during navigation.
+- Returning from a member profile replaces the profile history entry, so browser Back does not unexpectedly reopen a profile the user already exited.
+- The browser suite exercises both forward and reverse traversal through Home, Following, Saved, and Discover, in addition to profile deep links and source-aware return paths.
