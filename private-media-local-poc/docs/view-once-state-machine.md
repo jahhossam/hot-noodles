@@ -1,6 +1,6 @@
 # View Once state-machine reference
 
-**Status:** isolated, process-local proof of concept. It is not wired to the React application, HTTP gateway, Supabase, or production storage. No migration has been applied.
+**Status:** process-local proof of concept wired into the existing local HTTP gateway. It is not wired to the React application or Supabase, and its state is not durable. No migration has been applied.
 
 ## Product rules represented
 
@@ -13,6 +13,18 @@
 - An interrupted claim can be released or reclaimed after its lease expires. Buffering and claim creation do not consume the clip.
 - A completed claim is permanent for that viewer and clip. A second claim is denied.
 - Private replies are addressed to the clip owner. Only the owner and the individual sender can read a reply. There is no public comment surface or group conversation.
+
+## Current local gateway integration
+
+The existing upload/finalize/validate/publish flow now registers newly published View Once clips in this same status repository. Seeded fixture clips use the same path. The local gateway exposes:
+
+- `GET /api/view-once/rail` — viewer-specific status/clip IDs and available counts.
+- `POST /api/view-once/:clipId/claim` — obtains a 30-second viewer/device lease.
+- `DELETE /api/view-once/:clipId/claim?leaseId=...` — releases an interrupted claim.
+- `GET|HEAD /media/view-once/:clipId` — every request requires a current lease and retains byte-range support.
+- `POST /api/view-once/:clipId/complete` — deliberately rejects client-originated completion.
+
+This is still a local mock: the repository is in process memory, the gateway uses a deterministic fixture clock, the rail response does not yet include profile-image metadata, and there is no React rail/viewer UI. The completion endpoint is intentionally disabled until a trusted playback verifier can establish natural completion; the local state-machine unit tests exercise the trusted repository transition directly.
 
 ## Trust and completion boundary
 
@@ -37,6 +49,6 @@ The future migration belongs in the existing non-exposed private_media schema an
 ## Explicitly not included
 
 - No production schema migration or Supabase project change.
-- No media upload, transcoding, playback gateway route, push notification or React rail/viewer UI.
+- No transcoding, trusted natural-completion verifier, push notification or React rail/viewer UI.
 - No creator membership, billing, payments, wallet, boost credits or payouts.
 - No absolute capture-prevention guarantee.
