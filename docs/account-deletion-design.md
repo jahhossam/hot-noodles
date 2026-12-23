@@ -158,3 +158,32 @@ The workflow is **not approved for production activation yet**. Remaining gates:
 - Run migration validation, Edge Function integration tests, RLS/Storage policy tests, and an end-to-end deletion/recovery test when the user explicitly reopens testing.
 
 No production migration was applied, no function was deployed, no PR was merged, and no tests were run.
+
+### Deployment configuration and current live-function state
+
+A repository-level `supabase/config.toml` now explicitly sets `verify_jwt = true` for:
+- `account-delete`
+- `media-upload-url`
+- `media-finalize`
+
+Supabase documents `verify_jwt` as defaulting to true, but explicit per-function configuration reduces the chance of an unsafe deployment override. The deployment workflow must not use `--no-verify-jwt` for these functions.
+
+Read-only inspection of the currently deployed project found:
+- `media-upload-url`: active, `verify_jwt = true`.
+- `media-finalize`: active, `verify_jwt = false`. Its current handler independently validates the bearer token with `auth.getUser(token)`, but the next authorized deployment should set the platform check to true using the new config.
+- `account-delete`: not deployed.
+
+No deployed function settings were changed.
+
+### Upload expiry evidence
+
+Current Supabase Storage documentation states:
+- Signed upload URLs are valid for up to 2 hours.
+- Resumable TUS upload URLs are valid for up to 24 hours.
+- A final request initiated and verified before expiry may complete after the expiry time.
+
+The 26-hour drain is therefore a conservative wait based on the published lifetimes, not a mathematical guarantee against every possible in-flight request. Before production activation, test the actual deployed upload path and consider a final second Storage sweep / reconciliation immediately before Auth deletion. The code already performs bounded recursive listing from the user's own prefix and re-lists at offset zero after each removal; it must not be treated as proof that no request can finish late without that verification.
+
+The current React authentication screen exposes email/password sign-up and sign-in only. Password reauthentication is therefore consistent with the app's current supported login UI. If external identity providers are added later, the deletion flow must add provider-appropriate recent reauthentication or a support-assisted alternative before enabling those providers for accounts that can self-delete.
+
+Supabase's December 2026 changelog was reviewed. The Dec 2 signed-URL expiry-claim breaking change concerns custom-generated signed URL tokens; this implementation uses Storage's `createSignedUploadUrl` API rather than constructing tokens itself, so no code change is indicated by that item.
