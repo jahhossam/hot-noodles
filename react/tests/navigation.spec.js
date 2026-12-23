@@ -140,7 +140,9 @@ async function expectMemberProfileVisible(page) {
     if (response.url().includes('/rest/v1/') && response.status() >= 400) diagnostics.push('API ' + response.status() + ': ' + response.url())
   })
   try {
-    await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
+    await expect(page.locator('.member-profile-page')).toBeVisible()
+    await expect(page.locator('.member-profile-identity')).toContainText('Maya')
+    await expect(page.locator('.member-follow-button')).toBeVisible()
   } catch (error) {
     const body = await page.locator('body').innerText().catch(() => '[body unavailable]')
     throw new Error(['Member profile did not render.', 'URL: ' + page.url(), 'Diagnostics: ' + (diagnostics.join(' | ') || 'none captured'), 'Body: ' + body.slice(0, 2500), 'Original: ' + error.message].join('\\n'))
