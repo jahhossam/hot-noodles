@@ -493,3 +493,11 @@
 @media (max-width: 420px) {
   .hn-freshness-notice { align-items: flex-start; flex-direction: column; }
 }
+
+
+/* Let the browser skip layout/paint work for cards far outside the viewport.
+   The remembered intrinsic size avoids collapsing the feed while scrolling. */
+.post-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 620px;
+}
