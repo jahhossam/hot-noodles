@@ -40,7 +40,7 @@ try {
   await page.goto(base + "/__local/player?actor=member-1", { waitUntil: "domcontentloaded" });
   await page.locator("video").waitFor();
   await page.waitForFunction(() => document.querySelector("#status")?.textContent.includes("HttpOnly cookie"), null, { timeout: 10000 });
-  const browserCookies = await context.cookies(base);
+  const browserCookies = await context.cookies();
   const playbackCookie = browserCookies.find(cookie => cookie.name === "hn_playback");
   assert.ok(playbackCookie, "Expected browser to store the playback cookie.");
   assert.equal(playbackCookie.httpOnly, true);
