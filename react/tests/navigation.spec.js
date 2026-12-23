@@ -157,6 +157,15 @@ async function dispatchSwipe(page, selector, direction = 'left', axis = 'horizon
   await client.detach()
 }
 
+async function expectNoHorizontalOverflow(page) {
+  const metrics = await page.evaluate(() => ({
+    inner: window.innerWidth,
+    document: document.documentElement.scrollWidth,
+    body: document.body.scrollWidth,
+  }))
+  expect(Math.max(metrics.document, metrics.body)).toBeLessThanOrEqual(metrics.inner)
+}
+
 test.beforeEach(async ({ page }) => {
   await mockBackend(page)
 })
@@ -258,6 +267,10 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
 
   await page.getByRole('button', { name: 'Notifications' }).click()
   await expect(page.getByRole('region', { name: 'Notifications' })).toBeVisible()
+  await page.getByRole('heading', { name: 'Your feed' }).click()
+  await expect(page.getByRole('region', { name: 'Notifications' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Notifications' }).click()
+  await expect(page.getByRole('region', { name: 'Notifications' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('region', { name: 'Notifications' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Notifications' }).click()
@@ -319,16 +332,19 @@ test('mobile: bottom navigation, safe swipe paging, profile return, and viewport
   await signIn(page)
 
   await expect(page.getByRole('navigation', { name: 'Mobile navigation' })).toBeVisible()
-  const width = await page.evaluate(() => ({ inner: window.innerWidth, scroll: document.documentElement.scrollWidth }))
-  expect(width.inner).toBeLessThan(701)
-  expect(width.scroll).toBeLessThanOrEqual(width.inner)
+  const width = await page.evaluate(() => window.innerWidth)
+  expect(width).toBeLessThan(701)
+  await expectNoHorizontalOverflow(page)
 
   await page.getByRole('button', { name: 'Following' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/following')
+  await expectNoHorizontalOverflow(page)
   await page.getByRole('button', { name: 'Saved' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/saved')
+  await expectNoHorizontalOverflow(page)
   await page.getByRole('button', { name: 'Discover' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/discover')
+  await expectNoHorizontalOverflow(page)
   await page.getByRole('button', { name: 'Saved' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/saved')
   await page.getByRole('button', { name: 'Following' }).click()
@@ -349,6 +365,7 @@ test('mobile: bottom navigation, safe swipe paging, profile return, and viewport
   await page.getByRole('button', { name: "Open Maya's profile" }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
   await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
+  await expectNoHorizontalOverflow(page)
   await dispatchSwipe(page, '.member-profile-dialog-header', 'left')
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
   await page.getByRole('button', { name: 'Back to community' }).click()
