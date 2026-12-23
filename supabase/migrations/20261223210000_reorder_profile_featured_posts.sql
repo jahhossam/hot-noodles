@@ -2,7 +2,7 @@
 -- Staged only; apply after 20261223200000_profile_featured_posts.sql.
 
 create or replace function public.reorder_profile_featured_posts(p_post_ids uuid[])
-returns table (post_id uuid, position smallint)
+returns table (post_id uuid, "position" smallint)
 language plpgsql
 security definer
 set search_path = ''
@@ -55,10 +55,10 @@ begin
   where profile_id = v_user_id;
 
   return query
-  insert into public.profile_featured_posts(profile_id, post_id, position)
+  insert into public.profile_featured_posts(profile_id, post_id, "position")
   select v_user_id, requested.post_id, requested.ordinality::smallint
   from unnest(p_post_ids) with ordinality as requested(post_id, ordinality)
-  returning profile_featured_posts.post_id, profile_featured_posts.position;
+  returning profile_featured_posts.post_id, profile_featured_posts."position";
 end;
 $$;
 
