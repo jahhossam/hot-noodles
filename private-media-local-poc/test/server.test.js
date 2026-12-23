@@ -282,12 +282,20 @@ test("download grants remain separate and are revoked when the creator disables 
   assert.equal(revoked.response.status, 410);
 });
 
-test("View Once is claim-gated, supports Range, and is consumed only on completion", async () => {
+test("View Once gateway uses an exclusive lease, supports Range, and rejects client-forged completion", async () => {
   const beforeClaim = await request("/media/view-once/clip-a", { actor: "member-1" });
   assert.equal(beforeClaim.response.status, 403);
 
+  const rail = await request("/api/view-once/rail", { actor: "member-1" });
+  assert.equal(rail.response.status, 200);
+  assert.equal(rail.data.statuses[0].availableClipCount, 1);
+
   const claim = await request("/api/view-once/clip-a/claim", { actor: "member-1", method: "POST" });
   assert.equal(claim.response.status, 201);
+  assert.equal(claim.data.state, "reserved");
+
+  const secondDevice = await request("/api/view-once/clip-a/claim", { actor: "member-1", method: "POST" });
+  assert.equal(secondDevice.response.status, 409);
 
   const media = await request("/media/view-once/clip-a", {
     actor: "member-1", headers: { Range: "bytes=10-19" },
@@ -295,13 +303,20 @@ test("View Once is claim-gated, supports Range, and is consumed only on completi
   assert.equal(media.response.status, 206);
   assert.equal(media.data.length, 10);
 
-  const completed = await request("/api/view-once/clip-a/complete", {
+  const forgedCompletion = await request("/api/view-once/clip-a/complete", {
     actor: "member-1", method: "POST",
   });
-  assert.equal(completed.response.status, 200);
+  assert.equal(forgedCompletion.response.status, 403);
 
-  const afterCompletion = await request("/media/view-once/clip-a", { actor: "member-1" });
-  assert.equal(afterCompletion.response.status, 403);
+  const stillAvailable = await request("/media/view-once/clip-a", { actor: "member-1" });
+  assert.equal(stillAvailable.response.status, 200);
+
+  const released = await request("/api/view-once/clip-a/claim?leaseId=" + encodeURIComponent(claim.data.claimId), {
+    actor: "member-1", method: "DELETE",
+  });
+  assert.equal(released.response.status, 200);
+  const afterRelease = await request("/media/view-once/clip-a", { actor: "member-1" });
+  assert.equal(afterRelease.response.status, 403);
 });
 
 test("upload integrity gate and separate Creator Library moderator approval work", async () => {
