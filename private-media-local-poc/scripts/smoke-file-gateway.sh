@@ -74,6 +74,32 @@ RANGE_STATUS="$(curl -sS -o "$TMP_DIR/range.bin" -D "$TMP_DIR/range.headers" -w 
 [ "$(wc -c < "$TMP_DIR/range.bin" | tr -d ' ')" = "100" ]
 grep -qi '^content-range: bytes 0-99/' "$TMP_DIR/range.headers"
 
+# Abort a throttled response; the gateway must remain healthy afterwards.
+ABORT_STATUS=0
+curl --limit-rate 1k --max-time 0.15 -sS -o /dev/null \
+  -H 'X-Demo-User: member-1' "$BASE$PLAYBACK_PATH" || ABORT_STATUS=$?
+[ "$ABORT_STATUS" = "28" ]
+curl -fsS "$BASE/health" >/dev/null
+
+# Eight simultaneous 64 KiB ranges provide a small local concurrency observation.
+LOAD_START="$(date +%s%N)"
+pids=()
+for index in 0 1 2 3 4 5 6 7; do
+  start=$((index * 65536))
+  end=$((start + 65535))
+  (
+    status="$(curl -sS -o "$TMP_DIR/load-$index.bin" -w '%{http_code}' \
+      -H 'X-Demo-User: member-1' -H "Range: bytes=$start-$end" "$BASE$PLAYBACK_PATH")"
+    [ "$status" = "206" ]
+    [ "$(wc -c < "$TMP_DIR/load-$index.bin" | tr -d ' ')" = "65536" ]
+  ) &
+  pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+LOAD_END="$(date +%s%N)"
+LOAD_MS="$(( (LOAD_END - LOAD_START) / 1000000 ))"
+echo "Local-only load observation: 8 concurrent 64 KiB Range requests completed in ${LOAD_MS} ms."
+
 # Suspending the member revokes the playback session for subsequent requests.
 curl -fsS -X POST -H 'X-Demo-User: owner-1' \
   "$BASE/api/creators/owner-1/memberships/member-1/suspend" >/dev/null
