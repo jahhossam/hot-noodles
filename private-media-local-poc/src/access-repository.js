@@ -77,6 +77,59 @@ export class InMemoryAccessRepository {
   }
 
   /**
+   * Atomically checks the creator-scoped entitlement and inserts a new session.
+   * This prevents a session being created after a concurrent membership revoke.
+   */
+  async createAuthorizedPlaybackSession(session, now = new Date().toISOString()) {
+    return this.#exclusive(() => {
+      const instant = new Date(now).getTime();
+      if (!session?.actorId || !session.creatorId || !session.assetId ||
+          !session.id || this.#sessions.has(session.id)) {
+        throw new Error("Playback session identity must be complete and unique.");
+      }
+      if (session.actorId !== session.creatorId) {
+        const membership = this.#memberships.get(membershipKey(session.actorId, session.creatorId));
+        const membershipExpiry = membership?.expiresAt ? new Date(membership.expiresAt).getTime() : Infinity;
+        if (!membership || membership.status !== "active" || membershipExpiry <= instant) return null;
+      }
+      this.#sessions.set(session.id, clone(session));
+      return clone(session);
+    });
+  }
+
+  /**
+   * One serialized authorization decision for every native media GET, HEAD or
+   * Range request. Membership revocation and this operation share the same
+   * critical section in the local adapter; production must use one DB transaction.
+   */
+  async authorizePlaybackRequest({ sessionId, actorId, assetId, now, idleTtlMs }) {
+    return this.#exclusive(() => {
+      const session = this.#sessions.get(sessionId);
+      if (!session || session.actorId !== actorId || session.assetId !== assetId ||
+          session.state !== "active") return null;
+
+      const instant = new Date(now).getTime();
+      const idleExpiry = new Date(session.expiresAt).getTime();
+      const absoluteExpiry = new Date(session.absoluteExpiresAt).getTime();
+      if (!Number.isFinite(instant) || idleExpiry <= instant || absoluteExpiry <= instant) {
+        session.state = "expired";
+        session.expiredAt = new Date(instant).toISOString();
+        return null;
+      }
+
+      if (actorId !== session.creatorId) {
+        const membership = this.#memberships.get(membershipKey(actorId, session.creatorId));
+        const membershipExpiry = membership?.expiresAt ? new Date(membership.expiresAt).getTime() : Infinity;
+        if (!membership || membership.status !== "active" || membershipExpiry <= instant) return null;
+      }
+
+      session.lastActivityAt = new Date(instant).toISOString();
+      session.expiresAt = new Date(Math.min(instant + idleTtlMs, absoluteExpiry)).toISOString();
+      return clone(session);
+    });
+  }
+
+  /**
    * Atomically revokes the previous session and inserts its replacement.
    * Concurrent renewals cannot both succeed.
    */
