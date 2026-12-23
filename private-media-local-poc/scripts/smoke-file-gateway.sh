@@ -101,6 +101,26 @@ SEEK_END_TIME="$(date +%s%N)"
 SEEK_MS="$(( (SEEK_END_TIME - SEEK_START_TIME) / 1000000 ))"
 echo "Multi-session seeking: 8 independent entitled sessions completed 32 non-linear 64 KiB Range reads in ${SEEK_MS} ms."
 
+# Eight independent clients sustain full-file playback concurrently with per-client backpressure.
+CONCURRENT_FULL_START="$(date +%s%N)"
+pids=()
+for index in 1 2 3 4 5 6 7 8; do
+  (
+    actor="member-load-$index"
+    session_json="$(curl -fsS -X POST -H "X-Demo-User: $actor" "$BASE/api/creators/owner-1/library/library-video-a/playback-sessions")"
+    path="$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).playbackPath))' <<<"$session_json")"
+    curl -fsS --limit-rate 512k --max-time 45 -o "$TMP_DIR/concurrent-full-$index.mp4" \
+      -H "X-Demo-User: $actor" "$BASE$path"
+    delivered_sha="$(sha256sum "$TMP_DIR/concurrent-full-$index.mp4" | awk '{print $1}')"
+    [ "$delivered_sha" = "$SOURCE_SHA" ]
+  ) &
+  pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+CONCURRENT_FULL_END="$(date +%s%N)"
+CONCURRENT_FULL_MS="$(( (CONCURRENT_FULL_END - CONCURRENT_FULL_START) / 1000000 ))"
+echo "Concurrent sustained delivery: 8 independent 4.8 MB full-file streams completed with SHA-256 integrity in ${CONCURRENT_FULL_MS} ms at 512 KiB/s per client."
+
 # Four simultaneous independent Range requests must match the source MP4 byte-for-byte.
 pids=()
 for index in 0 1 2 3; do
