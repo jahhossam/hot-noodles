@@ -125,6 +125,9 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
   const [imageLoaded, setImageLoaded] = useState(false)
   const mediaRetryRef = useRef(0)
   useEffect(() => {
+    setThumbnailLoaded(false)
+  }, [thumbnailUrl])
+  useEffect(() => {
     mediaRetryRef.current = 0
     setImageUrl('')
     setThumbnailUrl('')
