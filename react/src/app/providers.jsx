@@ -7,18 +7,20 @@ function ThemeSync() {
   const { profile } = useAuth()
   useEffect(() => {
     const preference = ['system', 'light', 'dark'].includes(profile?.theme_preference) ? profile.theme_preference : 'system'
+    const accent = ['red', 'violet', 'blue', 'emerald', 'amber'].includes(profile?.accent_preference) ? profile.accent_preference : 'red'
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const apply = () => {
       const effective = preference === 'system' ? (media.matches ? 'dark' : 'light') : preference
       document.documentElement.dataset.theme = effective
       document.documentElement.dataset.themePreference = preference
+      document.documentElement.dataset.accent = accent
       document.documentElement.style.colorScheme = effective
     }
     apply()
     if (preference !== 'system') return undefined
     media.addEventListener?.('change', apply)
     return () => media.removeEventListener?.('change', apply)
-  }, [profile?.theme_preference])
+  }, [profile?.theme_preference, profile?.accent_preference])
   return null
 }
 
