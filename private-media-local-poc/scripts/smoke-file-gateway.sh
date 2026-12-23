@@ -14,7 +14,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [ ! -s "$FIXTURE_DIR/landscape-720p-audio.mp4" ]; then
+if [ ! -s "$FIXTURE_DIR/landscape-720p-audio-normalized.mp4" ]; then
   echo "Missing normalized MP4. Run npm run fixtures:media && npm run fixtures:normalize first." >&2
   exit 1
 fi
