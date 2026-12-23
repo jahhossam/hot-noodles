@@ -1,6 +1,6 @@
 import http from "node:http";
 import { sendMedia } from "./media-delivery.js";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { assets, FIXED_NOW, identities, memberships, storageSeed, creatorProfiles, creatorLibraryCatalogue } from "./fixtures.js";
 import { FileFixtureStorageAdapter, MemoryStorageAdapter } from "./storage.js";
 import {
@@ -35,11 +35,12 @@ const storage = new FileFixtureStorageAdapter(memoryStorage, {
 const assetById = new Map(assets.map((asset) => [asset.id, asset]));
 let claimGeneration = 0;
 
-function sendJson(response, status, payload) {
+function sendJson(response, status, payload, extraHeaders = {}) {
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
+    ...extraHeaders,
   });
   response.end(JSON.stringify(payload));
 }
@@ -122,6 +123,57 @@ function createPlaybackSession({ actor, creatorId, assetId, now = new Date(), ab
   return session;
 }
 
+const PLAYBACK_COOKIE_NAME = "hn_playback";
+
+function hashPlaybackToken(token) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function playbackCookiePath(session) {
+  return "/media/library/" + encodeURIComponent(session.assetId) + "/sessions/" + encodeURIComponent(session.id);
+}
+
+function issuePlaybackCookie(session) {
+  const token = randomBytes(32).toString("base64url");
+  session.cookieHash = hashPlaybackToken(token);
+  const maxAge = Math.max(0, Math.floor((session.expiresAt.getTime() - Date.now()) / 1000));
+  return {
+    token,
+    header: PLAYBACK_COOKIE_NAME + "=" + token + "; Path=" + playbackCookiePath(session) +
+      "; HttpOnly; SameSite=Lax; Max-Age=" + maxAge,
+  };
+}
+
+function clearPlaybackCookie(session) {
+  return PLAYBACK_COOKIE_NAME + "=; Path=" + playbackCookiePath(session) +
+    "; HttpOnly; SameSite=Lax; Max-Age=0";
+}
+
+function readPlaybackCookie(request) {
+  const header = request.headers.cookie;
+  if (typeof header !== "string") return null;
+  for (const part of header.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+    if (part.slice(0, separator).trim() === PLAYBACK_COOKIE_NAME) {
+      return part.slice(separator + 1).trim() || null;
+    }
+  }
+  return null;
+}
+
+function getCookiePlaybackSession(request, sessionId, assetId) {
+  const session = playbackSessions.get(sessionId);
+  if (!session || session.assetId !== assetId) throw new HttpError(404, "Playback session not found.");
+  const token = readPlaybackCookie(request);
+  if (!token || !session.cookieHash || hashPlaybackToken(token) !== session.cookieHash) {
+    throw new HttpError(401, "A valid browser playback session cookie is required.");
+  }
+  const active = getActivePlaybackSession(sessionId, session.actorId);
+  request.authenticatedActor = active.actorId;
+  return active;
+}
+
 function createDownloadGrant({ actor, creatorId, assetId, now = new Date() }) {
   const id = randomUUID();
   const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
@@ -184,7 +236,7 @@ function accessReasonCode(error) {
 
 function recordAccessAudit(context, request, decision, status, reasonCode) {
   if (!context || context.action === "audit_read") return;
-  const rawActor = request.headers["x-demo-user"];
+  const rawActor = request.authenticatedActor || request.headers["x-demo-user"];
   const asset = context.assetId ? assetById.get(context.assetId) : null;
   const creatorId = context.creatorId || asset?.ownerId || null;
   const event = {
@@ -662,6 +714,7 @@ async function handle(request, response) {
       ensureAssetNotPublished(asset);
       authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
       const session = createPlaybackSession({ actor, creatorId, assetId });
+      const playbackCookie = issuePlaybackCookie(session);
       recordAccessAudit(auditContext, request, "allow", 201, "playback_session_created");
       return sendJson(response, 201, {
         sessionId: session.id, assetId, creatorId,
@@ -671,8 +724,9 @@ async function handle(request, response) {
         idleTtlSeconds: Math.max(0, Math.floor((session.expiresAt.getTime() - Date.now()) / 1000)),
         absoluteTtlSeconds: Math.max(0, Math.floor((session.absoluteExpiresAt.getTime() - Date.now()) / 1000)),
         purpose: "playback_only",
-        note: "Viewer- and asset-bound session. Active requests extend only the idle deadline; entitlement is rechecked every request and the absolute deadline never moves.",
-      });
+        browserAuth: "HttpOnly path-scoped cookie",
+        note: "The browser sends the HttpOnly cookie automatically for native media GET, HEAD and Range requests. The raw token is never returned in JSON.",
+      }, { "Set-Cookie": playbackCookie.header });
     }
 
     const renewPlaybackMatch = request.method === "POST"
@@ -700,6 +754,7 @@ async function handle(request, response) {
       current.state = "rotated";
       current.rotatedAt = new Date().toISOString();
       const next = createPlaybackSession({ actor, creatorId: current.creatorId, assetId: current.assetId, absoluteExpiresAt: current.absoluteExpiresAt });
+      const nextCookie = issuePlaybackCookie(next);
       recordAccessAudit(auditContext, request, "allow", 200, "playback_session_renewed");
       return sendJson(response, 200, {
         sessionId: next.id, assetId: next.assetId, creatorId: next.creatorId,
@@ -708,7 +763,8 @@ async function handle(request, response) {
         idleTtlSeconds: Math.max(0, Math.floor((next.expiresAt.getTime() - Date.now()) / 1000)),
         absoluteTtlSeconds: Math.max(0, Math.floor((next.absoluteExpiresAt.getTime() - Date.now()) / 1000)),
         previousSessionInvalidated: true,
-      });
+        browserAuth: "rotated HttpOnly path-scoped cookie",
+      }, { "Set-Cookie": [clearPlaybackCookie(current), nextCookie.header] });
     }
 
     const revokePlaybackMatch = request.method === "DELETE"
@@ -726,7 +782,8 @@ async function handle(request, response) {
       if (!session || session.actorId !== actor) throw new HttpError(404, "Playback session not found.");
       if (session.state === "active") { session.state = "revoked"; session.revokedAt = new Date().toISOString(); }
       recordAccessAudit(auditContext, request, "allow", 200, "playback_session_revoked");
-      return sendJson(response, 200, { sessionId, state: session.state, revokedAt: session.revokedAt || null });
+      return sendJson(response, 200, { sessionId, state: session.state, revokedAt: session.revokedAt || null },
+        { "Set-Cookie": clearPlaybackCookie(session) });
     }
     if (request.method === "GET" && url.pathname.startsWith("/api/creators/") && url.pathname.endsWith("/membership")) {
       const match = /^\/api\/creators\/([^/]+)\/membership$/.exec(url.pathname);
@@ -1061,13 +1118,13 @@ async function handle(request, response) {
       }
       const playbackMediaMatch = /^\/media\/library\/([^/]+)\/sessions\/([^/]+)$/.exec(url.pathname);
       if (playbackMediaMatch) {
-        const actor = resolveDemoActor(request);
         const assetId = decodeURIComponent(playbackMediaMatch[1]);
         const sessionId = decodeURIComponent(playbackMediaMatch[2]);
         auditContext.assetId = assetId;
         const asset = assetById.get(assetId);
         if (!asset || asset.product !== "creator_library") throw new HttpError(404, "Media not found.");
-        const session = getActivePlaybackSession(sessionId, actor);
+        const session = getCookiePlaybackSession(request, sessionId, assetId);
+        const actor = session.actorId;
         if (session.assetId !== assetId || session.purpose !== "playback") {
           throw new HttpError(403, "Playback session is not bound to this video.");
         }
