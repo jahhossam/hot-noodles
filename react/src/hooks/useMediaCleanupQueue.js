@@ -52,9 +52,11 @@ export function useMediaCleanupQueue(userId) {
       const queue = readQueue(key)
       if (!queue.length || disposed) return
       const nextAt = Math.min(...queue.map(item => item.next_attempt_at))
+      // If retry state could not be persisted, avoid a tight one-second loop
+      // on an already-due item while the browser is online.
       timerRef.current = window.setTimeout(() => {
         void runnerRef.current?.()
-      }, Math.max(1000, nextAt - Date.now()))
+      }, Math.max(RETRY_DELAY_MS, nextAt - Date.now()))
     }
 
     const run = async () => {
@@ -72,9 +74,18 @@ export function useMediaCleanupQueue(userId) {
 
         for (const item of due) {
           if (disposed) break
-          const { data, error } = await supabase.functions.invoke('media-cleanup', {
-            body: { media_id: item.media_id },
-          })
+          let data = null
+          let error = null
+          try {
+            const result = await supabase.functions.invoke('media-cleanup', {
+              body: { media_id: item.media_id },
+            })
+            data = result.data
+            error = result.error
+          } catch (invokeError) {
+            // A rejected fetch must become a normal retry, not abort the whole queue.
+            error = invokeError
+          }
 
           queue = readQueue(key)
           const current = queue.find(entry => entry.media_id === item.media_id)
