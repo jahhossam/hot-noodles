@@ -362,17 +362,33 @@ async function uploadFileResumable({ userId, file, onProgress, onStage, signal }
     throw error
   }
 }
+function matchesPublishAttempt(post, expected) {
+  const expectedThreshold = expected.visibility === 'locked' ? Math.max(1, Number(expected.threshold) || 10) : 0
+  return Boolean(post && post.owner_id === expected.userId && post.status === 'published' &&
+    post.caption === expected.caption.trim() && post.visibility === expected.visibility &&
+    Number(post.boost_threshold) === expectedThreshold && typeof post.media_id === 'string' &&
+    (!expected.mediaId || post.media_id === expected.mediaId))
+}
+
 async function publishMoment({ userId, file, caption, visibility, threshold, publishAttemptId, onProgress, onStage, signal }) {
   let prepared = null
   let finalized = null
   let preservePreparedForRecovery = false
+  const expectedPost = { userId, caption, visibility, threshold }
 
   try {
-    // Recover a previously committed post before uploading the photo again.
+    // A matching UUID alone is insufficient: confirm the stored payload before
+    // treating an earlier publication as this attempt's successful result.
     const { data: alreadyPublished, error: existingError } = await supabase.from('posts')
-      .select('id').eq('id', publishAttemptId).eq('owner_id', userId).maybeSingle()
+      .select('id, owner_id, media_id, caption, visibility, boost_threshold, status')
+      .eq('id', publishAttemptId).maybeSingle()
     if (existingError) throw existingError
-    if (alreadyPublished) return { postId: alreadyPublished.id }
+    if (alreadyPublished) {
+      if (!matchesPublishAttempt(alreadyPublished, expectedPost)) {
+        throw new Error('This publishing attempt ID is already attached to a different post. The existing post was left unchanged; start a new attempt for this photo.')
+      }
+      return { postId: alreadyPublished.id }
+    }
 
     const savedAttempt = readPublishAttempt(userId, file)
     if (savedAttempt?.prepared?.bucket && savedAttempt?.prepared?.object_key) {
@@ -434,9 +450,16 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
     // The client-generated UUID is the post's primary key. Reusing it makes retries
     // idempotent even when the previous insert succeeded but its response was lost.
     const { data: existingPost, error: lookupError } = await supabase.from('posts')
-      .select('id').eq('id', publishAttemptId).eq('owner_id', userId).maybeSingle()
+      .select('id, owner_id, media_id, caption, visibility, boost_threshold, status')
+      .eq('id', publishAttemptId).maybeSingle()
     if (lookupError) throw lookupError
-    if (existingPost) return { postId: existingPost.id }
+    if (existingPost) {
+      if (!matchesPublishAttempt(existingPost, { ...expectedPost, mediaId: finalized.media.id })) {
+        preservePreparedForRecovery = true
+        throw new Error('A post with this publishing attempt ID exists, but its saved details do not match this photo. Your uploaded media was preserved for recovery.')
+      }
+      return { postId: existingPost.id }
+    }
 
     const { error: insertError } = await supabase.from('posts').insert({
       id: publishAttemptId,
@@ -453,9 +476,13 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
       // A network error can hide a successful commit. Confirm by the same primary key
       // before reporting failure or allowing the user to retry.
       const { data: confirmedPost, error: confirmError } = await supabase.from('posts')
-        .select('id').eq('id', publishAttemptId).eq('owner_id', userId).maybeSingle()
+        .select('id, owner_id, media_id, caption, visibility, boost_threshold, status')
+        .eq('id', publishAttemptId).maybeSingle()
       if (confirmError) throw insertError
-      if (!confirmedPost) throw insertError
+      if (!matchesPublishAttempt(confirmedPost, { ...expectedPost, mediaId: finalized.media.id })) {
+        preservePreparedForRecovery = true
+        throw new Error('The publishing result could not be confirmed as the exact post created by this attempt. Your uploaded media was preserved; retry the same attempt to recover safely.')
+      }
     }
     return { postId: publishAttemptId }
   } catch (publishError) {
