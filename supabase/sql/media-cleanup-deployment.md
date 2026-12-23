@@ -15,7 +15,7 @@ This feature is intentionally staged. Do not enable the frontend cleanup invocat
 
 ## Required rollout order
 
-1. **Create a tracked migration.** From the repository root, use the Supabase CLI's `migration new` command to create a timestamped migration named for coordinated media cleanup. Copy the complete contents of `supabase/sql/media-cleanup.sql` into that generated migration file. Do not invent a timestamp or apply the staged SQL outside migration history.
+1. **Use the tracked migration already staged in PR #4.** Review `supabase/migrations/20261223092500_media_cleanup.sql` and confirm it contains the complete coordinated-cleanup SQL also preserved in `supabase/sql/media-cleanup.sql`. Do not create a duplicate migration or apply the reference SQL outside migration history.
 2. **Review the migration diff.** Confirm it contains the lease columns and check constraint, the expanded status constraint, the owner-policy restrictions, the post-media readiness trigger, and the service-role-only claim RPC.
 3. **Apply the migration before deploying the function.** The Edge Function depends on the new RPC, lease columns, and `deleting` status. Do not deploy it first.
 4. **Verify the database state.** Confirm both lease columns exist; `deleting` is allowed by the status constraint; `posts_require_ready_media` exists; `private.guard_post_media_ready()` exists; `public.claim_media_for_deletion(uuid,uuid)` exists; and execute is revoked from `PUBLIC`, `anon`, and `authenticated`, with execute granted to `service_role`.
