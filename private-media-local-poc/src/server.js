@@ -9,7 +9,6 @@ import {
   HttpError,
   resolveDemoActor,
   authorizeViewOnce,
-  authorizeCreatorLibrary,
   getMembershipState,
 } from "./policy.js";
 
