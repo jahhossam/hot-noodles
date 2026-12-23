@@ -42,13 +42,24 @@ try {
   const client = await pool.connect();
   try {
     await client.query("BEGIN READ ONLY");
+    const table = await client.query(`
+      SELECT c.oid::integer AS table_oid
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'private_media'
+        AND c.relname = 'creator_memberships'
+        AND c.relkind IN ('r', 'p')
+    `);
+    assert.equal(table.rowCount, 1, "Expected private_media.creator_memberships table");
+    const tableOid = table.rows[0].table_oid;
+
     const identity = await client.query(`
       SELECT session_user AS login_role,
              current_user AS active_role,
              pg_has_role(session_user, 'private_media_gateway', 'MEMBER') AS is_gateway_member,
              has_schema_privilege(session_user, 'private_media', 'USAGE') AS login_schema_usage,
-             has_table_privilege(session_user, 'private_media.creator_memberships', 'SELECT') AS login_direct_select
-    `);
+             has_table_privilege(session_user, $1::oid, 'SELECT') AS login_direct_select
+    `, [tableOid]);
     const login = identity.rows[0];
 
     assert.equal(login.login_role, "private_media_gateway_login", "Unexpected database login role");
@@ -61,12 +72,12 @@ try {
     const effective = await client.query(`
       SELECT current_user AS active_role,
              has_schema_privilege(current_user, 'private_media', 'USAGE') AS schema_usage,
-             has_table_privilege(current_user, 'private_media.creator_memberships', 'SELECT') AS can_select,
-             has_table_privilege(current_user, 'private_media.creator_memberships', 'INSERT') AS can_insert,
-             has_table_privilege(current_user, 'private_media.creator_memberships', 'UPDATE') AS can_update,
-             has_table_privilege(current_user, 'private_media.creator_memberships', 'DELETE') AS can_delete,
-             has_table_privilege(current_user, 'private_media.creator_memberships', 'TRUNCATE') AS can_truncate
-    `);
+             has_table_privilege(current_user, $1::oid, 'SELECT') AS can_select,
+             has_table_privilege(current_user, $1::oid, 'INSERT') AS can_insert,
+             has_table_privilege(current_user, $1::oid, 'UPDATE') AS can_update,
+             has_table_privilege(current_user, $1::oid, 'DELETE') AS can_delete,
+             has_table_privilege(current_user, $1::oid, 'TRUNCATE') AS can_truncate
+    `, [tableOid]);
     const gateway = effective.rows[0];
 
     assert.equal(gateway.active_role, "private_media_gateway");
