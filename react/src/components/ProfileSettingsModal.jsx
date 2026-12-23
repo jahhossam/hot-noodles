@@ -149,6 +149,10 @@ export default function ProfileSettingsModal({ onClose }) {
         throw new Error('Username must be 3–24 characters using letters, numbers, or underscores.')
       }
 
+      const normalizedHighlights = bioHighlights.map(item => item.trim())
+      if (normalizedHighlights.some(item => !item)) throw new Error('Complete or remove every empty bio highlight before saving.')
+      if (normalizedHighlights.some(item => item.length > 60)) throw new Error('Each bio highlight must be 60 characters or fewer.')
+
       let normalizedWebsite = websiteUrl.trim()
       if (normalizedWebsite && !/^https?:\/\//i.test(normalizedWebsite)) normalizedWebsite = `https://${normalizedWebsite}`
       if (normalizedWebsite) {
@@ -202,7 +206,7 @@ export default function ProfileSettingsModal({ onClose }) {
         })
         if (socialLinksSaveError) throw socialLinksSaveError
         const { error: highlightsSaveError } = await supabase.rpc('replace_profile_bio_highlights', {
-          p_highlights: bioHighlights.map(text => ({ text })),
+          p_highlights: normalizedHighlights.map(text => ({ text })),
         })
         if (highlightsSaveError) throw highlightsSaveError
         if ((avatarFile || removeAvatar) && oldAvatarPath && oldAvatarPath !== uploadedPath) {
