@@ -159,7 +159,10 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
   await page.getByRole('button', { name: 'Discover' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/discover')
   await expect(page.getByRole('heading', { name: 'Discover', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Discover' }).click()
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/discover')
 
+  // Re-selecting the active section must not create a duplicate history entry.
   await page.goBack()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/saved')
   await page.goBack()
