@@ -41,7 +41,7 @@ function filterAndSortMoments(items, { query, filter, sort, memberId, viewerId }
     })
 }
 
-function MemberMoment({ moment, ownerView, onOpenViewer }) {
+function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTogglePin, pinBusy = false }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
   const cardRef = useRef(null)
@@ -77,6 +77,7 @@ function MemberMoment({ moment, ownerView, onOpenViewer }) {
     <div className="member-moment-copy">
       <p>{moment.caption || 'Photo moment'}</p>
       <small>{new Date(moment.published_at || moment.created_at).toLocaleDateString()} · {Number(moment.boost_total || 0)} boosts · {unlocked ? 'Unlocked' : 'Locked'}</small>
+      {ownerView && <button type="button" className={`member-moment-pin ${isPinned ? 'is-pinned' : ''}`} disabled={pinBusy} onClick={() => onTogglePin?.(moment.id, isPinned)} aria-pressed={isPinned}>{pinBusy ? 'Updating…' : isPinned ? '★ Featured · Remove' : '☆ Feature on profile'}</button>}
     </div>
   </article>
 }
@@ -320,6 +321,23 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
     }
   }
 
+  const pinMutation = useMutation({
+    mutationFn: async ({ postId, pinned }) => {
+      const { error: pinError } = await supabase.rpc(pinned ? 'unpin_profile_post' : 'pin_profile_post', { p_post_id: postId })
+      if (pinError) throw pinError
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) })
+      setMomentsError('')
+    },
+    onError: error => setMomentsError(error.message || 'Could not update your profile showcase.'),
+  })
+
+  function toggleFeaturedPost(postId, pinned) {
+    if (pinMutation.isPending) return
+    pinMutation.mutate({ postId, pinned })
+  }
+
   const followMutation = useMutation({
     mutationFn: async () => {
       if (data.isFollowing && memberId !== viewerId) {
@@ -405,6 +423,15 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
           <button type="button" className="member-profile-stat member-profile-stat-button" onClick={() => { setAudienceSearch(''); setAudienceList('following') }} aria-label={`View ${data.followingCount} following`}><strong>{data.followingCount.toLocaleString()}</strong><span>Following</span></button>
           <div className="member-profile-stat"><strong>{Number(data.totalBoosts || 0).toLocaleString()}</strong><span>Boosts received</span></div>
         </div>
+        {data.featuredMoments?.length > 0 && <section className="member-featured-showcase" aria-labelledby="member-featured-title">
+          <div className="member-featured-heading">
+            <div><span className="eyebrow">PROFILE SHOWCASE</span><h3 id="member-featured-title">Featured moments</h3></div>
+            <span>{data.featuredMoments.length}/3</span>
+          </div>
+          <div className="member-moments member-featured-grid">
+            {data.featuredMoments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} onOpenViewer={openMomentViewer} />)}
+          </div>
+        </section>}
         <div className="member-moments-section-heading">
           <div><span className="eyebrow">THE GALLERY</span><h3 className="member-moments-heading">Published moments</h3></div>
           <span className="member-moments-count">{data.momentCount.toLocaleString()} total</span>
@@ -432,7 +459,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
         </div>
         <div className="member-moments">
           {visibleMoments.length
-            ? visibleMoments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} onOpenViewer={openMomentViewer} />)
+            ? visibleMoments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned={Boolean(data.featuredPostIds?.includes(moment.id))} onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} onOpenViewer={openMomentViewer} />)
             : <p className="member-profile-message">{moments.length ? 'No moments match these search and filter settings.' : 'No published moments yet.'}</p>}
         </div>
         {momentsError && <p className="member-profile-message error-text">{momentsError}</p>}
