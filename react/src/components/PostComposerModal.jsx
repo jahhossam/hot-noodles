@@ -50,17 +50,26 @@ const TUS_CHUNK_SIZE = 6 * 1024 * 1024
 const TUS_VERSION = '1.0.0'
 const RESUME_PREFIX = 'hot-noodles:tus-upload:'
 
+function uploadFileFingerprint(file) {
+  return JSON.stringify([file.name, file.size, file.type, file.lastModified])
+}
+
 function uploadResumeKey(userId, file) {
+  // Keep the account ID in the key so one signed-in account cannot discover another account's session.
   return RESUME_PREFIX + [userId, file.name, file.size, file.type, file.lastModified].join(':')
 }
 
-function readResume(key) {
+function readResume(key, userId, file) {
   try {
     const value = JSON.parse(localStorage.getItem(key) || 'null')
-    if (!value?.uploadUrl || !value?.prepared?.bucket || !value?.prepared?.object_key || !Number.isFinite(value.createdAt) || Date.now() - value.createdAt > 23 * 60 * 60 * 1000) {
+    const expired = !Number.isFinite(value?.createdAt) || Date.now() - value.createdAt > 23 * 60 * 60 * 1000
+    const wrongOwner = value?.ownerId && value.ownerId !== userId
+    const wrongFile = value?.fileFingerprint && value.fileFingerprint !== uploadFileFingerprint(file)
+    if (!value?.uploadUrl || !value?.prepared?.bucket || !value?.prepared?.object_key || expired || wrongOwner || wrongFile) {
       localStorage.removeItem(key)
       return null
     }
+    // Older records are accepted because their storage key already includes this account and file fingerprint.
     return value
   } catch {
     return null
@@ -202,11 +211,21 @@ function waitForRetry(delay, signal) {
 
 async function uploadFileResumable({ userId, file, onProgress, onStage, signal }) {
   const key = uploadResumeKey(userId, file)
-  let saved = readResume(key)
-  let prepared = saved?.prepared || null
-  let uploadUrl = saved?.uploadUrl || null
+  let saved = null
+  let prepared = null
+  let uploadUrl = null
 
   try {
+    // A persisted upload can only be resumed after the same account has signed back in.
+    const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+    if (sessionError) throw sessionError
+    if (!session?.user?.id || session.user.id !== userId) {
+      throw new Error('This unfinished upload belongs to a different account. Sign in to the original account to resume it.')
+    }
+
+    saved = readResume(key, userId, file)
+    prepared = saved?.prepared || null
+    uploadUrl = saved?.uploadUrl || null
     if (uploadUrl) {
       onStage('Reconnecting to previous upload…')
       const previousOffset = await requestTusOffset(uploadUrl, signal)
@@ -223,11 +242,16 @@ async function uploadFileResumable({ userId, file, onProgress, onStage, signal }
       if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
       prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size }, signal)
       if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
-      const { data: { session } } = await supabase.auth.getSession()
       if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
       onStage('Starting resumable upload…')
       uploadUrl = await createTusUploadUrl(prepared, file, session, signal)
-      saved = { uploadUrl, prepared: { bucket: prepared.bucket, object_key: prepared.object_key }, createdAt: Date.now() }
+      saved = {
+        uploadUrl,
+        ownerId: userId,
+        fileFingerprint: uploadFileFingerprint(file),
+        prepared: { bucket: prepared.bucket, object_key: prepared.object_key },
+        createdAt: Date.now(),
+      }
       writeResume(key, saved)
     }
 
@@ -406,7 +430,7 @@ export default function PostComposerModal({ userId, onClose }) {
       return
     }
     setFile(selected)
-    if (selected) setHasResumableUpload(Boolean(readResume(uploadResumeKey(userId, selected))))
+    if (selected) setHasResumableUpload(Boolean(readResume(uploadResumeKey(userId, selected), userId, selected)))
   }
 
   return <div className="composer-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !mutation.isPending) onClose() }}>
@@ -423,7 +447,7 @@ export default function PostComposerModal({ userId, onClose }) {
         </label>
         {file && previewUrl && <div className="composer-media-preview"><img src={previewUrl} alt="Selected moment preview" /><div><strong>Ready to publish</strong><span>{file.name}</span></div><button type="button" onClick={() => setFile(null)} disabled={mutation.isPending}>Remove</button></div>}
         {fileError && <p className="composer-error">{fileError}</p>}
-        {file && hasResumableUpload && !mutation.isPending && <p className="composer-upload-resume" role="status"><strong>Unfinished upload found.</strong> Publish this same photo to resume from the last confirmed upload position. If you leave the app or lose connection, reopen the composer and select this same photo again. Mobile browsers may pause uploads while the app is in the background.</p>}
+        {file && hasResumableUpload && !mutation.isPending && <p className="composer-upload-resume" role="status"><strong>Unfinished upload found.</strong> Sign in to the same account that started it, then publish this same photo to resume from the last confirmed upload position. If you switch accounts, this upload stays hidden until you return to its original account. If you leave the app or lose connection, reopen the composer and select this same photo again.</p>}
         {mutation.isPending && <div className="composer-upload-status" aria-live="polite">
           <div className="composer-upload-status-top"><strong>{uploadStage || "Preparing upload…"}</strong><span>{uploadStage === "Uploading photo…" ? uploadProgress + "%" : "Please wait"}</span></div>
           <div className="composer-upload-track" role="progressbar" aria-label="Photo upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={uploadStage === "Uploading photo…" ? uploadProgress : 0}><span style={{ width: uploadStage === "Uploading photo…" ? uploadProgress + "%" : "100%" }} className={uploadStage === "Uploading photo…" ? "" : "is-indeterminate"} /></div>
