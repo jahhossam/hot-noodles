@@ -54,10 +54,14 @@ jobs:
             echo 'Local mock implementation leaked into the production bundle.'
             exit 1
           fi
-      - name: Install FFmpeg for a real synthetic MP4 fixture
+      - name: Ensure FFmpeg is available for a real synthetic MP4 fixture
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          if command -v ffmpeg >/dev/null 2>&1; then
+            ffmpeg -version | head -n 1
+          else
+            sudo apt-get update
+            sudo apt-get install --yes ffmpeg
+          fi
       - name: Retrieve the pinned isolated mock source
         run: |
           git fetch --no-tags origin 5f59408b08db68cdd7166d35dae52a598c197c12
