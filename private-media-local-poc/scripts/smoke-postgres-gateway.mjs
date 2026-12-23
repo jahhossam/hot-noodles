@@ -9,6 +9,9 @@ const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is required for the PostgreSQL gateway smoke test.");
 
 const pool = new Pool({ connectionString: databaseUrl, max: 4 });
+const gatewayUrl = new URL(databaseUrl);
+gatewayUrl.username = "private_media_gateway_login";
+gatewayUrl.password = "ci-only-private-media-gateway-password";
 
 async function expectStatus(response, expected) {
   if (response.status !== expected) {
@@ -34,7 +37,7 @@ async function startGateway(port) {
       ...process.env,
       PORT: String(port),
       ACCESS_REPOSITORY: "postgres",
-      DATABASE_URL: databaseUrl,
+      DATABASE_URL: gatewayUrl.toString(),
       DATABASE_ROLE: "private_media_gateway",
       SUPABASE_AUTH_MODE: "false",
       MEDIA_FIXTURE_DIR: "",
@@ -75,6 +78,17 @@ async function stopGateway() {
 try {
   await pool.query(await readFile("scripts/postgres-local-schema.sql", "utf8"));
   await pool.query(await readFile("scripts/postgres-local-seed.sql", "utf8"));
+  await pool.query(`
+    DO $login_role$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'private_media_gateway_login') THEN
+        CREATE ROLE private_media_gateway_login LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'ci-only-private-media-gateway-password';
+      END IF;
+    END
+    $login_role$;
+    ALTER ROLE private_media_gateway_login LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'ci-only-private-media-gateway-password';
+    GRANT private_media_gateway TO private_media_gateway_login;
+  `);
   await pool.query("DELETE FROM private_media.playback_sessions WHERE viewer_id = $1 AND creator_id = $2", ["member-1", "owner-1"]);
 
   const port = await freePort();
