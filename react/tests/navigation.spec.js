@@ -385,4 +385,14 @@ test('mobile: bottom navigation, safe swipe paging, profile return, and viewport
   await expect(page.getByRole('dialog', { name: 'Create a post' })).toBeVisible()
   await page.getByRole('button', { name: 'Close' }).click()
   await expect(page.getByRole('dialog', { name: 'Create a post' })).toHaveCount(0)
+
+  // Sweep the supported responsive widths and every primary section for horizontal overflow.
+  for (const width of [320, 360, 390, 430, 768, 1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const [label, route] of [['Home', '#/feed'], ['Following', '#/following'], ['Saved', '#/saved'], ['Discover', '#/discover']]) {
+      await page.getByRole('button', { name: label, exact: true }).click()
+      await expect.poll(() => page.evaluate(() => window.location.hash)).toBe(route)
+      await expectNoHorizontalOverflow(page)
+    }
+  }
 })
