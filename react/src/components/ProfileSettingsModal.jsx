@@ -380,6 +380,7 @@ export default function ProfileSettingsModal({ onClose }) {
             <label>Horizontal crop <input type="range" min="0" max="100" value={bannerPositionX} onChange={event => setBannerPositionX(Number(event.target.value))} /></label>
             <label>Vertical crop <input type="range" min="0" max="100" value={bannerPositionY} onChange={event => setBannerPositionY(Number(event.target.value))} /></label>
           </div>}
+          {bannerFile && <button className="avatar-remove-button" type="button" onClick={() => setBannerFile(null)}>Remove selected banner</button>}
           {profile?.banner_path && !removeBanner && !bannerFile && <button className="avatar-remove-button" type="button" onClick={() => { setRemoveBanner(true); setBannerError('') }}>Remove banner</button>}
           {removeBanner && <button className="avatar-remove-button" type="button" onClick={() => setRemoveBanner(false)}>Undo banner removal</button>}
           {bannerError && <p className="composer-error" role="alert">{bannerError}</p>}
