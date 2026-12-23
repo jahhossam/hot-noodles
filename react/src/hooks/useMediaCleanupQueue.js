@@ -38,13 +38,14 @@ function isTerminalResult(data) {
 export function useMediaCleanupQueue(userId) {
   const runnerRef = useRef(null)
   const timerRef = useRef(null)
-  const runningRef = useRef(false)
+  
 
   useEffect(() => {
     if (!userId) return undefined
 
     const key = queueKey(userId)
     let disposed = false
+    let running = false
 
     const scheduleNext = () => {
       if (timerRef.current) window.clearTimeout(timerRef.current)
@@ -57,12 +58,13 @@ export function useMediaCleanupQueue(userId) {
     }
 
     const run = async () => {
-      if (disposed || runningRef.current || !navigator.onLine) {
+      if (disposed || running) {
         scheduleNext()
         return
       }
+      if (!navigator.onLine) return
 
-      runningRef.current = true
+      running = true
       try {
         let queue = readQueue(key)
         const now = Date.now()
@@ -90,7 +92,7 @@ export function useMediaCleanupQueue(userId) {
           writeQueue(key, queue)
         }
       } finally {
-        runningRef.current = false
+        running = false
         scheduleNext()
       }
     }
@@ -122,7 +124,9 @@ export function useMediaCleanupQueue(userId) {
       ...queue.filter(item => item.media_id !== mediaId),
       { media_id: mediaId, attempts: 0, next_attempt_at: Date.now() },
     ]
-    if (writeQueue(key, next)) void runnerRef.current?.()
+    if (!writeQueue(key, next)) return false
+    void runnerRef.current?.()
+    return true
   }, [userId])
 
   return { enqueueMediaCleanup }
