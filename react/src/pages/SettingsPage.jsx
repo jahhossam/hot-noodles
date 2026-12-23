@@ -74,7 +74,7 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
         <div><h2 id="hn-settings-privacy-title">Account privacy</h2><p>Choose who can see your published moments.</p></div>
       </div>
       {privacyReady ? <label className="hn-privacy-control">
-        <span className="hn-privacy-copy"><strong>Private account</strong><small>Only approved followers can see your published moments. New followers must request approval.</small></span>
+        <span className="hn-privacy-copy"><strong>Private account</strong><small>Your photo, name and bio remain discoverable. Existing followers keep access; new followers must request approval to see your published moments.</small></span>
         <input type="checkbox" checked={Boolean(profile.is_private)} disabled={privacyMutation.isPending}
           onChange={event => privacyMutation.mutate(event.target.checked)} />
         <span className="hn-privacy-switch" aria-hidden="true" />
