@@ -109,10 +109,10 @@ function NotificationCenter({ userId, onOpenProfile }) {
   </div>
 }
 
-export function AppHeader({ profile, displayName, userId, onSignOut, onCreatePost, onEditProfile, onOpenProfile }) {
+export function AppHeader({ profile, displayName, userId, onSignOut, onNavigateHome, onCreatePost, onEditProfile, onOpenProfile }) {
   return <header className="hn-header">
     <div className="hn-header-inner">
-      <button className="hn-brand" type="button" aria-label="Hot-noodles home" onClick={() => window.location.hash = '#/feed'}>
+      <button className="hn-brand" type="button" aria-label="Hot-noodles home" onClick={onNavigateHome}>
         <span className="hn-brand-mark">h</span>
         <span>hot-noodles</span>
       </button>
