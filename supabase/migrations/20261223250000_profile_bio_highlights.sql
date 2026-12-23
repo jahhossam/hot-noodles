@@ -15,7 +15,7 @@ create index if not exists profile_bio_highlights_profile_order
   on public.profile_bio_highlights(profile_id, position);
 
 alter table public.profile_bio_highlights enable row level security;
-revoke all on table public.profile_bio_highlights from anon, authenticated;
+revoke all on table public.profile_bio_highlights from public, anon, authenticated;
 grant select on public.profile_bio_highlights to anon, authenticated;
 
 drop policy if exists "Bio highlights follow profile visibility" on public.profile_bio_highlights;
