@@ -191,3 +191,6 @@ begin
   );
 end;
 $function$;
+
+revoke all on function private.boost_post_impl(uuid, text) from public, anon;
+grant execute on function private.boost_post_impl(uuid, text) to authenticated;
