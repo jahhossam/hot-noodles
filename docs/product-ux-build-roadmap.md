@@ -201,6 +201,8 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Feed cards and the full-screen viewer must render a swipeable horizontal slideshow with smooth, accessible transitions and position indicators.
 - Define upload failure, partial retry, deletion, locked/public access, thumbnail generation and media cleanup behavior for every image in a post.
 - Keep existing single-image records readable during a staged migration and backward-compatible rollout.
+- Permit post downloads only when the post is public/unlocked; locked posts must not expose a download control or reusable downloadable media URL, and server-side media authorization must enforce the rule.
+- Apply platform-appropriate best-effort capture protections to locked media, while clearly documenting that browser/PWA software cannot guarantee screenshot or screen-recording prevention.
 
 #### 2C. Feed recommendations and personalisation
 - Define distinct Home/For You, Following, Saved and Discover purposes.
@@ -232,7 +234,6 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Redesign member profiles as an immersive full-screen profile destination on mobile, while retaining responsive desktop behavior and predictable navigation.
 - Add up to three owner-selected bio highlights (not unlimited promotional fields), with clear display order and privacy/visibility rules.
 - Expand profile identity and presentation.
-- Add cover image and profile layout options where useful.
 - Add richer profile statistics and clear gallery organization.
 - Add profile sharing and privacy controls.
 - Add creator-focused profile capabilities.
