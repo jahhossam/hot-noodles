@@ -244,7 +244,8 @@ async function handle(request, response) {
       let viewerMembership = null;
       try {
         const actor = resolveDemoActor(request);
-        viewerMembership = actor === creatorId ? "owner" : getMembershipState(memberships.get(actor + ":" + creatorId));
+        const membership = memberships.get(actor + ":" + creatorId);
+        viewerMembership = actor === creatorId ? "owner" : membership ? getMembershipState(membership) : "none";
       } catch (error) {
         if (!(error instanceof HttpError) || error.status !== 401) throw error;
       }
