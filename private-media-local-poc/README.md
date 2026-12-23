@@ -218,7 +218,7 @@ These are mock lifecycle controls, not payment or subscription billing flows. No
 2. Upload the raw bytes once using the returned `uploadPath`.
 3. Finalize. The server verifies byte count and checksum, then promotes the staged object to an opaque internal key.
 4. The resulting asset is registered as `awaiting_validation`; it is not playable or published.
-5. The owner calls the validation endpoint. Passing the mock integrity checks moves it to `validation_passed`; a failure moves it to `rejected`.
+5. The owner calls the validation endpoint. Passing the mock integrity checks moves it to `validation_passed`; a failure moves it to `rejected`. For Creator Library, a separate moderator approval is then required before publication.
 6. The owner separately publishes a validated asset. View Once publication starts its independent 12-hour expiry and enforces the six-active-clip owner limit. Creator Library publication has no automatic expiry.
 
 Example (replace the placeholders with a real local file's byte count and SHA-256):
@@ -256,7 +256,7 @@ curl -X POST -H 'X-Demo-User: owner-1' \
   http://localhost:4179/api/assets/<asset-id>/publish
 ```
 
-Only the owning demo identity can validate, publish, inspect or remove its asset. Validation is a local metadata/integrity gate, not a real video safety or codec validation pipeline. The View Once limit is six currently unexpired published clips per owner.
+Only the owning demo identity can validate, publish, inspect or remove its asset. Creator Library publication additionally requires moderator approval. Validation is a local metadata/integrity gate, not a real video safety or codec validation pipeline. The View Once limit is six currently unexpired published clips per owner.
 
 Inspect the asset lifecycle or remove it:
 
@@ -282,7 +282,7 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 - `GET /api/creators/:creatorId/access-audit` (creator-owner only; paginated access decisions)
 - `POST /api/creators/:creatorId/library/:assetId/reports` (signed-in user; private report submission)
 - `GET /api/reports/:reportId` (reporter-only status)
-- `GET /api/moderation/reports` (moderator-only queue)
+- `GET /api/moderation/creator-library/pending` (moderator-only pre-publication queue)\n- `POST /api/moderation/creator-library/:assetId/review` (moderator-only approval/rejection)\n- `GET /api/moderation/reports` (moderator-only queue)
 - `GET /api/moderation/reports/:reportId` (moderator-only detail)
 - `POST /api/moderation/reports/:reportId/review` (moderator-only review)
 - `GET|HEAD /media/library/:assetId/thumbnail` (active member or owner only)
@@ -303,6 +303,36 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 - `GET|HEAD /media/view-once/:clipId`
 
 
+
+## Creator Library pre-publication moderation gate
+
+Creator Library uploads now have two separate gates:
+
+1. The owner uploads and finalizes bytes; the local integrity validation checks object existence, byte size, SHA-256 and declared duration bounds.
+2. A successful integrity validation sets `moderationStatus: pending_review`. The asset remains unpublished and unavailable to members.
+3. Only the synthetic platform moderator can inspect the pending metadata queue and record an `approved` or `rejected` decision.
+4. The creator can publish only after moderator approval. Rejected media cannot be published in this local workflow.
+
+List pending Creator Library items:
+```sh
+curl -H 'X-Demo-User: moderator-1' http://localhost:4179/api/moderation/creator-library/pending
+```
+
+Approve an item:
+```sh
+curl -X POST -H 'X-Demo-User: moderator-1' -H 'Content-Type: application/json' \\
+  -d '{"decision":"approved","note":"Reviewed in the local mock."}' \\
+  http://localhost:4179/api/moderation/creator-library/<asset-id>/review
+```
+
+Reject an item:
+```sh
+curl -X POST -H 'X-Demo-User: moderator-1' -H 'Content-Type: application/json' \\
+  -d '{"decision":"rejected","note":"Requires further review."}' \\
+  http://localhost:4179/api/moderation/creator-library/<asset-id>/review
+```
+
+The queue exposes only metadata and validation results, not raw media bytes or storage keys. Decisions are one-way in this mock; rejected items cannot be resubmitted or published. A moderator approval is a workflow gate only: **no actual video decoding, malware scanning, rights verification, AI moderation, human media review UI or evidence viewer exists here**. Production requires a real isolated media-inspection pipeline, human review controls, role-based access, immutable decision history, appeals/escalation and secure evidence handling.
 
 ## Private Creator Library reports and moderation
 
