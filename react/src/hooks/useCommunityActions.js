@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { communityKeys } from './useCommunityData'
+import { memberProfileKey } from './useMemberProfile'
 import { supabase } from '../lib/supabase'
 
 export function useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError }) {
@@ -82,7 +83,10 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
         ...previous,
         followingIds: wasFollowing ? previous.followingIds.filter(id => id !== memberId) : [...previous.followingIds, memberId],
       }))
-      await queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'following') })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: communityKeys.view(user.id, 'following') }),
+        queryClient.invalidateQueries({ queryKey: memberProfileKey(user.id, memberId) }),
+      ])
     } catch (followError) {
       setError(followError.message || 'Could not update follow.')
     }
