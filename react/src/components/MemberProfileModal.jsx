@@ -24,10 +24,9 @@ async function requestSignedMedia(mediaId) {
   return payload.signed_url
 }
 
-function MemberMoment({ moment, ownerView }) {
+function MemberMoment({ moment, ownerView, onOpenViewer }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
-  const [viewerOpen, setViewerOpen] = useState(false)
   const unlocked = ownerView || Boolean(moment.image_unlocked_at) || moment.visibility === 'public' ||
     Number(moment.boost_total) >= Number(moment.boost_threshold)
 
@@ -42,7 +41,7 @@ function MemberMoment({ moment, ownerView }) {
 
   return <article className="member-moment">
     {unlocked && imageUrl
-      ? <button type="button" className="member-moment-media" onClick={() => setViewerOpen(true)} aria-label="Open moment">
+      ? <button type="button" className="member-moment-media" onClick={() => onOpenViewer(moment, imageUrl)} aria-label="Open moment">
           <img src={imageUrl} alt="" loading="lazy" />
           <span className="member-moment-open-hint">View</span>
         </button>
@@ -51,7 +50,6 @@ function MemberMoment({ moment, ownerView }) {
             ? imageError ? <span className="member-moment-error">Image unavailable</span> : <span className="member-moment-loading" />
             : <><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg><span>Locked moment</span></>}
         </div>}
-    {viewerOpen && imageUrl && <PhotoViewer imageUrl={imageUrl} mediaId={moment.media_id} postId={moment.id} caption={moment.caption} onClose={() => setViewerOpen(false)} />}
     <div className="member-moment-copy">
       <p>{moment.caption || 'Photo moment'}</p>
       <small>{new Date(moment.published_at || moment.created_at).toLocaleDateString()} · {Number(moment.boost_total || 0)} boosts · {unlocked ? 'Unlocked' : 'Locked'}</small>
@@ -70,6 +68,9 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
   const [activeSection, setActiveSection] = useState('posts')
   const [shareMessage, setShareMessage] = useState('')
   const [audienceList, setAudienceList] = useState('')
+  const [selectedMoment, setSelectedMoment] = useState(null)
+  const [viewerLoading, setViewerLoading] = useState(false)
+  const [viewerError, setViewerError] = useState('')
 
   const audienceQuery = useQuery({
     queryKey: ['profile-audience', memberId, audienceList],
@@ -138,6 +139,36 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
       setMomentsError(loadError.message || 'Could not load more moments.')
     } finally {
       setLoadingMore(false)
+    }
+  }
+
+
+  function openMomentViewer(moment, imageUrl) {
+    setViewerError('')
+    setSelectedMoment({ moment, imageUrl })
+  }
+
+  async function moveMomentViewer(direction) {
+    if (!selectedMoment || viewerLoading) return
+    const currentIndex = moments.findIndex(item => item.id === selectedMoment.moment.id)
+    const nextIndex = currentIndex + direction
+    if (nextIndex < 0 || nextIndex >= moments.length) return
+    const nextMoment = moments[nextIndex]
+    const unlocked = memberId === viewerId || Boolean(nextMoment.image_unlocked_at) ||
+      nextMoment.visibility === 'public' || Number(nextMoment.boost_total) >= Number(nextMoment.boost_threshold)
+    if (!unlocked) {
+      setViewerError('This moment is locked.')
+      return
+    }
+    setViewerLoading(true)
+    setViewerError('')
+    try {
+      const imageUrl = await requestSignedMedia(nextMoment.media_id)
+      setSelectedMoment({ moment: nextMoment, imageUrl })
+    } catch (error) {
+      setViewerError(error.message || 'Could not open this moment.')
+    } finally {
+      setViewerLoading(false)
     }
   }
 
@@ -217,7 +248,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
         </div>
         <div className="member-moments">
           {moments.length
-            ? moments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} />)
+            ? moments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} onOpenViewer={openMomentViewer} />)
             : <p className="member-profile-message">No published moments yet.</p>}
         </div>
         {momentsError && <p className="member-profile-message error-text">{momentsError}</p>}
@@ -256,5 +287,6 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
               </div> : <p className="member-profile-message">No {audienceList} yet.</p>}
           </section>
         </div>}
+      {selectedMoment && <PhotoViewer imageUrl={selectedMoment.imageUrl} mediaId={selectedMoment.moment.media_id} postId={selectedMoment.moment.id} caption={selectedMoment.moment.caption} currentIndex={moments.findIndex(item => item.id === selectedMoment.moment.id)} totalCount={moments.length} onPrevious={() => moveMomentViewer(-1)} onNext={() => moveMomentViewer(1)} navigationDisabled={viewerLoading} navigationError={viewerError} onClose={() => { setSelectedMoment(null); setViewerError('') }} />}
     </section>
 }
