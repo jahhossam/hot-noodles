@@ -9,8 +9,8 @@ The React app has a development-only route for exercising the Creator Library ag
 Fetch the isolated mock source and prepare a real synthetic MP4:
 
 ```sh
-git fetch origin 088a58d1126cbcc3244e596044ff3d8d1a119670
-git archive 088a58d1126cbcc3244e596044ff3d8d1a119670 private-media-local-poc | tar -x
+git fetch origin 27caa674dbfa9af3e26d71788ced6fd521721691
+git archive 27caa674dbfa9af3e26d71788ced6fd521721691 private-media-local-poc | tar -x
 cd private-media-local-poc
 npm run fixtures:media
 npm run fixtures:normalize
