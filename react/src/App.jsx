@@ -92,11 +92,18 @@ export default function App() {
     else setError('')
   }, [queryError])
 
+  function handleNavigate(viewId) {
+    const path = `/${viewId}`
+    if (location.pathname !== path) navigate(path)
+  }
+
   function handleOpenProfile(id) {
+    const profilePath = `/profile/${id}`
+    if (location.pathname === profilePath) return
     const from = location.pathname.startsWith('/profile/')
       ? location.state?.from || '/feed'
       : location.pathname
-    navigate(`/profile/${id}`, { state: { from } })
+    navigate(profilePath, { state: { from } })
   }
 
   async function handleSignOut() {
@@ -118,9 +125,9 @@ export default function App() {
   const displayName = profile?.display_name || profile?.username || 'Member'
 
   return <div className="hn-app-shell">
-    <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onNavigateHome={() => navigate('/feed')} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={handleOpenProfile} />
+    <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onNavigateHome={() => handleNavigate('feed')} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={handleOpenProfile} />
     <div className="hn-app-frame">
-      <SidebarNavigation profile={profile} displayName={displayName} view={view} onNavigate={id => navigate(`/${id}`)} onOpenProfile={() => handleOpenProfile(user.id)} />
+      <SidebarNavigation profile={profile} displayName={displayName} view={view} onNavigate={handleNavigate} onOpenProfile={() => handleOpenProfile(user.id)} />
       <main className={`hn-main-content hn-swipe-page hn-swipe-${swipeDirection}`} onTouchStart={handlePageTouchStart} onTouchEnd={handlePageTouchEnd} onTouchCancel={() => { touchStart.current = null }}>
         {profileRouteId ? <MemberProfileModal memberId={profileRouteId} viewerId={user.id} onClose={() => navigate(location.state?.from || `/${view}`, { replace: true })} /> : <>
         <CommunitySectionHeader view={view} loading={loading} onRefresh={() => loadView()} />
