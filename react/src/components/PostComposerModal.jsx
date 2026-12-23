@@ -177,7 +177,7 @@ export default function PostComposerModal({ userId, onClose }) {
         <label className="upload-field">
           <span>{file ? file.name : 'Choose a photo'}</span>
           <small>JPEG, PNG, WebP, AVIF or GIF · up to 50 MB</small>
-          <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" onChange={selectFile} />
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" onChange={selectFile} disabled={mutation.isPending} />
         </label>
         {file && previewUrl && <div className="composer-media-preview"><img src={previewUrl} alt="Selected moment preview" /><div><strong>Ready to publish</strong><span>{file.name}</span></div><button type="button" onClick={() => setFile(null)} disabled={mutation.isPending}>Remove</button></div>}
         {fileError && <p className="composer-error">{fileError}</p>}
