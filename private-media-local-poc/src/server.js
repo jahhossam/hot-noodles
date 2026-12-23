@@ -1308,7 +1308,7 @@ async function handle(request, response) {
         const mediaPath = /^\/media\/(?:view-once\/([^/]+)|library\/([^/]+)(?:\/(?:sessions|downloads)\/[^/]+)?)$/.exec(pathname);
         const assetId = mediaPath ? (mediaPath[1] || mediaPath[2]) : null;
         const asset = assetId ? assetById.get(assetId) : null;
-        const metadata = asset ? storage.getMetadata(asset.objectKey) : null;
+        const metadata = asset && !error.contentSize ? await storage.getObjectMetadata(asset.objectKey) : null;
         const contentSize = error.contentSize || metadata?.size;
         if (contentSize) {
           response.writeHead(416, {
