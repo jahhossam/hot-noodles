@@ -8,6 +8,7 @@ on:
       - 'react/vite.config.js'
       - 'react/tests/creator-library-local.spec.js'
       - 'react/playwright.creator-library.config.js'
+      - 'react/scripts/local-supabase-auth-stub.js'
       - 'private-media-local-poc/src/**'
       - '.github/workflows/react-creator-library-local.yml'
   push:
@@ -35,7 +36,7 @@ jobs:
       - name: Install React dependencies
         working-directory: react
         run: npm ci
-      - name: Install Playwright and Chromium
+      - name: Install Playwright and Google Chrome
         working-directory: react
         run: |
           npm install --no-save @playwright/test@1.56.1
