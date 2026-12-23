@@ -28,7 +28,7 @@ volatile
 security definer
 set search_path = ''
 set row_security = off
-as $
+as $$
 declare
   v_profile_id uuid;
 begin
@@ -49,7 +49,7 @@ begin
     select 1 from public.account_deletion_locks l where l.user_id = p_user_id
   );
 end;
-$;
+$$;
 
 revoke all on function private.account_can_write_storage(uuid) from public, anon;
 grant execute on function private.account_can_write_storage(uuid) to authenticated;
