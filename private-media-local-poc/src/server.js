@@ -1095,8 +1095,13 @@ async function handle(request, response) {
         const assetId = mediaPath ? (mediaPath[1] || mediaPath[2]) : null;
         const asset = assetId ? assetById.get(assetId) : null;
         const metadata = asset ? storage.getMetadata(asset.objectKey) : null;
-        if (metadata) {
-          response.writeHead(416, { "Content-Range": "bytes */" + metadata.size, "Cache-Control": "no-store" });
+        const contentSize = error.contentSize || metadata?.size;
+        if (contentSize) {
+          response.writeHead(416, {
+            "Content-Range": "bytes */" + contentSize,
+            "Cache-Control": "private, no-store, max-age=0",
+            "Accept-Ranges": "bytes",
+          });
           return response.end();
         }
       }
