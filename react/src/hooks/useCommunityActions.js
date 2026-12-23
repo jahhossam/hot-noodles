@@ -4,7 +4,7 @@ import { communityKeys } from './useCommunityData'
 import { memberProfileKey } from './useMemberProfile'
 import { supabase } from '../lib/supabase'
 
-export function useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError }) {
+export function useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError, enqueueMediaCleanup }) {
   const queryClient = useQueryClient()
 
   const updateCachedCommunity = useCallback((updater) => {
@@ -153,21 +153,7 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
     }
     await queryClient.invalidateQueries({ queryKey: communityKeys.all(user.id) })
 
-    if (mediaId) {
-      const { data: cleanup, error: cleanupError } = await supabase.functions.invoke('media-cleanup', {
-        body: { media_id: mediaId },
-      })
-      if (cleanupError) {
-        setError('Post deleted, but media cleanup did not finish. The media was left in place safely.')
-      } else if (cleanup?.reason === 'unsupported_provider') {
-        setError('Post deleted. This media provider needs its own cleanup integration; its file was retained.')
-      } else if (cleanup?.reason === 'lease_superseded') {
-        setError('Post deleted. Another cleanup attempt took over; the media record remains protected for a later retry.')
-      } else if (cleanup?.error) {
-        setError('Post deleted, but media cleanup did not finish. The media was left in place safely.')
-      }
-      // A still_referenced result is expected when another post shares this media.
-    }
+    if (mediaId) enqueueMediaCleanup(mediaId)
   }
 
   const updateCommentCount = useCallback((postId, count) => {
