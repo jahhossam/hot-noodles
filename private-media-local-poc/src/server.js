@@ -665,20 +665,18 @@ async function handle(request, response) {
         const assetId = decodeURIComponent(playbackMediaMatch[1]);
         const sessionId = decodeURIComponent(playbackMediaMatch[2]);
         const asset = assetById.get(assetId);
-        const session = playbackSessions.get(sessionId);
         if (!asset || asset.product !== "creator_library") throw new HttpError(404, "Media not found.");
-        if (!session || session.assetId !== assetId || session.actorId !== actor ||
-            session.purpose !== "playback") {
-          throw new HttpError(403, "A valid playback session for this viewer and video is required.");
-        }
-        if (session.expiresAt <= new Date()) {
-          playbackSessions.delete(sessionId);
-          throw new HttpError(410, "Playback session expired; create a new session.");
+        const session = getActivePlaybackSession(sessionId, actor);
+        if (session.assetId !== assetId || session.purpose !== "playback") {
+          throw new HttpError(403, "Playback session is not bound to this video.");
         }
         refreshAssetLifecycle(asset);
         ensureAssetNotPublished(asset);
         if (asset.ownerId !== session.creatorId) throw new HttpError(403, "Playback session creator binding is invalid.");
         authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
+        const now = new Date();
+        session.lastActivityAt = now.toISOString();
+        session.expiresAt = new Date(Math.min(now.getTime() + PLAYBACK_SESSION_IDLE_TTL_MS, session.absoluteExpiresAt.getTime()));
         return sendMedia(request, response, asset);
       }
     }
@@ -690,6 +688,7 @@ async function handle(request, response) {
         const pathname = new URL(request.url, "http://" + HOST + ":" + PORT).pathname;
         const mediaPath = /^\\/media\\/(?:view-once\\/([^/]+)|library\\/([^/]+)(?:\\/sessions\\/[^/]+)?)$/.exec(pathname);
         const assetId = mediaPath ? (mediaPath[1] || mediaPath[2]) : null;
+        const asset = assetId ? assetById.get(assetId) : null;
         const metadata = asset ? storage.getMetadata(asset.objectKey) : null;
         if (metadata) {
           response.writeHead(416, { "Content-Range": "bytes */" + metadata.size, "Cache-Control": "no-store" });
