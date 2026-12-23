@@ -5,6 +5,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { assets, FIXED_NOW, identities, memberships, storageSeed, creatorProfiles, creatorLibraryCatalogue } from "./fixtures.js";
 import { FileFixtureStorageAdapter, MemoryStorageAdapter } from "./storage.js";
 import { createInMemoryAccessRepository } from "./access-repository.js";
+import { PostgresAccessRepository } from "./postgres-access-repository.js";
 import {
   HttpError,
   resolveDemoActor,
@@ -41,7 +42,24 @@ const storage = new FileFixtureStorageAdapter(memoryStorage, {
   objects: { "fixture/creator-library/library-video-a": "landscape-720p-audio-normalized.mp4" },
 });
 const assetById = new Map(assets.map((asset) => [asset.id, asset]));
-const accessRepository = createInMemoryAccessRepository({ memberships: [...memberships.values()] });
+let databasePool = null;
+const accessRepository = await (async () => {
+  if (process.env.ACCESS_REPOSITORY !== "postgres") {
+    return createInMemoryAccessRepository({ memberships: [...memberships.values()] });
+  }
+  if (!process.env.DATABASE_URL) {
+    throw new Error("ACCESS_REPOSITORY=postgres requires DATABASE_URL.");
+  }
+  const { Pool } = await import("pg");
+  databasePool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    max: Number(process.env.DATABASE_POOL_MAX || 10),
+    connectionTimeoutMillis: 5000,
+    idleTimeoutMillis: 30000,
+  });
+  await databasePool.query("SELECT 1");
+  return new PostgresAccessRepository({ pool: databasePool });
+})();
 let claimGeneration = 0;
 
 function sendJson(response, status, payload, extraHeaders = {}) {
@@ -379,6 +397,7 @@ async function handle(request, response) {
         status: "local-mock-only",
         fixedClock: FIXED_NOW.toISOString(),
         productionConnected: false,
+        accessRepository: process.env.ACCESS_REPOSITORY === "postgres" ? "postgresql-local-poc" : "in-memory-local-mock",
         storageProvider: process.env.MEDIA_FIXTURE_DIR ? "file-fixture-plus-memory-adapter" : "memory-adapter",
         uploadLimitBytes: MAX_UPLOAD_BYTES,
       });
@@ -915,28 +934,22 @@ async function handle(request, response) {
         const [, creatorId, memberId, action] = membershipRoute.map((part) => decodeURIComponent(part));
         if (actor !== creatorId) throw new HttpError(404, "Creator membership not found.");
         if (!identities.has(memberId) || memberId === creatorId) throw new HttpError(404, "Member not found.");
-        const key = memberId + ":" + creatorId;
-        const membership = memberships.get(key);
+        const membership = await accessRepository.getMembership(memberId, creatorId);
         if (!membership) throw new HttpError(404, "Membership not found.");
         if (getMembershipState(membership) === "expired" || membership.status === "revoked") {
           throw new HttpError(409, "Expired or revoked membership cannot be reinstated.");
         }
-        if (action === "suspend") {
-          await accessRepository.transitionMembership({ memberId, creatorId, status: "suspended", now: new Date(FIXED_NOW).toISOString() });
-          membership.status = "suspended";
-          membership.suspendedAt = new Date(FIXED_NOW);
-          revokeDownloadGrants({ actorId: memberId, creatorId });
-        } else {
-          await accessRepository.transitionMembership({ memberId, creatorId, status: "active", now: new Date(FIXED_NOW).toISOString() });
-          membership.status = "active";
-          membership.suspendedAt = null;
-        }
+        const updated = await accessRepository.transitionMembership({
+          memberId, creatorId, status: action === "suspend" ? "suspended" : "active",
+          now: new Date(FIXED_NOW).toISOString(),
+        });
+        if (action === "suspend") revokeDownloadGrants({ actorId: memberId, creatorId });
         return sendJson(response, 200, {
           creatorId,
           memberId,
-          status: getMembershipState(membership),
-          expiresAt: membership.expiresAt,
-          suspendedAt: membership.suspendedAt,
+          status: getMembershipState(updated),
+          expiresAt: updated.expiresAt,
+          suspendedAt: updated.suspendedAt,
         });
       }
 
@@ -945,14 +958,15 @@ async function handle(request, response) {
         const actor = resolveActor(request);
         const [, creatorId, memberId] = revokeMembershipRoute.map((part) => decodeURIComponent(part));
         if (actor !== creatorId) throw new HttpError(404, "Creator membership not found.");
-        const membership = memberships.get(memberId + ":" + creatorId);
+        const membership = await accessRepository.getMembership(memberId, creatorId);
         if (!membership) throw new HttpError(404, "Membership not found.");
-        await accessRepository.transitionMembership({ memberId, creatorId, status: "revoked", now: new Date(FIXED_NOW).toISOString() });
-        membership.status = "revoked";
-        membership.revokedAt = new Date(FIXED_NOW);
+        const updated = await accessRepository.transitionMembership({
+          memberId, creatorId, status: "revoked", now: new Date(FIXED_NOW).toISOString(),
+        });
         revokeDownloadGrants({ actorId: memberId, creatorId });
-        membership.suspendedAt = null;
-        return sendJson(response, 200, { creatorId, memberId, status: "revoked", revokedAt: membership.revokedAt });
+        return sendJson(response, 200, {
+          creatorId, memberId, status: "revoked", revokedAt: updated.revokedAt,
+        });
       }
 
     if (request.method === "POST") {
@@ -1277,6 +1291,7 @@ async function handle(request, response) {
 const server = http.createServer((request, response) => {
   void handle(request, response);
 });
+server.on("close", () => { if (databasePool) void databasePool.end(); });
 server.listen(PORT, HOST, () => {
   process.stdout.write("Hot-noodles private-media local mock: http://" + HOST + ":" + PORT + "\n");
 });
