@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { communityKeys } from '../hooks/useCommunityData'
 import { useDialogAccessibility } from '../hooks/useDialogAccessibility'
 
-async function edge(name, body) {
+async function edge(name, body, signal) {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
   const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/${name}`, {
@@ -128,6 +128,7 @@ function createTusUploadUrl(prepared, file, session, signal) {
       'Upload-Length': String(file.size),
       'Upload-Metadata': metadata,
     },
+    signal,
   }).then(response => {
     if (response.status !== 201) {
       throw new Error('Could not start resumable upload (HTTP ' + response.status + ').')
@@ -220,7 +221,7 @@ async function uploadFileResumable({ userId, file, onProgress, onStage, signal }
     if (!uploadUrl) {
       onStage('Preparing secure upload…')
       if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
-      prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size })
+      prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size }, signal)
       if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
       const { data: { session } } = await supabase.auth.getSession()
       if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
@@ -287,7 +288,7 @@ async function publishMoment({ userId, file, caption, visibility, threshold, onP
     if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
 
     onStage('Finalizing photo…')
-    finalized = await edge('media-finalize', { object_key: prepared.object_key, mime_type: file.type })
+    finalized = await edge('media-finalize', { object_key: prepared.object_key, mime_type: file.type }, signal)
     if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
     onStage('Publishing your moment…')
     const roomId = await getPersonalRoom(userId)
@@ -342,6 +343,7 @@ export default function PostComposerModal({ userId, onClose }) {
   const [uploadProgress, setUploadProgress] = useState(0)
   const [uploadStage, setUploadStage] = useState('')
   const [uploadCancelled, setUploadCancelled] = useState(false)
+  const [hasResumableUpload, setHasResumableUpload] = useState(false)
   const uploadAbortRef = useRef(null)
   const dialogRef = useRef(null)
 
@@ -360,7 +362,10 @@ export default function PostComposerModal({ userId, onClose }) {
         return await publishMoment({
           userId, file, caption, visibility, threshold,
           onProgress: setUploadProgress,
-          onStage: setUploadStage,
+          onStage: stage => {
+            setUploadStage(stage)
+            if (['Reconnecting to previous upload…', 'Starting resumable upload…', 'Uploading photo…', 'Connection interrupted — reconnecting…'].includes(stage)) setHasResumableUpload(true)
+          },
           signal: controller.signal,
         })
       } finally {
@@ -378,6 +383,7 @@ export default function PostComposerModal({ userId, onClose }) {
   function cancelUpload() {
     if (!mutation.isPending || uploadStage === 'Publishing your moment…') return
     setUploadCancelled(true)
+    setHasResumableUpload(false)
     setUploadStage('Cancelling upload…')
     uploadAbortRef.current?.abort()
   }
@@ -388,6 +394,7 @@ export default function PostComposerModal({ userId, onClose }) {
     setUploadProgress(0)
     setUploadStage('')
     setUploadCancelled(false)
+    setHasResumableUpload(false)
     if (selected && !['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif'].includes(selected.type)) {
       setFile(null)
       setFileError('Choose a JPEG, PNG, WebP, AVIF, or GIF image.')
@@ -399,6 +406,7 @@ export default function PostComposerModal({ userId, onClose }) {
       return
     }
     setFile(selected)
+    if (selected) setHasResumableUpload(Boolean(readResume(uploadResumeKey(userId, selected))))
   }
 
   return <div className="composer-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !mutation.isPending) onClose() }}>
@@ -415,6 +423,7 @@ export default function PostComposerModal({ userId, onClose }) {
         </label>
         {file && previewUrl && <div className="composer-media-preview"><img src={previewUrl} alt="Selected moment preview" /><div><strong>Ready to publish</strong><span>{file.name}</span></div><button type="button" onClick={() => setFile(null)} disabled={mutation.isPending}>Remove</button></div>}
         {fileError && <p className="composer-error">{fileError}</p>}
+        {file && hasResumableUpload && !mutation.isPending && <p className="composer-upload-resume" role="status"><strong>Unfinished upload found.</strong> Publish this same photo to resume from the last confirmed upload position. If you leave the app or lose connection, reopen the composer and select this same photo again. Mobile browsers may pause uploads while the app is in the background.</p>}
         {mutation.isPending && <div className="composer-upload-status" aria-live="polite">
           <div className="composer-upload-status-top"><strong>{uploadStage || "Preparing upload…"}</strong><span>{uploadStage === "Uploading photo…" ? uploadProgress + "%" : "Please wait"}</span></div>
           <div className="composer-upload-track" role="progressbar" aria-label="Photo upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={uploadStage === "Uploading photo…" ? uploadProgress : 0}><span style={{ width: uploadStage === "Uploading photo…" ? uploadProgress + "%" : "100%" }} className={uploadStage === "Uploading photo…" ? "" : "is-indeterminate"} /></div>
