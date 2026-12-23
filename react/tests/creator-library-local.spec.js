@@ -11,9 +11,12 @@ test('local Creator Library uses a path-scoped HttpOnly cookie for native media 
     request.url().includes('/playback-sessions') && request.method() === 'POST')
   const mediaRequest = page.waitForRequest(request =>
     request.url().includes('/media/library/library-video-a/sessions/') && request.method() === 'GET')
+  const mediaResponse = page.waitForResponse(response =>
+    response.url().includes('/media/library/library-video-a/sessions/') && response.request().method() === 'GET')
 
   await page.getByRole('button', { name: 'Watch' }).click()
-  const [sessionRequest, mediaRequestSeen] = await Promise.all([apiRequest, mediaRequest])
+  const [sessionRequest, mediaRequestSeen, mediaResponseSeen] = await Promise.all([apiRequest, mediaRequest, mediaResponse])
+  expect([200, 206]).toContain(mediaResponseSeen.status())
 
   expect(sessionRequest.headers()['x-demo-user']).toBe('member-1')
   expect(mediaRequestSeen.headers()['x-demo-user']).toBeUndefined()
