@@ -24,7 +24,7 @@ const playbackSessions = new Map();
 const downloadGrants = new Map();
 const accessAudit = [];
 const reports = new Map();
-const moderationAudit = [];
+const MAX_REPORTS = 2000;
 let auditSequence = 0;
 const MAX_AUDIT_EVENTS = 5000;
 const storage = new MemoryStorageAdapter(storageSeed);
@@ -403,6 +403,7 @@ async function handle(request, response) {
           evidenceReferences.some(value => typeof value !== "string" || !/^[A-Za-z0-9:_-]{1,128}$/.test(value))) {
         throw new HttpError(400, "evidenceReferences must contain at most five internal reference IDs.");
       }
+      if (reports.size >= MAX_REPORTS) throw new HttpError(503, "Local report capacity reached.");
       const duplicate = [...reports.values()].find(report =>
         report.reporterId === actor && report.assetId === assetId &&
         ["submitted", "triaged"].includes(report.status));
@@ -485,8 +486,9 @@ async function handle(request, response) {
       if (!["triaged", "actioned", "dismissed"].includes(nextStatus)) {
         throw new HttpError(400, "status must be triaged, actioned or dismissed.");
       }
-      if (report.status === "actioned" || report.status === "dismissed") {
-        throw new HttpError(409, "A closed report cannot be changed in this local workflow.");
+      if (report.status === "actioned" || report.status === "dismissed" ||
+          (nextStatus === "triaged" && report.status !== "submitted")) {
+        throw new HttpError(409, "This report cannot make that status transition in the local workflow.");
       }
       if (nextStatus === "actioned" && !["no_content_change", "content_removed", "referred_for_follow_up"].includes(input.resolutionAction)) {
         throw new HttpError(400, "An actioned report requires a supported resolutionAction.");
@@ -517,7 +519,6 @@ async function handle(request, response) {
       if (input.internalReviewNote !== undefined) report.internalReviewNote = input.internalReviewNote.trim();
       if (input.reporterMessage !== undefined) report.reporterMessage = input.reporterMessage.trim();
       report.reviewHistory.push({ from: previousStatus, to: nextStatus, moderatorId: actor, occurredAt: report.reviewedAt });
-      moderationAudit.push({ reportId: report.id, moderatorId: actor, from: previousStatus, to: nextStatus, occurredAt: report.reviewedAt });
       return sendJson(response, 200, { reportId: report.id, status: report.status,
         resolutionAction: report.resolutionAction, reviewedAt: report.reviewedAt,
         note: "Internal review notes are hidden from the reporter; only reporterMessage is returned in their status view." });
@@ -557,7 +558,7 @@ async function handle(request, response) {
       }
       const creator = creatorProfiles.get(creatorId);
       if (!creator || !creator.libraryEnabled) throw new HttpError(404, "Creator library not found.");
-      const items = [...creatorLibraryCatalogue.values()].filter(item => item.creatorId === creatorId).map(item => ({
+      const items = [...creatorLibraryCatalogue.values()].filter(item => { const asset = assetById.get(item.assetId); return item.creatorId === creatorId && asset?.lifecycleState === "published" && !asset.removedAt; }).map(item => ({
         assetId: item.assetId, title: item.title, description: item.description,
         durationSeconds: item.durationSeconds, publishedAt: item.publishedAt,
         downloadsEnabled: Boolean(assetById.get(item.assetId)?.downloadsEnabled),
