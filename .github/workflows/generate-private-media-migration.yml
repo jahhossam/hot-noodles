@@ -1,0 +1,53 @@
+name: Generate private-media migration with Supabase CLI
+
+on:
+  push:
+    branches:
+      - feature/private-media-versioned-migration-v2
+    paths:
+      - .github/workflows/generate-private-media-migration.yml
+  pull_request:
+    branches:
+      - feature/private-media-supabase-role-boundary
+    paths:
+      - .github/workflows/generate-private-media-migration.yml
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out migration branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/private-media-versioned-migration-v2
+          fetch-depth: 0
+
+      - name: Install pinned Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.8.0
+
+      - name: Create migration using the official CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase --version
+          supabase migration new private_media_gateway_access
+          migration_file="$(find supabase/migrations -maxdepth 1 -type f -name '*_private_media_gateway_access.sql' -print -quit)"
+          test -n "$migration_file"
+          cp private-media-local-poc/scripts/supabase-private-media-schema.sql "$migration_file"
+          echo "Generated migration: $migration_file"
+          sed -n '1,240p' "$migration_file"
+
+      - name: Commit generated migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add supabase/migrations/*_private_media_gateway_access.sql
+          git commit -m "Add versioned private media gateway migration"
+          git push origin HEAD:feature/private-media-versioned-migration-v2
