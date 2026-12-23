@@ -876,54 +876,6 @@
 }
 
 
-/* Server-issued profile trust badges */
-.member-profile-badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 5px;
-}
-.member-profile-badge {
-  min-height: 23px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid var(--hn-border);
-  border-radius: var(--hn-radius-pill);
-  padding: 3px 9px;
-  background: var(--hn-surface-subtle);
-  color: var(--hn-text-secondary);
-  font-size: calc(9px * var(--hn-font-scale, 1));
-  font-weight: 700;
-  line-height: 1.2;
-}
-.member-profile-badge-verified {
-  border-color: rgb(36 119 194 / 25%);
-  background: rgb(36 119 194 / 9%);
-  color: #236ca9;
-}
-.member-profile-badge-verified svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.member-profile-badge-creator {
-  border-color: rgb(130 86 190 / 24%);
-  background: rgb(130 86 190 / 9%);
-  color: #7950a8;
-}
-.member-profile-badge-early_member {
-  border-color: rgb(180 126 37 / 25%);
-  background: rgb(180 126 37 / 9%);
-  color: #94651e;
-}
-
-
 /* Profile identity editor preview and completeness */
 .profile-editor-preview {
   display: grid;
@@ -1573,8 +1525,6 @@
   .member-profile-identity { gap: 4px; padding: 0 0 5px; }
   .member-profile-identity strong { font-size: clamp(19px, 5.2vw, 23px); }
   .member-profile-identity span { font-size: 11px; }
-  .member-profile-badges { flex-wrap: wrap; gap: 5px; }
-  .member-profile-badge { font-size: 9px; padding: 4px 7px; }
   .member-profile-bio { margin-top: 13px; font-size: 13px; line-height: 1.6; }
   .member-profile-bio-highlights { gap: 6px; margin-top: 10px; }
   .member-profile-bio-highlights li { padding: 5px 9px; font-size: 10px; }
