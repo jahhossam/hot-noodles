@@ -3,6 +3,8 @@ export const FIXED_NOW = new Date("2026-12-23T12:00:00.000Z");
 export const identities = new Set([
   "owner-1",
   "member-1",
+  "expired-member-1",
+  "suspended-member-1",
   "non-member-1",
   "owner-2",
 ]);
@@ -47,6 +49,32 @@ export const assets = [
   },
 ];
 
-export const memberships = new Set([
-  "member-1:owner-1",
+export const memberships = new Map([
+  ["member-1:owner-1", {
+    memberId: "member-1",
+    creatorId: "owner-1",
+    status: "active",
+    startedAt: new Date("2026-12-20T10:00:00.000Z"),
+    expiresAt: new Date("2027-01-20T10:00:00.000Z"),
+    suspendedAt: null,
+    revokedAt: null,
+  }],
+  ["expired-member-1:owner-1", {
+    memberId: "expired-member-1",
+    creatorId: "owner-1",
+    status: "active",
+    startedAt: new Date("2026-11-20T10:00:00.000Z"),
+    expiresAt: new Date("2026-12-22T10:00:00.000Z"),
+    suspendedAt: null,
+    revokedAt: null,
+  }],
+  ["suspended-member-1:owner-1", {
+    memberId: "suspended-member-1",
+    creatorId: "owner-1",
+    status: "suspended",
+    startedAt: new Date("2026-12-20T10:00:00.000Z"),
+    expiresAt: new Date("2027-01-20T10:00:00.000Z"),
+    suspendedAt: new Date("2026-12-22T10:00:00.000Z"),
+    revokedAt: null,
+  }],
 ]);
