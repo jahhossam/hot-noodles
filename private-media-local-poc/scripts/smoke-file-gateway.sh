@@ -49,7 +49,7 @@ ffmpeg -hide_banner -loglevel error -i "$TMP_DIR/full.mp4" -f null -
 # Sustained delivery: throttle a complete 20-second synthetic MP4, then verify exact integrity.
 SUSTAIN_START="$(date +%s%N)"
 curl -fsS --limit-rate 512k --max-time 45 -o "$TMP_DIR/sustained.mp4" \
-  -H 'X-Demo-User: member-1' "$BASE$PLAYBACK_PATH"
+  -b "$TMP_DIR/member-1.cookies" "$BASE$PLAYBACK_PATH"
 SUSTAIN_END="$(date +%s%N)"
 SUSTAIN_MS="$(( (SUSTAIN_END - SUSTAIN_START) / 1000000 ))"
 SOURCE_SHA="$(sha256sum "$FIXTURE_DIR/landscape-720p-audio-normalized.mp4" | awk '{print $1}')"
@@ -108,7 +108,8 @@ pids=()
 for index in 1 2 3 4 5 6 7 8; do
   (
     actor="member-load-$index"
-    session_json="$(curl -fsS -X POST -H "X-Demo-User: $actor" "$BASE/api/creators/owner-1/library/library-video-a/playback-sessions")"
+    cookie_jar="$TMP_DIR/$actor-concurrent.cookies"
+    session_json="$(curl -fsS -c "$cookie_jar" -X POST -H "X-Demo-User: $actor" "$BASE/api/creators/owner-1/library/library-video-a/playback-sessions")"
     path="$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).playbackPath))' <<<"$session_json")"
     curl -fsS --limit-rate 512k --max-time 45 -o "$TMP_DIR/concurrent-full-$index.mp4" \
       -b "$cookie_jar" "$BASE$path"
@@ -165,7 +166,7 @@ for index in 0 1 2 3 4 5 6 7; do
   end=$((start + 65535))
   (
     status="$(curl -sS -o "$TMP_DIR/load-$index.bin" -w '%{http_code}' \
-      -H 'X-Demo-User: member-1' -H "Range: bytes=$start-$end" "$BASE$PLAYBACK_PATH")"
+      -b "$TMP_DIR/member-1.cookies" -H "Range: bytes=$start-$end" "$BASE$PLAYBACK_PATH")"
     [ "$status" = "206" ]
     [ "$(wc -c < "$TMP_DIR/load-$index.bin" | tr -d ' ')" = "65536" ]
   ) &
