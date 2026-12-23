@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PostgresAccessRepository } from "../src/postgres-access-repository.js";
 
+// The driver is loaded inside the test callback so ordinary local test discovery stays dependency-free.
 const DATABASE_URL = process.env.DATABASE_URL;
 
 test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) => {
