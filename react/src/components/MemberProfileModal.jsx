@@ -80,7 +80,7 @@ function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTog
             : <><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg><span>Locked moment</span></>}
         </div>}
     <div className="member-moment-copy">
-      {ownerView && <label className="member-moment-select"><input type="checkbox" checked={selected} onChange={() => onSelect?.(moment.id)} /><span>Select moment</span></label>}
+      {ownerView && onSelect && <label className="member-moment-select"><input type="checkbox" checked={selected} onChange={() => onSelect?.(moment.id)} /><span>Select moment</span></label>}
       <p>{moment.caption || 'Photo moment'}</p>
       <small>{new Date(moment.published_at || moment.created_at).toLocaleDateString()} · {Number(moment.boost_total || 0)} boosts · {unlocked ? 'Unlocked' : 'Locked'}</small>
       {ownerView && <details className="member-moment-menu">
@@ -171,6 +171,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
   const [hasMoreMoments, setHasMoreMoments] = useState(false)
   const [activeSection, setActiveSection] = useState('posts')
   const [selectedCollectionId, setSelectedCollectionId] = useState('')
+  const [collectionTargetId, setCollectionTargetId] = useState('')
   const [collectionName, setCollectionName] = useState('')
   const [collectionDescription, setCollectionDescription] = useState('')
   const [editingCollectionId, setEditingCollectionId] = useState('')
@@ -531,6 +532,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
     },
     onSuccess: async id => {
       if (selectedCollectionId === id) setSelectedCollectionId('')
+      if (collectionTargetId === id) setCollectionTargetId('')
       setCollectionError('')
       await queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) })
     },
@@ -626,8 +628,8 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
   }
 
   function addSelectedMomentsToCollection() {
-    if (!selectedCollectionId || !selectedMomentIds.length || addCollectionPostsMutation.isPending) return
-    addCollectionPostsMutation.mutate({ collectionId: selectedCollectionId, postIds: [...selectedMomentIds] })
+    if (!collectionTargetId || !selectedMomentIds.length || addCollectionPostsMutation.isPending) return
+    addCollectionPostsMutation.mutate({ collectionId: collectionTargetId, postIds: [...selectedMomentIds] })
   }
 
   const detailsMutation = useMutation({
@@ -856,7 +858,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
             <button type="button" className="button button-light" onClick={() => runBulkVisibility('public')} disabled={!selectedMomentIds.length || bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending}>Make public</button>
             <button type="button" className="button button-light" onClick={() => runBulkVisibility('locked')} disabled={!selectedMomentIds.length || bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending}>Make locked</button>
             <button type="button" className="button button-light" onClick={runBulkUnfeature} disabled={!selectedMomentIds.some(id => data.featuredPostIds?.includes(id)) || bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending}>Remove from showcase</button>
-            {collections.length > 0 && <label className="profile-collection-bulk-add"><span>Add selected to</span><select value={selectedCollectionId} onChange={event => setSelectedCollectionId(event.target.value)} aria-label="Choose a collection"><option value="">Choose collection…</option>{collections.map(collection => <option key={collection.id} value={collection.id}>{collection.name}</option>)}</select><button type="button" className="button button-light" onClick={addSelectedMomentsToCollection} disabled={!selectedCollectionId || !selectedMomentIds.length || addCollectionPostsMutation.isPending}>{addCollectionPostsMutation.isPending ? 'Adding…' : 'Add selected'}</button></label>}
+            {collections.length > 0 && <label className="profile-collection-bulk-add"><span>Add selected to</span><select value={collectionTargetId} onChange={event => setCollectionTargetId(event.target.value)} aria-label="Choose a collection"><option value="">Choose collection…</option>{collections.map(collection => <option key={collection.id} value={collection.id}>{collection.name}</option>)}</select><button type="button" className="button button-light" onClick={addSelectedMomentsToCollection} disabled={!collectionTargetId || !selectedMomentIds.length || addCollectionPostsMutation.isPending}>{addCollectionPostsMutation.isPending ? 'Adding…' : 'Add selected'}</button></label>}
           </div>
           {(bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending) && <small role="status">Updating selected moments…</small>}
           <small>Bulk actions affect selected published posts only. Removing from showcase never deletes a post.</small>
