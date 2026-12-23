@@ -590,3 +590,11 @@
 .hn-settings-security-divider{height:1px;margin:18px 0;background:var(--hn-border)}
 .hn-settings-success{margin:0;color:var(--hn-success,var(--hn-text-secondary));font-size:calc(11px * var(--hn-font-scale,1));line-height:1.5}
 @media(max-width:480px){.hn-settings-security-form>button{width:100%}}
+
+
+/* Feed density preference is device-local and never changes feed content or ordering. */
+.hn-settings-control-block{display:grid;gap:12px;margin:14px 0}
+:root[data-feed-density="compact"] .post-card{margin-bottom:10px}
+:root[data-feed-density="compact"] .post-content{padding-top:9px;padding-bottom:9px}
+:root[data-feed-density="compact"] .post-caption{margin-top:6px}
+:root[data-feed-density="comfortable"] .post-card{margin-bottom:18px}
