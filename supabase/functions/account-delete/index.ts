@@ -191,7 +191,16 @@ Deno.serve(async (req: Request) => {
     { p_user_id: userId },
   );
   const deletionState = Array.isArray(deletionRows) ? deletionRows[0] : null;
-  if (deletionStartError || !deletionState?.requested_at || !deletionState?.drain_until) {
+  if (deletionStartError) {
+    if (deletionStartError.code === "0A000") {
+      return response({
+        error: "Account deletion is not available while an external media-storage connection or provider-managed media exists. Disconnect or migrate that storage first, then retry.",
+        retryable: false,
+      }, 409);
+    }
+    return response({ error: "Could not safely lock this account for deletion. Retry shortly." }, 503);
+  }
+  if (!deletionState?.requested_at || !deletionState?.drain_until) {
     return response({ error: "Could not safely lock this account for deletion. Retry shortly." }, 503);
   }
 
