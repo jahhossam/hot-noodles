@@ -91,3 +91,7 @@ The first backend implementation is now staged in PR #4. It is not deployed or e
 This is backend source for review, not a production-ready user workflow yet. The current implementation does not yet install a durable account-deletion lock that blocks concurrent writes/uploads while cleanup is running. Before exposing or deploying it, add and review that lock across database writes, Storage upload policies, and the upload/finalize Edge Functions; otherwise an already-active session could create new content during the deletion window. Partial cleanup is retryable, but after Storage removal a later database failure can leave the still-existing account's posts without their images until the retry completes.
 
 The React UI is intentionally untouched. No function was deployed, no migration was applied, no PR was merged, and no tests were run (testing remains deferred).
+
+
+- The implementation now pages through all owned media metadata before cleanup and checks that no other account's post references those media IDs. If a shared reference or unsupported storage location is found, it stops before removing any Storage objects.
+- Retry reconciliation uses the signed JWT subject only after the platform's default JWT verification and confirms through Auth Admin whether the user is already absent, so a lost success response can be recognized without recreating the account.
