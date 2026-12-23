@@ -1,0 +1,181 @@
+-- Serialize media upload-token issuance with account-deletion lock creation.
+-- A reservation is created before asking Storage for a signed token. The token
+-- is not returned to the caller until confirmation extends the reservation.
+-- Both confirmation and deletion lock creation take the same profiles row lock.
+
+create table if not exists private.media_upload_reservations (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default clock_timestamp(),
+  expires_at timestamptz not null,
+  constraint media_upload_reservations_expiry_after_creation
+    check (expires_at > created_at)
+);
+
+create index if not exists media_upload_reservations_user_expiry_idx
+  on private.media_upload_reservations (user_id, expires_at desc);
+
+revoke all on table private.media_upload_reservations from public, anon, authenticated;
+grant all on table private.media_upload_reservations to service_role;
+
+-- Phase 1: reserve a short lease before creating a Storage signed upload token.
+-- A five-minute unconfirmed lease expires if the Edge Function crashes.
+create or replace function public.reserve_account_media_upload(p_user_id uuid)
+returns table (reservation_id uuid, expires_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+set row_security = off
+as $$
+declare
+  v_profile_id uuid;
+  v_created_at timestamptz := clock_timestamp();
+  v_reservation_id uuid;
+  v_expires_at timestamptz := v_created_at + interval '5 minutes';
+begin
+  if p_user_id is null then
+    raise exception 'User ID is required' using errcode = '22023';
+  end if;
+
+  -- This row lock is the serialization point shared with deletion start and
+  -- token confirmation. A missing profile fails closed.
+  select p.id into v_profile_id
+  from public.profiles p
+  where p.id = p_user_id
+  for update;
+
+  if v_profile_id is null then
+    raise exception 'Account profile not found' using errcode = 'P0002';
+  end if;
+
+  if exists (
+    select 1 from public.account_deletion_locks l where l.user_id = p_user_id
+  ) then
+    raise exception 'Account deletion is in progress' using errcode = '55000';
+  end if;
+
+  delete from private.media_upload_reservations r
+  where r.user_id = p_user_id and r.expires_at <= v_created_at;
+
+  insert into private.media_upload_reservations (user_id, created_at, expires_at)
+  values (p_user_id, v_created_at, v_expires_at)
+  returning id, private.media_upload_reservations.expires_at
+  into v_reservation_id, v_expires_at;
+
+  return query select v_reservation_id, v_expires_at;
+end;
+$$;
+
+-- Phase 2: call only after Storage has created a signed token. If deletion
+-- acquired the profile lock first, this fails and the token is never returned.
+-- If confirmation wins first, the 26-hour expiry is visible to deletion start.
+create or replace function public.confirm_account_media_upload(
+  p_user_id uuid,
+  p_reservation_id uuid
+)
+returns table (expires_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+set row_security = off
+as $$
+declare
+  v_profile_id uuid;
+  v_expires_at timestamptz;
+begin
+  if p_user_id is null or p_reservation_id is null then
+    raise exception 'User and reservation IDs are required' using errcode = '22023';
+  end if;
+
+  select p.id into v_profile_id
+  from public.profiles p
+  where p.id = p_user_id
+  for update;
+
+  if v_profile_id is null then
+    raise exception 'Account profile not found' using errcode = 'P0002';
+  end if;
+
+  if exists (
+    select 1 from public.account_deletion_locks l where l.user_id = p_user_id
+  ) then
+    raise exception 'Account deletion started before upload token confirmation' using errcode = '55000';
+  end if;
+
+  update private.media_upload_reservations r
+  set expires_at = clock_timestamp() + interval '26 hours'
+  where r.id = p_reservation_id
+    and r.user_id = p_user_id
+    and r.expires_at > clock_timestamp()
+  returning r.expires_at into v_expires_at;
+
+  if v_expires_at is null then
+    raise exception 'Upload reservation expired or is invalid' using errcode = '55000';
+  end if;
+
+  return query select v_expires_at;
+end;
+$$;
+
+-- Account deletion takes the same profile row lock before installing its
+-- durable lock. The returned drain deadline covers legacy tokens (26h from
+-- deletion request) and every confirmed reservation (26h from token issuance).
+create or replace function public.begin_account_deletion(p_user_id uuid)
+returns table (requested_at timestamptz, drain_until timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+set row_security = off
+as $$
+declare
+  v_profile_id uuid;
+  v_requested_at timestamptz;
+  v_latest_reservation_expiry timestamptz;
+  v_drain_until timestamptz;
+begin
+  if p_user_id is null then
+    raise exception 'User ID is required' using errcode = '22023';
+  end if;
+
+  select p.id into v_profile_id
+  from public.profiles p
+  where p.id = p_user_id
+  for update;
+
+  if v_profile_id is null then
+    raise exception 'Account profile not found' using errcode = 'P0002';
+  end if;
+
+  insert into public.account_deletion_locks (user_id)
+  values (p_user_id)
+  on conflict (user_id) do nothing;
+
+  select l.requested_at into v_requested_at
+  from public.account_deletion_locks l
+  where l.user_id = p_user_id;
+
+  select max(r.expires_at) into v_latest_reservation_expiry
+  from private.media_upload_reservations r
+  where r.user_id = p_user_id
+    and r.expires_at > clock_timestamp();
+
+  v_drain_until := greatest(
+    v_requested_at + interval '26 hours',
+    coalesce(v_latest_reservation_expiry, v_requested_at)
+  );
+
+  delete from private.media_upload_reservations r
+  where r.user_id = p_user_id
+    and r.expires_at <= clock_timestamp();
+
+  return query select v_requested_at, v_drain_until;
+end;
+$$;
+
+revoke all on function public.reserve_account_media_upload(uuid) from public, anon, authenticated;
+revoke all on function public.confirm_account_media_upload(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.begin_account_deletion(uuid) from public, anon, authenticated;
+
+grant execute on function public.reserve_account_media_upload(uuid) to service_role;
+grant execute on function public.confirm_account_media_upload(uuid, uuid) to service_role;
+grant execute on function public.begin_account_deletion(uuid) to service_role;
