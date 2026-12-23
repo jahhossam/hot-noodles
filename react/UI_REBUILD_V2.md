@@ -232,3 +232,7 @@ Create the shared design-token layer and foundational CSS without changing featu
 - Added explicit button types and improved post action accessibility labels/pressed and expanded states.
 - Preserved the existing React Router, Supabase queries/mutations, storage contracts, and backend behavior.
 - Source checks and automated build validation are required for this stage. Real-device checks remain necessary for visual appearance, browser-specific safe-area behavior, swipe feel, file upload, downloads, and end-to-end Supabase actions.
+
+- Preserved the originating section when opening a member profile so Back returns to the same feed/discovery context.
+- Standardized shared action buttons across secondary surfaces and contained nested modal scrolling on touch devices.
+- Added dynamic viewport sizing for the authentication screen.
