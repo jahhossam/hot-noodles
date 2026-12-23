@@ -77,6 +77,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
     setLoadingMore(true)
     setMomentsError('')
     try {
+      if (!data.hasPrivateAccess) return
       const from = moments.length
       const to = from + 11
       const { data: next, error: nextError } = await supabase
@@ -97,30 +98,34 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
   }
 
   const followMutation = useMutation({
-    mutationFn: async isFollowing => {
-      const result = isFollowing
-        ? await supabase.from('follows').delete().eq('follower_id', viewerId).eq('followed_id', memberId)
-        : await supabase.from('follows').insert({ follower_id: viewerId, followed_id: memberId })
-      if (result.error) throw result.error
+    mutationFn: async () => {
+      if (data.isFollowing && memberId !== viewerId) {
+        const { error: removeError } = await supabase.from('follows').delete()
+          .eq('follower_id', viewerId).eq('followed_id', memberId)
+        if (removeError) throw removeError
+        return
+      }
+      if (data.profile.is_private) {
+        const rpcName = data.pendingFollowRequestId ? 'cancel_follow_request' : 'request_follow'
+        const args = data.pendingFollowRequestId
+          ? { p_request_id: data.pendingFollowRequestId }
+          : { p_target_id: memberId }
+        const { error: requestError } = await supabase.rpc(rpcName, args)
+        if (requestError) throw requestError
+        return
+      }
+      const { error: addError } = await supabase.from('follows').insert({ follower_id: viewerId, followed_id: memberId })
+      if (addError) throw addError
     },
-    onMutate: async isFollowing => {
-      await queryClient.cancelQueries({ queryKey: memberProfileKey(viewerId, memberId) })
-      const previous = queryClient.getQueryData(memberProfileKey(viewerId, memberId))
-      queryClient.setQueryData(memberProfileKey(viewerId, memberId), current => current
-        ? { ...current, isFollowing: !isFollowing, followerCount: Math.max(0, current.followerCount + (isFollowing ? -1 : 1)) }
-        : current)
-      return { previous }
-    },
-    onError: (mutationError, _value, context) => {
-      if (context?.previous) queryClient.setQueryData(memberProfileKey(viewerId, memberId), context.previous)
-      setActionError(mutationError.message || 'Could not update follow.')
-    },
-    onSuccess: () => {
+    onError: mutationError => setActionError(mutationError.message || 'Could not update follow.'),
+    onSuccess: async () => {
       setActionError('')
-      queryClient.invalidateQueries({ queryKey: communityKeys.view(viewerId, 'following') })
-      queryClient.invalidateQueries({ queryKey: communityKeys.view(viewerId, 'discover') })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) }),
+        queryClient.invalidateQueries({ queryKey: communityKeys.view(viewerId, 'following') }),
+        queryClient.invalidateQueries({ queryKey: communityKeys.view(viewerId, 'discover') }),
+      ])
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) }),
   })
 
   return <section className="member-profile-page" aria-labelledby="member-profile-title">
@@ -141,10 +146,11 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
             </div>
           </div>
           {data.profile.bio && <p className="member-profile-bio">{data.profile.bio}</p>}
-          {memberId !== viewerId && <button type="button" className={data.isFollowing ? 'button button-light member-follow-button' : 'button button-primary member-follow-button'} disabled={followMutation.isPending} onClick={() => followMutation.mutate(data.isFollowing)}>
-            {followMutation.isPending ? 'Updating…' : data.isFollowing ? 'Following' : 'Follow'}
+          {memberId !== viewerId && <button type="button" className={data.isFollowing ? 'button button-light member-follow-button' : 'button button-primary member-follow-button'} disabled={followMutation.isPending} onClick={() => followMutation.mutate()}>
+            {followMutation.isPending ? 'Updating…' : data.isFollowing ? 'Following · Unfollow' : data.profile.is_private ? data.pendingFollowRequestId ? 'Requested · Cancel' : 'Request to follow' : 'Follow'}
           </button>}
         </div>
+        {data.hasPrivateAccess ? <>
         <div className="member-profile-stats">
           <div className="member-profile-stat"><strong>{data.momentCount.toLocaleString()}</strong><span>Moments</span></div>
           <div className="member-profile-stat"><strong>{data.followerCount.toLocaleString()}</strong><span>Followers</span></div>
@@ -163,6 +169,12 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
         </div>
         {momentsError && <p className="member-profile-message error-text">{momentsError}</p>}
         {hasMoreMoments && <button type="button" className="button button-light member-load-more" onClick={loadMoreMoments} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more moments'}</button>}
+        </> : <section className="member-private-notice" aria-label="Private account">
+          <span className="member-private-lock" aria-hidden="true">◈</span>
+          <strong>This account is private</strong>
+          <p>Follow requests need approval before this account’s moments and audience details become visible.</p>
+        </section>}
+
       </>}
       </div>
     </section>
