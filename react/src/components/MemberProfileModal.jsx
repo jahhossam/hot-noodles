@@ -41,7 +41,7 @@ function filterAndSortMoments(items, { query, filter, sort, memberId, viewerId }
     })
 }
 
-function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTogglePin, pinBusy = false }) {
+function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTogglePin, pinBusy = false, featuredPosition = null, onMoveFeatured, moveBusy = false, featuredCount = 0 }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
   const cardRef = useRef(null)
@@ -78,6 +78,11 @@ function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTog
       <p>{moment.caption || 'Photo moment'}</p>
       <small>{new Date(moment.published_at || moment.created_at).toLocaleDateString()} · {Number(moment.boost_total || 0)} boosts · {unlocked ? 'Unlocked' : 'Locked'}</small>
       {ownerView && <button type="button" className={`member-moment-pin ${isPinned ? 'is-pinned' : ''}`} disabled={pinBusy} onClick={() => onTogglePin?.(moment.id, isPinned)} aria-pressed={isPinned}>{pinBusy ? 'Updating…' : isPinned ? '★ Featured · Remove' : '☆ Feature on profile'}</button>}
+      {ownerView && isPinned && featuredPosition != null && <div className="member-featured-order-controls" aria-label={`Featured position ${featuredPosition} of ${featuredCount}`}>
+        <button type="button" disabled={moveBusy || featuredPosition <= 1} onClick={() => onMoveFeatured?.(moment.id, -1)} aria-label="Move featured moment earlier">↑ Earlier</button>
+        <span>{featuredPosition} / {featuredCount}</span>
+        <button type="button" disabled={moveBusy || featuredPosition >= featuredCount} onClick={() => onMoveFeatured?.(moment.id, 1)} aria-label="Move featured moment later">↓ Later</button>
+      </div>}
     </div>
   </article>
 }
@@ -338,6 +343,28 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
     pinMutation.mutate({ postId, pinned })
   }
 
+  const reorderFeaturedMutation = useMutation({
+    mutationFn: async postIds => {
+      const { error: reorderError } = await supabase.rpc('reorder_profile_featured_posts', { p_post_ids: postIds })
+      if (reorderError) throw reorderError
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) })
+      setMomentsError('')
+    },
+    onError: error => setMomentsError(error.message || 'Could not reorder your featured moments.'),
+  })
+
+  function moveFeaturedPost(postId, direction) {
+    if (reorderFeaturedMutation.isPending || pinMutation.isPending) return
+    const ordered = [...(data?.featuredMoments || [])]
+    const index = ordered.findIndex(moment => moment.id === postId)
+    const target = index + direction
+    if (index < 0 || target < 0 || target >= ordered.length) return
+    ;[ordered[index], ordered[target]] = [ordered[target], ordered[index]]
+    reorderFeaturedMutation.mutate(ordered.map(moment => moment.id))
+  }
+
   const followMutation = useMutation({
     mutationFn: async () => {
       if (data.isFollowing && memberId !== viewerId) {
@@ -429,7 +456,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
             <span>{data.featuredMoments.length}/3</span>
           </div>
           <div className="member-moments member-featured-grid">
-            {data.featuredMoments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} onOpenViewer={openMomentViewer} />)}
+            {data.featuredMoments.map((moment, index) => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} featuredPosition={index + 1} featuredCount={data.featuredMoments.length} onMoveFeatured={moveFeaturedPost} moveBusy={reorderFeaturedMutation.isPending || pinMutation.isPending} onOpenViewer={openMomentViewer} />)}
           </div>
         </section>}
         <div className="member-moments-section-heading">
