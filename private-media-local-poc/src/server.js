@@ -1,6 +1,7 @@
 import http from "node:http";
 import { randomUUID } from "node:crypto";
-import { assets, FIXED_NOW } from "./fixtures.js";
+import { assets, FIXED_NOW, storageSeed } from "./fixtures.js";
+import { MemoryStorageAdapter } from "./storage.js";
 import {
   HttpError,
   resolveDemoActor,
@@ -12,6 +13,7 @@ import { parseSingleRange } from "./range.js";
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 4179);
 const claims = new Map();
+const storage = new MemoryStorageAdapter(storageSeed);
 const assetById = new Map(assets.map((asset) => [asset.id, asset]));
 let claimGeneration = 0;
 
@@ -24,11 +26,13 @@ function sendJson(response, status, payload) {
   response.end(JSON.stringify(payload));
 }
 
-function sendMedia(request, response, asset) {
-  const range = parseSingleRange(request.headers.range, asset.bytes.length);
+async function sendMedia(request, response, asset) {
+  const metadata = storage.getMetadata(asset.objectKey);
+  if (!metadata) throw new HttpError(404, "Media object not found.");
+  const range = parseSingleRange(request.headers.range, metadata.size);
   const start = range?.start ?? 0;
-  const end = range?.end ?? asset.bytes.length - 1;
-  const body = asset.bytes.subarray(start, end + 1);
+  const end = range?.end ?? metadata.size - 1;
+  const body = storage.readRange(asset.objectKey, start, end);
   const headers = {
     "Content-Type": asset.contentType,
     "Content-Length": String(body.length),
@@ -118,7 +122,7 @@ async function handle(request, response) {
         const asset = assetById.get(viewOnceId);
         if (!asset) throw new HttpError(404, "Media not found.");
         authorizeViewOnce({ actor, asset, claims });
-        return sendMedia(request, response, asset);
+        return await sendMedia(request, response, asset);
       }
 
       const libraryId = matchPath(url.pathname, /^\/media\/library\/([^/]+)$/);
