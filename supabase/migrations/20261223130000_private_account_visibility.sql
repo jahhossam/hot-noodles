@@ -101,13 +101,22 @@ create policy "Published posts are visible to account audience"
 
 -- The feed view must execute with the caller's privileges so posts/profiles RLS applies.
 -- Aggregate profile totals follow the same private-account audience boundary.
-create or replace view public.profile_boost_totals as
+create or replace view public.profile_boost_totals
+with (security_invoker = true)
+as
 select
   pr.id as owner_id,
   coalesce(t.total_boosts, 0::bigint) as total_boosts
 from public.profiles pr
 left join private.account_boost_totals t on t.owner_id = pr.id
 where (select private.can_view_profile(pr.id));
+
+grant select on private.account_boost_totals to anon;
+
+drop policy if exists "Anonymous users read public profile boost totals" on private.account_boost_totals;
+create policy "Anonymous users read public profile boost totals"
+  on private.account_boost_totals for select to anon
+  using ((select private.can_view_profile(owner_id)));
 
 grant select on public.profile_boost_totals to anon, authenticated;
 
