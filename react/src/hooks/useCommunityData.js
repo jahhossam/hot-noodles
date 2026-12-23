@@ -141,5 +141,7 @@ export function useCommunityData(user, view, searchTerm = '') {
     getNextPageParam: (lastPage, allPages) => lastPage.hasMore ? allPages.length : undefined,
     enabled: Boolean(user),
     staleTime: 20_000,
+    retry: 1,
+    retryDelay: attempt => Math.min(1000 * (2 ** attempt), 5000),
   })
 }
