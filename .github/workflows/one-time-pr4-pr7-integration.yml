@@ -1,0 +1,66 @@
+name: One-time PR4 PR7 integration branch preparation
+
+on:
+  push:
+    branches:
+      - docs/product-ux-build-roadmap
+    paths:
+      - .github/workflows/one-time-pr4-pr7-integration.yml
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/community-data-performance
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Merge PR7 into PR4 without running tests
+        id: merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin feature/phase1-mobile-account-menu
+          git checkout -B integration/pr4-pr7-reconciled origin/feature/community-data-performance
+          if git merge --no-ff --no-commit origin/feature/phase1-mobile-account-menu; then
+            git commit -m "Integrate PR4 community data and PR7 account profile features"
+            git push origin HEAD:refs/heads/integration/pr4-pr7-reconciled
+            printf 'result=merged\n' >> "$GITHUB_OUTPUT"
+            {
+              echo "result=merged"
+              echo "integration_branch=integration/pr4-pr7-reconciled"
+              echo "pr4_head=$(git rev-parse HEAD^1)"
+              echo "pr7_head=$(git rev-parse HEAD^2)"
+              echo "merge_commit=$(git rev-parse HEAD)"
+              echo "tests=not_run"
+            } > merge-report.txt
+          else
+            {
+              echo "result=conflicts"
+              echo "pr4_head=$(git rev-parse HEAD)"
+              echo "pr7_head=$(git rev-parse origin/feature/phase1-mobile-account-menu)"
+              echo "conflicting_paths:"
+              git diff --name-only --diff-filter=U
+            } > merge-report.txt
+            mkdir -p conflict-files
+            while IFS= read -r path; do
+              mkdir -p "conflict-files/$(dirname "$path")"
+              cp "$path" "conflict-files/$path"
+            done < <(git diff --name-only --diff-filter=U)
+            git merge --abort
+            printf 'result=conflicts\n' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pr4-pr7-integration-merge-report
+          path: |
+            merge-report.txt
+            conflict-files/**
+          if-no-files-found: error
+          retention-days: 1
