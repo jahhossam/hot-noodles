@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useCommunityData } from './hooks/useCommunityData'
 import { useCommunityActions } from './hooks/useCommunityActions'
@@ -6,7 +6,7 @@ import { useCommunityRealtime } from './hooks/useCommunityRealtime'
 import { useAuth } from './contexts/AuthContext'
 import { supabase } from './lib/supabase'
 import AuthPage from './pages/AuthPage'
-import { AppHeader, SidebarNavigation, CommunitySectionHeader, ErrorBanner, VIEWS } from './components/AppNavigation'
+import { AppHeader, SidebarNavigation, MobileNavigation, CommunitySectionHeader, ErrorBanner, VIEWS } from './components/AppNavigation'
 import DiscoverPage from './pages/DiscoverPage'
 import CommunityFeedPage from './pages/CommunityFeedPage'
 import MemberProfileModal from './components/MemberProfileModal'
@@ -21,9 +21,13 @@ export default function App() {
   const routeParts = location.pathname.split('/').filter(Boolean)
   const routeView = routeParts[0] || 'feed'
   const profileRouteId = routeView === 'profile' ? routeParts[1] : null
-  const [view, setView] = useState(VIEWS.some(item => item.id === routeView) ? routeView : 'feed')
+  const profileOriginPath = profileRouteId ? location.state?.from || '/feed' : null
+  const originView = profileOriginPath ? profileOriginPath.split('/').filter(Boolean)[0] : routeView
+  const view = VIEWS.some(item => item.id === originView) ? originView : 'feed'
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const touchStart = useRef(null)
+  const [swipeDirection, setSwipeDirection] = useState('')
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250)
@@ -43,23 +47,73 @@ export default function App() {
   const { toggleLike, toggleSave, boostPost, toggleFollow, editCaption, editBoostTarget, deletePost, updateCommentCount } = useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError })
 
   useEffect(() => {
-    if (VIEWS.some(item => item.id === routeView)) {
-      setView(routeView)
-    } else if (routeView === 'profile' && profileRouteId) {
-      setView('feed')
-    } else {
+    if (!VIEWS.some(item => item.id === routeView) && !(routeView === 'profile' && profileRouteId)) {
       navigate('/feed', { replace: true })
     }
   }, [routeView, profileRouteId, navigate])
+
+  function handlePageTouchStart(event) {
+    const activeRoute = window.location.hash.slice(1).split('/').filter(Boolean)[0] || 'feed'
+    if (event.touches.length !== 1 || window.matchMedia('(min-width: 701px)').matches || activeRoute === 'profile' || document.querySelector('[role="dialog"], .notification-panel')) return
+    const target = event.target
+    if (target.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="dialog"], [data-no-page-swipe], .post-media, .comments-panel, .post-owner-menu, .photo-viewer, .notification-center, .notification-panel, .hn-mobile-nav, img')) return
+    const touch = event.touches[0]
+    touchStart.current = { x: touch.clientX, y: touch.clientY, time: Date.now() }
+  }
+
+  function handlePageTouchEnd(event) {
+    if (!touchStart.current) return
+    const start = touchStart.current
+    touchStart.current = null
+    if (event.changedTouches.length !== 1 || event.defaultPrevented) return
+    const endTarget = event.target
+    if (endTarget.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="dialog"], [data-no-page-swipe], .post-media, .comments-panel, .post-owner-menu, .photo-viewer, .notification-center, .notification-panel, .hn-mobile-nav, img')) return
+    const activeRoute = window.location.hash.slice(1).split('/').filter(Boolean)[0] || 'feed'
+    if (window.matchMedia('(min-width: 701px)').matches || activeRoute === 'profile' || document.querySelector('[role="dialog"], .notification-panel')) return
+    const touch = event.changedTouches[0]
+    const deltaX = touch.clientX - start.x
+    const deltaY = touch.clientY - start.y
+    if (Math.abs(deltaX) < 72 || Math.abs(deltaX) < Math.abs(deltaY) * 1.35 || Date.now() - start.time > 800) return
+    const currentIndex = VIEWS.findIndex(item => item.id === activeRoute)
+    const nextIndex = Math.max(0, Math.min(VIEWS.length - 1, currentIndex + (deltaX < 0 ? 1 : -1)))
+    if (nextIndex === currentIndex) return
+    setSwipeDirection(deltaX < 0 ? 'next' : 'previous')
+    navigate(`/${VIEWS[nextIndex].id}`)
+  }
+
+  useEffect(() => {
+    if (!swipeDirection) return
+    const timer = window.setTimeout(() => setSwipeDirection(''), 220)
+    return () => window.clearTimeout(timer)
+  }, [view])
 
   useEffect(() => {
     if (queryError) setError(queryError.message || 'Could not load this section.')
     else setError('')
   }, [queryError])
 
+  function handleNavigate(viewId) {
+    const path = `/${viewId}`
+    if (location.pathname !== path) navigate(path)
+  }
+
+  function handleOpenProfile(id) {
+    const profilePath = `/profile/${id}`
+    if (location.pathname === profilePath) return
+    const from = location.pathname.startsWith('/profile/')
+      ? location.state?.from || '/feed'
+      : location.pathname
+    navigate(profilePath, { state: { from } })
+  }
+
   async function handleSignOut() {
     try {
       await signOut()
+      setComposerOpen(false)
+      setProfileSettingsOpen(false)
+      setSearch('')
+      setDebouncedSearch('')
+      navigate('/feed', { replace: true })
     } catch (signOutError) {
       setError(signOutError.message || 'Could not sign out.')
     }
@@ -70,18 +124,19 @@ export default function App() {
 
   const displayName = profile?.display_name || profile?.username || 'Member'
 
-  return <div className="app">
-    <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={id => navigate(`/profile/${id}`)} />
-    <div className="app-layout">
-      <SidebarNavigation profile={profile} displayName={displayName} view={view} onNavigate={id => navigate(`/${id}`)} onOpenProfile={() => navigate(`/profile/${user.id}`)} />
-      <main className="main-content">
-        {profileRouteId ? <MemberProfileModal memberId={profileRouteId} viewerId={user.id} onClose={() => navigate('/feed')} /> : <>
+  return <div className="hn-app-shell">
+    <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onNavigateHome={() => handleNavigate('feed')} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={handleOpenProfile} />
+    <div className="hn-app-frame">
+      <SidebarNavigation profile={profile} displayName={displayName} view={view} onNavigate={handleNavigate} onOpenProfile={() => handleOpenProfile(user.id)} />
+      <main className={`hn-main-content hn-swipe-page hn-swipe-${swipeDirection}`} onTouchStart={handlePageTouchStart} onTouchEnd={handlePageTouchEnd} onTouchCancel={() => { touchStart.current = null }}>
+        {profileRouteId ? <MemberProfileModal memberId={profileRouteId} viewerId={user.id} onClose={() => navigate(location.state?.from || `/${view}`, { replace: true })} /> : <>
         <CommunitySectionHeader view={view} loading={loading} onRefresh={() => loadView()} />
         <ErrorBanner message={error} onDismiss={() => setError('')} />
-        {view === 'discover' ? <DiscoverPage people={people} posts={posts} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} onOpenProfile={id => navigate(`/profile/${id}`)} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={() => fetchNextPage()} /> : <CommunityFeedPage view={view} posts={posts} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onOpenProfile={id => navigate(`/profile/${id}`)} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={() => fetchNextPage()} />}
+        {view === 'discover' ? <DiscoverPage people={people} posts={posts} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} onOpenProfile={handleOpenProfile} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={() => fetchNextPage()} /> : <CommunityFeedPage view={view} posts={posts} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onOpenProfile={handleOpenProfile} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={() => fetchNextPage()} />}
         {loading && <p className="loading-note">Loading {VIEWS.find(item => item.id === view)?.label.toLowerCase()}…</p>}
         </>}
       </main>
+      <MobileNavigation view={view} onNavigate={handleNavigate} onCreatePost={() => setComposerOpen(true)} />
     </div>
     {composerOpen && <PostComposerModal userId={user.id} onClose={() => setComposerOpen(false)} />}
     {profileSettingsOpen && <ProfileSettingsModal onClose={() => setProfileSettingsOpen(false)} />}

@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { communityKeys } from '../hooks/useCommunityData'
+import { useDialogAccessibility } from '../hooks/useDialogAccessibility'
 
 async function edge(name, body) {
   const { data: { session } } = await supabase.auth.getSession()
@@ -109,6 +110,15 @@ export default function PostComposerModal({ userId, onClose }) {
   const [visibility, setVisibility] = useState('public')
   const [threshold, setThreshold] = useState(10)
   const [fileError, setFileError] = useState('')
+  const [previewUrl, setPreviewUrl] = useState('')
+  const dialogRef = useRef(null)
+
+  useEffect(() => {
+    if (!file) { setPreviewUrl(''); return undefined }
+    const url = URL.createObjectURL(file)
+    setPreviewUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
   const mutation = useMutation({
     mutationFn: () => publishMoment({ userId, file, caption, visibility, threshold }),
     onSuccess: async () => {
@@ -116,6 +126,8 @@ export default function PostComposerModal({ userId, onClose }) {
       onClose()
     },
   })
+
+  useDialogAccessibility({ dialogRef, onClose, busy: mutation.isPending })
 
   function selectFile(event) {
     const selected = event.target.files?.[0] || null
@@ -134,7 +146,7 @@ export default function PostComposerModal({ userId, onClose }) {
   }
 
   return <div className="composer-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !mutation.isPending) onClose() }}>
-    <section className="composer-dialog" role="dialog" aria-modal="true" aria-labelledby="composer-title">
+    <section ref={dialogRef} tabIndex={-1} className="composer-dialog" role="dialog" aria-modal="true" aria-labelledby="composer-title">
       <header className="composer-header">
         <div><span className="eyebrow">SHARE A MOMENT</span><h2 id="composer-title">Create a post</h2></div>
         <button className="button button-light" type="button" onClick={onClose} disabled={mutation.isPending}>Close</button>
@@ -145,6 +157,7 @@ export default function PostComposerModal({ userId, onClose }) {
           <small>JPEG, PNG, WebP, AVIF or GIF · up to 50 MB</small>
           <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" onChange={selectFile} />
         </label>
+        {file && previewUrl && <div className="composer-media-preview"><img src={previewUrl} alt="Selected moment preview" /><div><strong>Ready to publish</strong><span>{file.name}</span></div><button type="button" onClick={() => setFile(null)} disabled={mutation.isPending}>Remove</button></div>}
         {fileError && <p className="composer-error">{fileError}</p>}
         <label className="composer-label">CAPTION
           <textarea value={caption} onChange={event => setCaption(event.target.value)} maxLength={1200} rows={4} placeholder="What is happening in this moment?" />

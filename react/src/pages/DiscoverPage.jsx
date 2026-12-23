@@ -20,12 +20,17 @@ export default function DiscoverPage({
   const searching = Boolean(search.trim())
 
   return <section className="discover-section">
-    <input className="search-input" value={search} onChange={event => onSearchChange(event.target.value)} placeholder="Search members or moments…" aria-label="Search members or moments" />
+    <div className="discover-search-wrap">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg>
+      <input className="search-input" value={search} onChange={event => onSearchChange(event.target.value)} placeholder="Search people or moments" aria-label="Search members or moments" />
+      {search && <button type="button" className="discover-search-clear" onClick={() => onSearchChange('')} aria-label="Clear search">×</button>}
+    </div>
     <section className="discover-results-group">
       <div className="discover-results-heading">
-        <h3>{searching ? 'Members' : 'Find members'}</h3>
-        <span>{people.length} {people.length === 1 ? 'member' : 'members'}</span>
+        <div><span className="eyebrow">{searching ? 'SEARCH RESULTS' : 'COMMUNITY'}</span><h3>{searching ? 'People' : 'Discover people'}</h3></div>
+        <span>{people.length.toLocaleString()} {people.length === 1 ? 'member' : 'members'}</span>
       </div>
+      {loading && people.length === 0 && <div className="discover-people-skeletons" aria-hidden="true">{[0, 1, 2].map(item => <div className="discover-person-skeleton" key={item}><span /><i /><b /></div>)}</div>}
       {people.map(person => {
         const name = person.display_name || person.username || 'Member'
         const following = followingIds.has(person.id)
@@ -35,7 +40,7 @@ export default function DiscoverPage({
             <span className="person-info"><strong>{name}</strong><span>{person.username ? `@${person.username}` : 'Hot-noodles member'}</span></span>
           </button>
           {person.bio && <p className="person-bio">{person.bio}</p>}
-          <button className={following ? 'button button-light' : 'button button-primary'} onClick={() => onToggleFollow(person.id)}>{following ? 'Following' : 'Follow'}</button>
+          <button type="button" className={following ? 'button button-light' : 'button button-primary'} onClick={() => onToggleFollow(person.id)}>{following ? 'Following' : 'Follow'}</button>
         </article>
       })}
       {!loading && people.length === 0 && (!searching || posts.length > 0) && <p className="discover-no-results">{searching ? 'No matching members.' : 'No members to show yet.'}</p>}
@@ -43,8 +48,8 @@ export default function DiscoverPage({
 
     {searching && <section className="discover-results-group discover-post-results">
       <div className="discover-results-heading">
-        <h3>Moments</h3>
-        <span>{posts.length} {posts.length === 1 ? 'moment' : 'moments'}</span>
+        <div><span className="eyebrow">COMMUNITY POSTS</span><h3>Moments</h3></div>
+        <span>{posts.length.toLocaleString()} {posts.length === 1 ? 'moment' : 'moments'}</span>
       </div>
       {posts.map(post => <PostCard
         key={post.id}

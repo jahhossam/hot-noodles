@@ -1,15 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { useDialogAccessibility } from '../hooks/useDialogAccessibility'
 
 export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClose }) {
   const [downloadState, setDownloadState] = useState('')
-  useEffect(() => {
-    function onKeyDown(event) {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  const dialogRef = useRef(null)
+  const closeButtonRef = useRef(null)
+  useDialogAccessibility({ dialogRef, onClose, initialFocusRef: closeButtonRef })
 
   async function downloadImage() {
     if (!imageUrl || downloadState === 'downloading') return
@@ -46,14 +43,14 @@ export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClos
     }
   }
 
-  return <div className="photo-viewer" role="dialog" aria-modal="true" aria-label="Photo viewer" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
+  return <div ref={dialogRef} tabIndex={-1} className="photo-viewer" role="dialog" aria-modal="true" aria-label="Photo viewer" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
     <div className="photo-viewer-toolbar">
       <span>{caption || 'Shared moment'}</span>
       <div>
         <button type="button" className="photo-viewer-download" onClick={downloadImage} disabled={downloadState === 'downloading'}>
           {downloadState === 'downloading' ? 'Preparing…' : downloadState === 'complete' ? 'Downloaded' : 'Download'}
         </button>
-        <button type="button" className="photo-viewer-close" onClick={onClose} aria-label="Close photo">×</button>
+        <button ref={closeButtonRef} type="button" className="photo-viewer-close" onClick={onClose} aria-label="Close photo">×</button>
       </div>
     </div>
     <div className="photo-viewer-stage">

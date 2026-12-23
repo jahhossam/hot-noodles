@@ -32,7 +32,7 @@ export default function AuthPage() {
         <input id="email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required />
         <label htmlFor="password">PASSWORD</label>
         <input id="password" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
-        <button className="button button-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         <p className="status" role="status">{status}</p>
       </form>
     </section>

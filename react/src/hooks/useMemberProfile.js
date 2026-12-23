@@ -31,6 +31,7 @@ export function useMemberProfile(viewerId, memberId) {
     queryKey: memberProfileKey(viewerId, memberId),
     queryFn: () => loadMemberProfile(viewerId, memberId),
     enabled: Boolean(viewerId && memberId),
+    retry: (failureCount, error) => error?.code !== 'PGRST116' && error?.message !== 'This profile is unavailable.' && failureCount < 2,
     staleTime: 15_000,
   })
 }

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Avatar } from './CommunityComponents'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
+import { useDialogAccessibility } from '../hooks/useDialogAccessibility'
 
 const AVATAR_TYPES = {
   'image/jpeg': 'jpg',
@@ -35,6 +36,7 @@ export default function ProfileSettingsModal({ onClose }) {
   const [avatarPreview, setAvatarPreview] = useState(profile?.avatar_url || '')
   const [removeAvatar, setRemoveAvatar] = useState(false)
   const [avatarError, setAvatarError] = useState('')
+  const dialogRef = useRef(null)
 
   useEffect(() => {
     if (!avatarFile) {
@@ -99,6 +101,8 @@ export default function ProfileSettingsModal({ onClose }) {
     onSuccess: onClose,
   })
 
+  useDialogAccessibility({ dialogRef, onClose, busy: mutation.isPending })
+
   function selectAvatar(event) {
     const selected = event.target.files?.[0] || null
     setAvatarError('')
@@ -117,7 +121,7 @@ export default function ProfileSettingsModal({ onClose }) {
   }
 
   return <div className="composer-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !mutation.isPending) onClose() }}>
-    <section className="composer-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-settings-title">
+    <section ref={dialogRef} tabIndex={-1} className="composer-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-settings-title">
       <header className="composer-header">
         <div><span className="eyebrow">YOUR ACCOUNT</span><h2 id="profile-settings-title">Edit profile</h2></div>
         <button className="button button-light" type="button" onClick={onClose} disabled={mutation.isPending}>Close</button>

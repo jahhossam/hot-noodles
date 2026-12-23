@@ -41,8 +41,15 @@ function MemberMoment({ moment, ownerView }) {
 
   return <article className="member-moment">
     {unlocked && imageUrl
-      ? <img src={imageUrl} alt="Open shared moment" loading="lazy" role="button" tabIndex={0} onClick={() => setViewerOpen(true)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewerOpen(true) } }} />
-      : <div className="member-moment-cover">{unlocked ? (imageError ? '◌' : '…') : '⌑'}</div>}
+      ? <button type="button" className="member-moment-media" onClick={() => setViewerOpen(true)} aria-label="Open moment">
+          <img src={imageUrl} alt="" loading="lazy" />
+          <span className="member-moment-open-hint">View</span>
+        </button>
+      : <div className={`member-moment-cover ${unlocked ? 'is-loading' : 'is-locked'}`}>
+          {unlocked
+            ? imageError ? <span className="member-moment-error">Image unavailable</span> : <span className="member-moment-loading" />
+            : <><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg><span>Locked moment</span></>}
+        </div>}
     {viewerOpen && imageUrl && <PhotoViewer imageUrl={imageUrl} mediaId={moment.media_id} postId={moment.id} caption={moment.caption} onClose={() => setViewerOpen(false)} />}
     <div className="member-moment-copy">
       <p>{moment.caption || 'Photo moment'}</p>
@@ -117,21 +124,26 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
   })
 
   return <section className="member-profile-page" aria-labelledby="member-profile-title">
-      <button className="button button-light member-profile-back" onClick={onClose}>← Back to community</button>
+      <button type="button" className="button button-light member-profile-back" onClick={onClose}>← Back to community</button>
       <div className="member-profile-page-card">
       <header className="member-profile-dialog-header">
-        <div><span className="eyebrow">HOT-NOODLES MEMBER</span><h1 id="member-profile-title">{data?.profile.display_name || data?.profile.username || 'Member profile'}</h1></div>
+        <div><span className="eyebrow">COMMUNITY PROFILE</span><h1 id="member-profile-title">Member profile</h1></div>
       </header>
       {isLoading && <p className="member-profile-message">Loading profile…</p>}
       {error && <p className="member-profile-message error-text">{error.message || 'Could not load this profile.'}</p>}
       {data && <>
-        <div className="member-profile-head">
-          <Avatar url={data.profile.avatar_url} name={data.profile.display_name || data.profile.username || 'Member'} large />
-          <div className="member-profile-identity">
-            <strong>{data.profile.display_name || data.profile.username || 'Member'}</strong>
-            <span>{data.profile.username ? `@${data.profile.username}` : 'Hot-noodles member'}</span>
-            {data.profile.bio && <p>{data.profile.bio}</p>}
+        <div className="member-profile-hero">
+          <div className="member-profile-head">
+            <Avatar url={data.profile.avatar_url} name={data.profile.display_name || data.profile.username || 'Member'} large />
+            <div className="member-profile-identity">
+              <strong>{data.profile.display_name || data.profile.username || 'Member'}</strong>
+              <span>{data.profile.username ? `@${data.profile.username}` : 'Hot-noodles member'}</span>
+            </div>
           </div>
+          {data.profile.bio && <p className="member-profile-bio">{data.profile.bio}</p>}
+          {memberId !== viewerId && <button type="button" className={data.isFollowing ? 'button button-light member-follow-button' : 'button button-primary member-follow-button'} disabled={followMutation.isPending} onClick={() => followMutation.mutate(data.isFollowing)}>
+            {followMutation.isPending ? 'Updating…' : data.isFollowing ? 'Following' : 'Follow'}
+          </button>}
         </div>
         <div className="member-profile-stats">
           <div className="member-profile-stat"><strong>{data.momentCount.toLocaleString()}</strong><span>Moments</span></div>
@@ -139,18 +151,18 @@ export default function MemberProfileModal({ memberId, viewerId, onClose }) {
           <div className="member-profile-stat"><strong>{data.followingCount.toLocaleString()}</strong><span>Following</span></div>
           <div className="member-profile-stat"><strong>{Number(data.totalBoosts || 0).toLocaleString()}</strong><span>Boosts received</span></div>
         </div>
-        {memberId !== viewerId && <button className={data.isFollowing ? 'button button-light member-follow-button' : 'button button-primary member-follow-button'} disabled={followMutation.isPending} onClick={() => followMutation.mutate(data.isFollowing)}>
-          {followMutation.isPending ? 'Updating…' : data.isFollowing ? 'Following' : 'Follow'}
-        </button>}
         {actionError && <p className="member-profile-message error-text">{actionError}</p>}
-        <h3 className="member-moments-heading">Published moments</h3>
+        <div className="member-moments-section-heading">
+          <div><span className="eyebrow">THE GALLERY</span><h3 className="member-moments-heading">Published moments</h3></div>
+          <span className="member-moments-count">{data.momentCount.toLocaleString()} total</span>
+        </div>
         <div className="member-moments">
           {moments.length
             ? moments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} />)
             : <p className="member-profile-message">No published moments yet.</p>}
         </div>
         {momentsError && <p className="member-profile-message error-text">{momentsError}</p>}
-        {hasMoreMoments && <button className="button button-light member-load-more" onClick={loadMoreMoments} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more moments'}</button>}
+        {hasMoreMoments && <button type="button" className="button button-light member-load-more" onClick={loadMoreMoments} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more moments'}</button>}
       </>}
       </div>
     </section>
