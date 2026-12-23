@@ -55,6 +55,7 @@ async function startGateway(port) {
       SUPABASE_AUTH_URL: "http://127.0.0.1:" + port,
       SUPABASE_PUBLISHABLE_KEY: publishableKey,
       PRIVATE_MEDIA_TEST_CREATOR_ID: creatorId,
+      PRIVATE_MEDIA_TEST_MEMBER_ID: memberId,
       MEDIA_FIXTURE_DIR: "",
     },
     stdio: ["ignore", "pipe", "pipe"],
