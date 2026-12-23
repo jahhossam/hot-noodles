@@ -364,7 +364,7 @@ export default function PostComposerModal({ userId, onClose }) {
           onProgress: setUploadProgress,
           onStage: stage => {
             setUploadStage(stage)
-            if (['Reconnecting to previous upload…', 'Starting resumable upload…', 'Uploading photo…', 'Connection interrupted — reconnecting…'].includes(stage)) setHasResumableUpload(true)
+            if (['Reconnecting to previous upload…', 'Uploading photo…', 'Connection interrupted — reconnecting…'].includes(stage)) setHasResumableUpload(true)
           },
           signal: controller.signal,
         })
