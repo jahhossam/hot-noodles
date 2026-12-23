@@ -82,6 +82,11 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
   const mediaRetryRef = useRef(0)
+  useEffect(() => {
+    mediaRetryRef.current = 0
+    setImageUrl('')
+    setImageError('')
+  }, [post.media_id])
   const [busyActions, setBusyActions] = useState({})
   const setActionBusy = (key, value) => setBusyActions(current => ({ ...current, [key]: value }))
   const isBusy = key => Boolean(busyActions[key])
