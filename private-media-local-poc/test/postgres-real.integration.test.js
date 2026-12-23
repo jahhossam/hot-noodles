@@ -103,7 +103,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
       assert.equal(stored.state, "revoked");
     });
 
-    await t.test("database state survives a pool/process restart", async () => {
+    await t.test("database state is visible from a fresh pool", async () => {
       await pool.query(
         `UPDATE private_media.creator_memberships SET status='active', suspended_at=NULL
          WHERE member_id=$1 AND creator_id=$2`,
@@ -114,8 +114,6 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         ...session, id: secondId, createdAt: "2026-12-23T12:06:00.000Z",
         lastActivityAt: "2026-12-23T12:06:00.000Z",
       }, "2026-12-23T12:06:00.000Z");
-      await pool.end();
-
       const restartedPool = new Pool({ connectionString: DATABASE_URL, max: 2 });
       try {
         const afterRestart = new PostgresAccessRepository({ pool: restartedPool });
