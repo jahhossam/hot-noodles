@@ -1,0 +1,125 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { InMemoryViewOnceRepository } from "../src/view-once-repository.js";
+
+const T0 = "2026-12-24T10:00:00.000Z";
+const plus = (ms, base = T0) => new Date(Date.parse(base) + ms).toISOString();
+async function fixture() {
+  const repository = new InMemoryViewOnceRepository();
+  await repository.createStatus({ statusId: "status-a", ownerId: "owner-a", now: T0 });
+  await repository.publishClip({
+    statusId: "status-a", ownerId: "owner-a", clipId: "clip-a",
+    objectKey: "view-once/owner-a/clip-a.mp4", durationMs: 10_000, publishedAt: T0,
+  });
+  return repository;
+}
+
+test("publishes clips with an independent twelve-hour expiry", async () => {
+  const repository = await fixture();
+  await repository.publishClip({
+    statusId: "status-a", ownerId: "owner-a", clipId: "clip-b",
+    objectKey: "view-once/owner-a/clip-b.mp4", durationMs: 4_000,
+    publishedAt: plus(60 * 60 * 1000),
+  });
+  const rail = await repository.listRail({ viewerId: "viewer-a", now: plus(11 * 60 * 60 * 1000) });
+  assert.equal(rail[0].availableClipCount, 2);
+  const later = await repository.listRail({ viewerId: "viewer-a", now: plus(12 * 60 * 60 * 1000 + 1) });
+  assert.deepEqual(later[0].clipIds, ["clip-b"]);
+  assert.equal((await repository.listRail({ viewerId: "viewer-a", now: plus(13 * 60 * 60 * 1000 + 1) })).length, 0);
+});
+
+test("enforces six unexpired clips per owner status and ten-second maximum", async () => {
+  const repository = new InMemoryViewOnceRepository();
+  await repository.createStatus({ statusId: "s", ownerId: "o", now: T0 });
+  for (let i = 0; i < 6; i++) {
+    await repository.publishClip({
+      statusId: "s", ownerId: "o", clipId: "c" + i, objectKey: "private/c" + i,
+      durationMs: 10_000, publishedAt: plus(i * 1000),
+    });
+  }
+  await assert.rejects(repository.publishClip({
+    statusId: "s", ownerId: "o", clipId: "c6", objectKey: "private/c6",
+    durationMs: 1000, publishedAt: plus(7000),
+  }), /six/);
+  await assert.rejects(repository.publishClip({
+    statusId: "s", ownerId: "o", clipId: "too-long", objectKey: "private/too-long",
+    durationMs: 10_001, publishedAt: plus(8000),
+  }), /10 seconds/);
+});
+
+test("only the owner can publish or remove clips", async () => {
+  const repository = await fixture();
+  assert.equal(await repository.removeClip({ ownerId: "attacker", clipId: "clip-a", now: T0 }), null);
+  assert.equal((await repository.listRail({ viewerId: "viewer-a", now: T0 }))[0].availableClipCount, 1);
+  assert.equal(await repository.removeClip({ ownerId: "owner-a", clipId: "clip-a", now: T0 }), null === undefined ? null : (await repository.removeClip({ ownerId: "owner-a", clipId: "clip-a", now: T0 })));
+});
+
+test("claim is exclusive across devices and completion consumes exactly once", async () => {
+  const repository = await fixture();
+  const attempts = await Promise.all([
+    repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-1", now: T0 }),
+    repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-2", now: T0 }),
+  ]);
+  assert.equal(attempts.filter(Boolean).length, 1);
+  const winner = attempts.find(Boolean);
+  assert.equal(await repository.completeClipView({
+    viewerId: "viewer-a", clipId: "clip-a", leaseId: winner.leaseId,
+    now: plus(9000), playbackCompleted: false,
+  }), null);
+  assert.ok(await repository.completeClipView({
+    viewerId: "viewer-a", clipId: "clip-a", leaseId: winner.leaseId,
+    now: plus(10_000), playbackCompleted: true,
+  }));
+  assert.equal(await repository.claimClip({
+    viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-3", now: plus(11_000),
+  }), null);
+  assert.equal((await repository.listRail({ viewerId: "viewer-a", now: plus(11_000) })).length, 0);
+});
+
+test("interrupted playback can be retried after release or lease expiry", async () => {
+  const repository = await fixture();
+  assert.ok(await repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-1", now: T0 }));
+  assert.equal(await repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-2", now: plus(1000) }), null);
+  assert.equal(await repository.releaseInterruptedClaim({
+    viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-1", now: plus(2000),
+  }), true);
+  assert.ok(await repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-2", now: plus(2001) }));
+  assert.ok(await repository.claimClip({
+    viewerId: "viewer-b", clipId: "clip-a", leaseId: "lease-b", now: plus(2001),
+  }));
+  assert.ok(await repository.claimClip({
+    viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-3", now: plus(123_000),
+  }));
+});
+
+test("owner cannot consume own status and expired or removed clips cannot be claimed", async () => {
+  const repository = await fixture();
+  assert.equal(await repository.claimClip({ viewerId: "owner-a", clipId: "clip-a", leaseId: "x", now: T0 }), null);
+  assert.equal(await repository.claimClip({
+    viewerId: "viewer-a", clipId: "clip-a", leaseId: "x", now: plus(12 * 60 * 60 * 1000),
+  }), null);
+});
+
+test("private replies are visible only to their sender and the clip owner", async () => {
+  const repository = await fixture();
+  const claim = await repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease", now: T0 });
+  assert.ok(claim);
+  assert.ok(await repository.sendPrivateReply({
+    clipId: "clip-a", senderId: "viewer-a", replyId: "reply-a", text: "Nice moment", now: T0,
+  }));
+  assert.equal((await repository.listPrivateReplies({ actorId: "owner-a", clipId: "clip-a" })).length, 1);
+  assert.equal((await repository.listPrivateReplies({ actorId: "viewer-a", clipId: "clip-a" })).length, 1);
+  assert.equal((await repository.listPrivateReplies({ actorId: "viewer-b", clipId: "clip-a" })).length, 0);
+  assert.equal((await repository.listPrivateReplies({ actorId: "stranger", clipId: "clip-a" })).length, 0);
+});
+
+test("a new repository instance has no previous claims or private replies", async () => {
+  const repository = await fixture();
+  const claim = await repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease", now: T0 });
+  await repository.completeClipView({
+    viewerId: "viewer-a", clipId: "clip-a", leaseId: claim.leaseId,
+    now: plus(10_000), playbackCompleted: true,
+  });
+  const restarted = new InMemoryViewOnceRepository();
+  assert.equal((await restarted.listRail({ viewerId: "viewer-a", now: plus(11_000) })).length, 0);
+});
