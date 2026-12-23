@@ -56,7 +56,7 @@ function uploadResumeKey(userId, file) {
 function readResume(key) {
   try {
     const value = JSON.parse(localStorage.getItem(key) || 'null')
-    if (!value || Date.now() - value.createdAt > 23 * 60 * 60 * 1000) {
+    if (!value?.uploadUrl || !value?.prepared?.bucket || !value?.prepared?.object_key || !Number.isFinite(value.createdAt) || Date.now() - value.createdAt > 23 * 60 * 60 * 1000) {
       localStorage.removeItem(key)
       return null
     }
@@ -77,7 +77,7 @@ function clearResume(key) {
 }
 
 function encodeTusMetadata(value) {
-  return btoa(unescape(encodeURIComponent(value)))
+  return btoa(value)
 }
 
 function requestTusOffset(uploadUrl) {
