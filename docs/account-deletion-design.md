@@ -311,3 +311,14 @@ The audit also confirmed that the live public schema currently has 12 applicatio
 The repository config now explicitly enables JWT verification for all five user-facing Edge Functions. The rollout checklist and media-cleanup runbook now include all four staged migrations and require the cleanup function to be active before the React cleanup queue is released.
 
 These are static source and read-only schema findings only. No migrations were applied, no functions deployed, and no tests run.
+
+
+### Exclusive deletion-attempt lease (staged 2026-12-23)
+
+The full-PR review also identified that two devices could submit account deletion concurrently. Both requests could pass the initial lock check, and a blocked request could otherwise release the durable lock while another request was already cleaning up.
+
+The reservation migration now adds `attempt_token` and `attempt_expires_at` to `account_deletion_locks`. Once the upload-drain deadline has elapsed, `begin_account_deletion` claims a 15-minute processing lease under the same profile-row lock. Only the request receiving that token may enter destructive cleanup. Other requests receive a pending response with the active lease expiry.
+
+Blocked-request lock release is now fenced by the exact attempt token. A stale request cannot release a lock after another retry has claimed a newer lease. If an invocation terminates unexpectedly, the lease expires and a later request can safely resume. The durable account lock remains in place during retryable failures.
+
+The lease is not a test-proven guarantee yet. Concurrency tests must cover simultaneous requests, stale-token release, lease expiry after a crashed invocation, and cleanup longer than one bounded request.
