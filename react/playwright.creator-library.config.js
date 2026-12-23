@@ -41,7 +41,7 @@ export default defineConfig({
       env: {
         VITE_BASE_PATH: '/',
         VITE_SUPABASE_URL: 'https://uqtrujlkxkvercdcdwml.supabase.co',
-        VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_creator_library_test_key',
+        VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_integration_key',
         VITE_CREATOR_LIBRARY_LOCAL_MOCK: 'true',
         VITE_CREATOR_LIBRARY_SUPABASE_AUTH: 'true',
       },
