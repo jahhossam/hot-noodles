@@ -295,6 +295,7 @@ These items are intentionally postponed until the dedicated administrator consol
 - [x] Prepare deterministic synthetic private-media fixtures and expected authorization scenarios in [Private Media — Deterministic Fixtures and Authorization Scenarios](private-media-deterministic-fixtures-and-authorization-scenarios.md), with machine-readable inputs in `fixtures/private-media-fixtures.json`. These are specifications only; no tests were run and no production data was used.
 
 - [x] Prepare the isolated private-media PoC execution procedure and measurable Android playback, Range, authorization, revocation, security and cost acceptance criteria in [Private Media PoC — Execution Procedure](private-media-poc-execution-procedure.md). This is preparation only; execution requires separate owner authorization and a safe isolated environment.
+- [x] Assess zero-cost isolation options for the private-media PoC; no dedicated isolated Hot-noodles project is currently verified. See [Private Media PoC — Zero-Cost Environment Assessment](private-media-poc-zero-cost-environment-assessment.md). No project, branch or test infrastructure was created.
 
 ## Phase 7 — Private creator video library ("Download my private videos")
 
