@@ -2,7 +2,7 @@
 
 **Status:** Proposed design; not implemented or approved for production  
 **Scope:** Ephemeral video status only. Ordinary Home, Following, Discover and Saved feeds remain photo-only.  
-**Parent roadmap:** Phase 6  
+**Parent roadmap:** Phase 8  
 **Dependencies:** Existing authentication/profile access; separately approved media delivery; Phase 3 boost-accounting design before status boosts are enabled.
 
 ## 1. Product invariants
@@ -96,6 +96,52 @@ Evaluate two candidate paths with a proof-of-concept before choosing:
 The design review must compare Android Chrome/PWA playback reliability and seeking; range requests, buffering, startup latency and mobile-network interruption; concurrent viewers, bandwidth cost and regional latency; expiry enforcement, revocation and deletion guarantees; and whether infrastructure logs, CDN caches, backups or crash tooling can retain media or access tokens.
 
 No media provider or storage architecture is selected by this document. If reliable delivery cannot meet retention requirements, do not ship View Once until a safe delivery path exists.
+
+
+## 5A. Media-delivery feasibility findings (research, December 2026)
+
+### Telegram Bot API — rejected for live playback
+
+Telegram remains a possible private archive/origin experiment, but the standard hosted Bot API is not approved as the View Once playback origin:
+
+- The official Bot API currently documents a 20 MB maximum for bot downloads through `getFile`.
+- Standard bot uploads are documented up to 50 MB for video/document payloads.
+- A `getFile` download URL is guaranteed valid for at least one hour. It is a bearer-style URL containing the bot token in its path and is not a short, viewer-bound grant.
+- Telegram's self-hosted Bot API server documents unlimited downloads and uploads up to 2,000 MB, but requires us to operate additional infrastructure. It does not itself provide per-viewer claim checks, immediate revocation, or View Once semantics.
+
+Therefore: do not expose Telegram file URLs to clients, and do not use Telegram as the live playback endpoint. Reconsider it only as a private archive/origin if a separately operated gateway can securely mediate every access and the proof-of-concept demonstrates reliable deletion and delivery.
+
+### Supabase Storage — viable proof-of-concept candidate, not yet approved
+
+Current Supabase documentation confirms:
+- Private buckets enforce access control through Storage RLS for downloads.
+- Storage supports HTTP byte-range requests (206 Partial Content), which is necessary for media seeking/streaming.
+- Signed URLs are not suitable for strict View Once revocation: individual signed URLs cannot be revoked; CDN cache behavior can outlive token expiry, and object deletion/cache invalidation can take up to 60 seconds to propagate.
+
+Candidate experiment:
+1. Keep status media in a dedicated private bucket, never a public bucket.
+2. Do not issue Storage signed URLs. Use authenticated requests with the viewer's Supabase access token.
+3. Add a Storage RLS policy that permits a media-object read only when the authenticated viewer owns a currently valid, unconsumed claim for that exact clip and the clip remains published and unexpired. The claim check must be server-authoritative; no client metadata can grant access.
+4. Fetch only the selected clip after the claim succeeds. For the initial short-clip proof-of-concept, test a bounded authenticated fetch into a memory-backed Blob URL, then revoke the Blob URL and abort outstanding requests when the viewer closes or loses access. Do not persist the Blob or place it in a service-worker/offline cache.
+5. Test authenticated range requests separately. If native video playback requires a URL without an Authorization header, do not replace the design with a long-lived signed URL; evaluate a narrowly scoped gateway instead.
+6. Set and verify no-store/no-cache behavior at the object response, browser, service-worker and any proxy layer. Confirm actual response headers and CDN behavior rather than assuming request headers alone control every cache.
+7. Treat full delivery to a browser as disclosure of the media bytes to that device. Revoking access can stop future authorized requests, but cannot erase bytes already received or prevent a modified client from copying them.
+
+This approach is a proof-of-concept, not a guarantee against screenshots, screen recording, devtools, memory extraction or external cameras.
+
+### Supabase plan and processing constraints
+
+The connected project is currently on the Free plan. Current published limits list 1 GB Storage and 10 GB bandwidth/egress (5 GB cached plus 5 GB uncached). These are small pilot quotas, not a basis for assuming high-volume video delivery will remain free.
+
+Hosted Edge Functions currently list 256 MB memory, 2 seconds CPU time, and a 150-second wall-clock limit on the Free plan. They are appropriate for short authorization/control operations, not a dependable general-purpose video transcoding pipeline or a high-throughput long-lived media proxy. Video validation/transcoding must be proven with a suitable managed processor or a separately operated worker before implementation. Do not attempt to run FFmpeg-style processing inside a request handler.
+
+### Decision status
+
+- **Rejected:** Telegram hosted Bot API as the direct View Once playback origin.
+- **Candidate for proof-of-concept:** Supabase private Storage + authenticated viewer/claim RLS + short-lived in-memory client delivery.
+- **Not approved:** Supabase signed URLs as View Once grants; public buckets; a direct Telegram download URL; an Edge Function acting as a general video proxy/transcoder.
+- **Open proof-of-concept gates:** Android Chrome playback and seeking; authenticated Range behavior; RLS evaluation on every request; cache headers and CDN behavior; abort/reconnect; concurrent claims; measured clip sizes and mobile-network startup; storage/egress cost; prompt expiry/deletion; trusted server-side duration/codec validation.
+- No provider is selected for production until those gates are demonstrated. Testing of the live app remains postponed; this is a future isolated media proof-of-concept, not a request to run the deferred product test suite.
 
 ## 6. Security and privacy controls
 
