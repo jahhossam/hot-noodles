@@ -20,8 +20,8 @@ This checklist is a release gate. The account-deletion UI, migrations, and Edge 
 Do not split this sequence across an exposed release.
 
 1. Apply the reviewed database migrations in timestamp order:
-   - `20261223140000_account_deletion_lock.sql`
-   - `20261223150000_profiles_auth_user_cascade.sql`
+   - `20261223130000_profiles_auth_user_cascade.sql` (first: establishes the Auth-to-profile cascade)
+   - `20261223140000_account_deletion_lock.sql` (second: installs the deletion lock and write guards)
 2. Deploy the staged lock-aware `media-upload-url` function with platform JWT verification enabled.
 3. Deploy the staged lock-aware `media-finalize` function with platform JWT verification enabled.
 4. Verify both deployed function versions and their JWT settings.
