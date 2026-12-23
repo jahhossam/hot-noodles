@@ -12,6 +12,10 @@ create table if not exists private.media_upload_reservations (
     check (expires_at > created_at)
 );
 
+-- Defense in depth: this private table remains service-role-only, but RLS
+-- protects it if schema usage or table grants change in the future.
+alter table private.media_upload_reservations enable row level security;
+
 create index if not exists media_upload_reservations_user_expiry_idx
   on private.media_upload_reservations (user_id, expires_at desc);
 
