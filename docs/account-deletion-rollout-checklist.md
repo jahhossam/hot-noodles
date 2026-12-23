@@ -45,6 +45,7 @@ The lock-aware media functions must be live before the account-deletion endpoint
 - [ ] Every authenticated write policy calls the volatile `private.account_can_write` function, which takes the profile row lock shared with deletion start; verify no direct write path bypasses it.
 - [ ] Direct avatar Storage INSERT/UPDATE/DELETE RLS checks acquire the same profile-row lock as deletion start, so an in-flight avatar write serializes before or after the deletion lock.
 - [ ] Concurrent ordinary table writes and deletion start are serialized by `private.account_can_write`; verify every writable table and SECURITY DEFINER write function is covered.
+- [ ] Two simultaneous deletion requests cannot both claim the destructive phase; verify the 15-minute attempt lease, stale-token fencing, and safe retry after lease expiry.
 - [ ] Concurrent upload-token issuance and deletion-lock creation are serialized: if deletion wins before token confirmation, the Edge Function must not return the token; if confirmation wins, deletion must wait through the confirmed reservation expiry.
 - [ ] Direct profile-avatar Storage writes serialize with deletion start through `private.account_can_write_storage`.
 - [ ] A signed upload URL or resumable upload started before lock cannot leave an orphan object after the final cleanup/reconciliation.
@@ -73,7 +74,7 @@ The lock-aware media functions must be live before the account-deletion endpoint
 - Existing live `media-upload-url`: version 1, JWT verification enabled, no deletion-lock check.
 - Existing live `media-finalize`: version 2, JWT verification disabled, no deletion-lock check.
 - Existing live `account-delete`: not deployed.
-- Upload reservation protocol: staged in `20261223160000_media_upload_reservations.sql` and wired into `media-upload-url` and `account-delete`; concurrency tests remain mandatory before activation.
+- Upload reservation and exclusive deletion-attempt lease: staged in `20261223160000_media_upload_reservations.sql` and wired into `media-upload-url` and `account-delete`; concurrency tests remain mandatory before activation.
 - Recovery hardening: blocked requests now verify lock release before reporting that deletion was safely cancelled.
 - Tests: deferred by owner; none run as part of this review.
 - Production UI: not released from this draft PR.
