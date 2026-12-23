@@ -1,0 +1,45 @@
+export const FIXED_NOW = new Date("2026-12-23T12:00:00.000Z");
+
+export const identities = new Set([
+  "owner-1",
+  "member-1",
+  "non-member-1",
+  "owner-2",
+]);
+
+function syntheticBytes(seed, length = 64 * 1024) {
+  const bytes = Buffer.alloc(length);
+  const seedBytes = Buffer.from(seed, "utf8");
+  for (let i = 0; i < length; i += 1) {
+    bytes[i] = seedBytes[i % seedBytes.length] ^ (i % 251);
+  }
+  return bytes;
+}
+
+export const assets = [
+  {
+    id: "clip-a",
+    product: "view_once",
+    ownerId: "owner-1",
+    publishedAt: new Date("2026-12-23T11:00:00.000Z"),
+    expiresAt: new Date("2026-12-23T23:00:00.000Z"),
+    removedAt: null,
+    contentType: "application/octet-stream",
+    bytes: syntheticBytes("synthetic-view-once-clip-a"),
+  },
+  {
+    id: "library-video-a",
+    product: "creator_library",
+    ownerId: "owner-1",
+    publishedAt: new Date("2026-12-20T10:00:00.000Z"),
+    expiresAt: null,
+    removedAt: null,
+    downloadsEnabled: false,
+    contentType: "application/octet-stream",
+    bytes: syntheticBytes("synthetic-creator-library-video-a", 256 * 1024),
+  },
+];
+
+export const memberships = new Set([
+  "member-1:owner-1",
+]);
