@@ -19,7 +19,7 @@ test('local Creator Library uses a path-scoped HttpOnly cookie for native media 
   expect(mediaRequestSeen.headers()['x-demo-user']).toBeUndefined()
 
   await expect.poll(async () => {
-    const cookies = await context.cookies('http://127.0.0.1:4173')
+    const cookies = await context.cookies()
     return cookies.some(cookie =>
       cookie.name === 'hn_playback' &&
       cookie.httpOnly &&
@@ -27,7 +27,7 @@ test('local Creator Library uses a path-scoped HttpOnly cookie for native media 
       cookie.path.startsWith('/media/library/library-video-a/sessions/'))
   }).toBe(true)
 
-  const cookies = await context.cookies('http://127.0.0.1:4173')
+  const cookies = await context.cookies()
   const playbackCookie = cookies.find(cookie => cookie.name === 'hn_playback')
   expect(playbackCookie).toBeTruthy()
   expect(await page.evaluate(() => document.cookie)).not.toContain('hn_playback')
@@ -51,7 +51,10 @@ test('local Creator Library uses a path-scoped HttpOnly cookie for native media 
   expect(denied).toBe(403)
 })
 
-test('local Creator Library route is not required for the production app', async ({ page }) => {
+test('local Creator Library remains usable at a mobile viewport without horizontal overflow', async ({ page }) => {
   await page.goto('/#/__local/creator-library/owner-1')
   await expect(page.getByRole('heading', { name: 'Creator Library' })).toBeVisible()
+  await expect(page.getByText('Private sample lesson')).toBeVisible()
+  const dimensions = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth }))
+  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.width)
 })
