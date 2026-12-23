@@ -667,3 +667,25 @@
 .photo-viewer-nav:disabled { opacity: .28; cursor: default; }
 .photo-viewer-nav:focus-visible { outline: 2px solid white; outline-offset: 3px; }
 @media (max-width: 600px) { .photo-viewer-nav { width: 37px; height: 46px; font-size: 30px; } .photo-viewer-prev { left: 7px; } .photo-viewer-next { right: 7px; } }
+
+
+/* Social actions and comments within the profile photo viewer. */
+.photo-viewer-social { width: min(100%, 760px); max-height: 34vh; overflow-y: auto; padding: 12px 18px 18px; border-top: 1px solid rgb(255 255 255 / 13%); color: white; background: rgb(12 12 12 / 96%); }
+.photo-viewer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; padding-bottom: 11px; }
+.photo-viewer-actions button { min-height: 34px; border: 1px solid rgb(255 255 255 / 22%); border-radius: 999px; padding: 0 13px; background: rgb(255 255 255 / 9%); color: white; font: 650 12px var(--hn-font-body); cursor: pointer; }
+.photo-viewer-actions button.is-liked { color: #ff6680; border-color: #ff6680; }
+.photo-viewer-actions button:disabled { opacity: .55; cursor: wait; }
+.photo-viewer-actions > span { color: rgb(255 255 255 / 67%); font-size: 11px; }
+.photo-viewer-comments { display: grid; gap: 8px; }
+.photo-viewer-comments h3 { margin: 0; font-size: 12px; }
+.photo-viewer-comments > p { margin: 0; color: rgb(255 255 255 / 65%); font-size: 11px; }
+.photo-viewer-comment { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid rgb(255 255 255 / 10%); }
+.photo-viewer-comment > span { min-width: 0; display: grid; gap: 3px; }
+.photo-viewer-comment strong { font-size: 11px; }
+.photo-viewer-comment small { color: rgb(255 255 255 / 78%); font-size: 12px; overflow-wrap: anywhere; }
+.photo-viewer-comment button { flex: 0 0 auto; border: 0; background: transparent; color: #ff9aa9; font-size: 10px; cursor: pointer; }
+.photo-viewer-comments form { display: flex; gap: 8px; margin-top: 4px; }
+.photo-viewer-comments input { min-width: 0; flex: 1; min-height: 38px; border: 1px solid rgb(255 255 255 / 20%); border-radius: 10px; padding: 0 11px; background: rgb(255 255 255 / 9%); color: white; font: 12px var(--hn-font-body); }
+.photo-viewer-comments form button { border: 0; border-radius: 10px; padding: 0 14px; background: var(--hn-brand); color: white; font-weight: 700; cursor: pointer; }
+.photo-viewer-comments form button:disabled { opacity: .5; cursor: default; }
+@media (max-width: 600px) { .photo-viewer-social { padding: 10px 12px 14px; max-height: 38vh; } .photo-viewer-actions { gap: 7px; } }
