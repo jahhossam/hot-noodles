@@ -50,6 +50,12 @@
 - The staged PR #7 update also makes Escape return from a member profile to its originating section, with the same safe fallback as the Back control. Nested modal dialogs retain priority because their shared dialog handler captures Escape first.
 - Browser Back remains available through normal router history.
 
+**Settings entry point — staged in draft PR #7**
+- A dedicated `/settings` route is now staged.
+- Desktop users can reach it from the sidebar; mobile users can reach it from the account menu.
+- The initial page exposes profile identity, Edit profile and Sign out. It is intentionally not presented as a complete preferences centre; appearance, privacy, security and notification settings remain future work.
+- Not yet available in production because PR #7 remains draft and unmerged.
+
 **Other navigation gaps**
 - There is no dedicated settings centre or settings route.
 - Profile settings are only launched by the header Edit Profile button.
