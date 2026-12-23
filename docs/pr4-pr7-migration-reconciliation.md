@@ -154,7 +154,7 @@ The eight overlapping React files now have a separate [file-by-file integration 
 - No database writes or schema changes were made during this reconciliation.
 - No manual tests or builds were run. Automated GitHub Actions were triggered unintentionally by updates to PR #4/#7: both React build checks succeeded, PR #4 navigation E2E succeeded, and PR #7 navigation E2E failed. Do not rerun or investigate until testing is explicitly reopened. See the four workflow runs linked in the shared React integration map.
 - No Edge Functions deployed; no Storage bucket/policy changes made.
-- Integration branch `integration/pr4-pr7-reconciled` currently points to `209b5ed0ea086afc19c964581f8dc34c57943276`; primary PR4/PR7 integration merge is `523ef0da218e3d9de70d93a3697147629c1d7f29`. The latest PR4 checklist-only correction is included; no integration PR has been opened.
+- Integration branch `integration/pr4-pr7-reconciled` currently points to `49e12ef64727f7c36c545a27c193a63abebea6b7`; primary PR4/PR7 integration merge is `523ef0da218e3d9de70d93a3697147629c1d7f29`. Source-review remediation is staged on this branch; no integration PR has been opened.
 - No PR merged or production deployment performed.
 - Verification badges and admin issuance/review remain deferred.
 - Payments, membership sales, earnings, payouts, wallets and boost-token economy remain deferred.
@@ -172,3 +172,8 @@ The eight overlapping React files now have a separate [file-by-file integration 
 ## Combined integration source review
 
 A source-only review of `integration/pr4-pr7-reconciled` found release blockers involving SECURITY DEFINER write RPCs bypassing the account-deletion lock, the new `profile-banners` bucket missing from account deletion, widened `private` schema privileges, anonymous view/table privilege mismatch, and deletion-worker lease fencing. See [PR #4 / PR #7 integration source review](pr4-pr7-integration-source-review.md) for evidence, affected functions and remediation sequence. No source changes or tests were made during this review.
+
+
+## Source-review remediation status
+
+The initial source review and the staged corrections are recorded in [PR #4 / PR #7 integration source review](pr4-pr7-integration-source-review.md). Current integration HEAD is `49e12ef64727f7c36c545a27c193a63abebea6b7`. The account-deletion lock checks, banner-bucket cleanup, explicit private-function ACLs, invoker-safe anonymous boost totals, and worker-lease renewal are staged in source only. No SQL, tests, builds, deployments or production changes have been run.
