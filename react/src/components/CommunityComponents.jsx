@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { usePostComments, useAddPostComment, useDeletePostComment } from '../hooks/usePostComments'
 import PhotoViewer from './PhotoViewer'
 import PostManagementDialog from './PostManagementDialog'
 
-export function Avatar({ url, name = 'Member', large = false }) {
+export const Avatar = memo(function Avatar({ url, name = 'Member', large = false }) {
   return <div className={large ? 'avatar avatar-large' : 'avatar'}>
     {url ? <img src={url} alt="" loading="lazy" decoding="async" /> : (name.trim().slice(0, 1).toUpperCase() || 'H')}
   </div>
-}
+})
 
 async function edge(name, body) {
   const { data: { session } } = await supabase.auth.getSession()
@@ -28,7 +28,7 @@ async function edge(name, body) {
 }
 
 
-export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile, onEditCaption, onEditBoostTarget, onDeletePost }) {
+const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, saved, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile, onEditCaption, onEditBoostTarget, onDeletePost }) {
   const cardRef = useRef(null)
   const [mediaNearViewport, setMediaNearViewport] = useState(false)
   const [imageUrl, setImageUrl] = useState('')
@@ -216,7 +216,15 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
       {commentStatus && <p className="comment-status">{commentStatus}</p>}
     </section>}
   </article>
-}
+}, (previous, next) =>
+  previous.post === next.post &&
+  previous.currentUserId === next.currentUserId &&
+  previous.liked === next.liked &&
+  previous.saved === next.saved &&
+  previous.onOpenProfile === next.onOpenProfile
+)
+
+export const PostCard = PostCardComponent
 
 export function EmptyState({ title, children }) {
   return <div className="empty-state">
