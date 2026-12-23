@@ -47,11 +47,11 @@ jobs:
             sudo apt-get update
             sudo apt-get install --yes ffmpeg
           fi
-      - name: Run local authorization and HTTP tests
-        run: node --test
-        working-directory: private-media-local-poc
       - name: Install pinned PostgreSQL test driver
         run: npm install --no-save pg@8.16.3
+        working-directory: private-media-local-poc
+      - name: Run local authorization and HTTP tests
+        run: node --test
         working-directory: private-media-local-poc
       - name: Run adapter against real PostgreSQL 17
         run: node --test test/postgres-real.integration.test.js
