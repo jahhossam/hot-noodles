@@ -4,7 +4,7 @@ import { HttpError } from "./policy.js";
 export async function sendMedia(request, response, asset, { storage, attachment = false } = {}) {
   const metadata = await storage.getObjectMetadata(asset.objectKey);
   if (!metadata || metadata.size < 1) {
-    throw Object.assign(new Error("Media object not found."), { status: 404 });
+    throw new HttpError(404, "Media object not found.");
   }
 
   let range;
