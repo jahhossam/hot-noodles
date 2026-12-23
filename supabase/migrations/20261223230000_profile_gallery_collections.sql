@@ -111,6 +111,7 @@ declare
   v_profile_id uuid;
 begin
   if v_user_id is null then raise exception 'Authentication required' using errcode = '42501'; end if;
+  perform 1 from public.profiles where id = v_user_id for update;
   select profile_id into v_profile_id from public.profile_collections where id = p_collection_id for update;
   if v_profile_id is distinct from v_user_id then raise exception 'Collection not found or not owned by you' using errcode = '42501'; end if;
   delete from public.profile_collections where id = p_collection_id and profile_id = v_user_id;
@@ -187,9 +188,8 @@ declare
   v_user_id uuid := (select auth.uid());
 begin
   if v_user_id is null then raise exception 'Authentication required' using errcode = '42501'; end if;
-  if not exists (select 1 from public.profile_collections where id = p_collection_id and profile_id = v_user_id for update) then
-    raise exception 'Collection not found or not owned by you' using errcode = '42501';
-  end if;
+  perform 1 from public.profile_collections where id = p_collection_id and profile_id = v_user_id for update;
+  if not found then raise exception 'Collection not found or not owned by you' using errcode = '42501'; end if;
   delete from public.profile_collection_posts where collection_id = p_collection_id and post_id = p_post_id;
   if not found then return false; end if;
 
