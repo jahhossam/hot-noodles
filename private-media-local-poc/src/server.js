@@ -236,7 +236,7 @@ async function handle(request, response) {
     }
 
 
-    const publicLibraryMatch = request.method === "GET" ? /^\\/api\\/creators\\/([^/]+)\\/library$/.exec(url.pathname) : null;
+    const publicLibraryMatch = request.method === "GET" ? /^\/api\/creators\/([^/]+)\/library$/.exec(url.pathname) : null;
     if (publicLibraryMatch) {
       const creatorId = decodeURIComponent(publicLibraryMatch[1]);
       const creator = creatorProfiles.get(creatorId);
@@ -255,7 +255,7 @@ async function handle(request, response) {
       });
     }
 
-    const catalogueMatch = request.method === "GET" ? /^\\/api\\/creators\\/([^/]+)\\/library\\/catalogue$/.exec(url.pathname) : null;
+    const catalogueMatch = request.method === "GET" ? /^\/api\/creators\/([^/]+)\/library\/catalogue$/.exec(url.pathname) : null;
     if (catalogueMatch) {
       const actor = resolveDemoActor(request);
       const creatorId = decodeURIComponent(catalogueMatch[1]);
@@ -541,7 +541,7 @@ async function handle(request, response) {
       }
 
 
-      const thumbnailMatch = /^\\/media\\/library\\/([^/]+)\\/thumbnail$/.exec(url.pathname);
+      const thumbnailMatch = /^\/media\/library\/([^/]+)\/thumbnail$/.exec(url.pathname);
       if (thumbnailMatch) {
         const actor = resolveDemoActor(request);
         const assetId = decodeURIComponent(thumbnailMatch[1]);
