@@ -27,6 +27,25 @@ npm test
 
 The suite starts its own local mock process on port 4187 and uses synthetic data only. No external services or credentials are required.
 
+## Generate real synthetic video fixtures
+
+The HTTP mock still uses synthetic bytes and does not decode video. To prepare actual, playable files for a later local FFmpeg/gateway experiment, install FFmpeg with FFprobe and run:
+
+```sh
+cd private-media-local-poc
+npm run fixtures:media
+```
+
+The script writes four files to `.generated-media-fixtures/`:
+- 4-second 720p landscape H.264/AAC sample;
+- 4-second 720p portrait H.264/AAC sample;
+- 4-second 360p silent H.264 sample;
+- deliberately invalid MP4 payload for rejection tests.
+
+It also writes a SHA-256/size/probe manifest. The clips are generated from FFmpeg test patterns and tones; they contain no user footage or copyrighted media. Generated binaries are local test artifacts and must not be committed or uploaded to production Storage. The corpus is for codec/container/probe/thumbnail/transcode experiments only; it does not test real network playback, Supabase, Android devices or authorization.
+
+The provisional Creator Library PoC profile is documented in `docs/creator-library-media-processing-pipeline.md`. These limits are temporary test assumptions, not final product policy.
+
 ## Important limitations
 
 - Uses in-memory synthetic byte fixtures only. Returned bytes are **not playable video files**; they model HTTP response and Range behavior.
