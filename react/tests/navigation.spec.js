@@ -208,7 +208,7 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
 
   // Follow in Discover, consume the result in Following, then unfollow from the member profile.
   await page.getByRole('button', { name: 'Follow', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Following', exact: true }).last()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Following', exact: true }).last()).toHaveText('Following')
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Following', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/following')
   await expect(page.getByRole('button', { name: "Open Maya's profile" })).toBeVisible()
