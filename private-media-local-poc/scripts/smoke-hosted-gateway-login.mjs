@@ -21,7 +21,7 @@ if (!rootCertificate || !rootCertificate.includes("-----BEGIN CERTIFICATE-----")
 
 // Build the connection from individual URL fields. node-postgres replaces
 // the supplied ssl object when SSL parameters are parsed from connectionString.
-const database = decodeURIComponent(parsed.pathname.replace(/^\\//, ""));
+const database = decodeURIComponent(parsed.pathname.slice(1));
 const pool = new pg.Pool({
   host: parsed.hostname,
   port: Number(parsed.port || 5432),
