@@ -418,10 +418,17 @@ Deno.serve(async (req: Request) => {
   const { error: deleteUserError } = await admin.auth.admin.deleteUser(userId);
   if (deleteUserError) {
     // Reconcile an ambiguous Auth response before telling the client to retry.
+    // Only an explicit "user missing" response proves deletion succeeded.
+    // A null/empty lookup without that definitive error is inconclusive.
     const { data: lookup, error: lookupError } = await admin.auth.admin.getUserById(userId);
-    const userIsConfirmedMissing = isMissingAuthUser(lookupError);
-    if (!userIsConfirmedMissing && (lookupError || lookup?.user)) {
+    if (lookupError) {
+      if (!isMissingAuthUser(lookupError)) {
+        return response({ error: "Account data cleanup completed, but Auth deletion could not be confirmed. Retry or contact support.", retryable: true }, 503);
+      }
+    } else if (lookup?.user) {
       return response({ error: "Account data cleanup completed, but Auth deletion could not be confirmed. Retry or contact support.", retryable: true }, 503);
+    } else {
+      return response({ error: "Account data cleanup completed, but Auth deletion status is inconclusive. Retry or contact support.", retryable: true }, 503);
     }
   }
 
