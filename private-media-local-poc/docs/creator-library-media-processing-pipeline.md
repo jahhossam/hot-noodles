@@ -165,6 +165,9 @@ The media gateway serves only the approved rendition. Every request, including H
 
 Never serve quarantine originals, intermediate outputs or unapproved thumbnails through the playback route.
 
+**Supabase CDN constraint:** private-bucket signed URLs are not an immediate-revocation mechanism. Supabase Smart CDN can cache signed-URL responses, and token expiry/revocation does not itself purge a cached response. Authenticated Storage responses can also be cached according to JWT and browser cache lifetimes. Therefore, do not send Storage signed/authenticated URLs to the client. The client talks only to the application gateway, which reauthorizes each request and returns private, no-store responses. Any origin-side caching is acceptable only behind that gateway and must never become a client-accessible authorization path. Revalidate the current CDN behavior during the PoC because platform behavior can change.
+
+
 ### Runtime boundary: Edge Functions versus worker and gateway
 
 Supabase Edge Functions may handle short, bounded operations such as authenticated upload-session creation/finalization, job enqueueing, status reads and moderation decisions. They are not the media-processing runtime and must not proxy long video responses.
