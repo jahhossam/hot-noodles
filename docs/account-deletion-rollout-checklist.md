@@ -10,7 +10,7 @@ This checklist is a release gate. The account-deletion UI, migrations, and Edge 
 - [ ] Confirm the guarded `profiles.id -> auth.users.id ON DELETE CASCADE` migration is present.
 - [ ] Confirm the migration's orphan-profile preflight still returns zero at activation time. It must fail rather than delete or rewrite any orphan rows.
 - [ ] Confirm all current profile-owned foreign keys and the `posts.media_id ON DELETE RESTRICT` dependency.
-- [ ] Implement and review the database-serialized upload reservation protocol. The current upload-token issuance check can race with deletion-lock creation; the 26-hour drain alone is not a proof against this race.
+- [ ] Review the staged database-serialized upload reservation protocol and its three phases: reserve, create token, confirm token before returning it.
 - [ ] Confirm the account-deletion function still removes owned posts before Auth deletion.
 - [ ] Confirm supported media is limited to Supabase `private-media` and `profile-avatars` paths owned by the authenticated user.
 - [ ] Confirm external storage connections and unsupported media stop deletion without silently discarding their metadata.
@@ -23,6 +23,7 @@ Do not split this sequence across an exposed release.
 1. Apply the reviewed database migrations in timestamp order:
    - `20261223130000_profiles_auth_user_cascade.sql` (first: establishes the Auth-to-profile cascade)
    - `20261223140000_account_deletion_lock.sql` (second: installs the deletion lock and write guards)
+   - `20261223160000_media_upload_reservations.sql` (third: adds serialized reservation, confirmation, and deletion-start RPCs)
 2. Deploy the staged lock-aware `media-upload-url` function with platform JWT verification enabled.
 3. Deploy the staged lock-aware `media-finalize` function with platform JWT verification enabled.
 4. Verify both deployed function versions and their JWT settings.
@@ -38,7 +39,7 @@ The lock-aware media functions must be live before the account-deletion endpoint
 - [ ] A user cannot lock, inspect, or delete another user's account.
 - [ ] A locked account can still sign in, read the profile needed for recovery, and reach the deletion panel.
 - [ ] A locked account cannot create posts, comments, likes, bookmarks, follows, boosts, avatar uploads, or media uploads/finalizations.
-- [ ] Concurrent upload-token issuance and deletion-lock creation are serialized by the reservation protocol; deletion waits until every pre-lock reservation expires.
+- [ ] Concurrent upload-token issuance and deletion-lock creation are serialized: if deletion wins before token confirmation, the Edge Function must not return the token; if confirmation wins, deletion must wait through the confirmed reservation expiry.
 - [ ] A signed upload URL or resumable upload started before lock cannot leave an orphan object after the final cleanup/reconciliation.
 - [ ] Storage cleanup handles nested folders, more than one page, partial failures, and retry without skipping objects.
 - [ ] Foreign post references and external storage connections stop deletion safely.
@@ -50,7 +51,7 @@ The lock-aware media functions must be live before the account-deletion endpoint
 
 ## 4. Failure handling and rollback
 
-- If either migration fails, stop. Do not deploy any deletion functions or expose the UI.
+- If any of the three migrations fails, stop. Do not deploy any deletion functions or expose the UI.
 - If either media-function deployment fails, do not deploy `account-delete` and do not release the UI.
 - If `account-delete` deployment or verification fails, keep the UI unreleased.
 - Never manually remove a deletion lock to make an account usable without first reconciling any partial Storage/database cleanup.
@@ -65,7 +66,7 @@ The lock-aware media functions must be live before the account-deletion endpoint
 - Existing live `media-upload-url`: version 1, JWT verification enabled, no deletion-lock check.
 - Existing live `media-finalize`: version 2, JWT verification disabled, no deletion-lock check.
 - Existing live `account-delete`: not deployed.
-- Known blocker: upload-token issuance is not yet atomically serialized with deletion-lock creation; the reservation protocol must be implemented before activation.
+- Upload reservation protocol: staged in `20261223160000_media_upload_reservations.sql` and wired into `media-upload-url` and `account-delete`; concurrency tests remain mandatory before activation.
 - Recovery hardening: blocked requests now verify lock release before reporting that deletion was safely cancelled.
 - Tests: deferred by owner; none run as part of this review.
 - Production UI: not released from this draft PR.
