@@ -21,6 +21,7 @@ const PLAYBACK_SESSION_ABSOLUTE_TTL_MS = 60 * 60 * 1000;
 const claims = new Map();
 const uploadSessions = new Map();
 const playbackSessions = new Map();
+const downloadGrants = new Map();
 const storage = new MemoryStorageAdapter(storageSeed);
 const assetById = new Map(assets.map((asset) => [asset.id, asset]));
 let claimGeneration = 0;
@@ -58,7 +59,7 @@ function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-function sendMedia(request, response, asset) {
+function sendMedia(request, response, asset, { attachment = false } = {}) {
   const metadata = storage.getMetadata(asset.objectKey);
   if (!metadata) throw new HttpError(404, "Media object not found.");
   const range = parseSingleRange(request.headers.range, metadata.size);
@@ -73,6 +74,11 @@ function sendMedia(request, response, asset) {
     "Pragma": "no-cache",
     "X-Content-Type-Options": "nosniff",
   };
+  if (attachment) {
+    const safeId = String(asset.id).replace(/[^a-zA-Z0-9_-]/g, "_");
+    headers["Content-Disposition"] = 'attachment; filename="hot-noodles-' + safeId + '.bin"';
+    headers["X-Download-Options"] = "noopen";
+  }
   if (range) headers["Content-Range"] = "bytes " + start + "-" + end + "/" + metadata.size;
   response.writeHead(range ? 206 : 200, headers);
   if (request.method === "HEAD") response.end();
@@ -132,6 +138,29 @@ function createPlaybackSession({ actor, creatorId, assetId, now = new Date(), ab
   return session;
 }
 
+function createDownloadGrant({ actor, creatorId, assetId, now = new Date() }) {
+  const id = randomUUID();
+  const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
+  const grant = { id, actorId: actor, creatorId, assetId, createdAt: now.toISOString(), expiresAt, state: "active", purpose: "download" };
+  downloadGrants.set(id, grant);
+  return grant;
+}
+
+function getActiveDownloadGrant(grantId, actor, now = new Date()) {
+  const grant = downloadGrants.get(grantId);
+  if (!grant || grant.actorId !== actor) throw new HttpError(404, "Download authorization not found.");
+  if (grant.state !== "active") throw new HttpError(410, "Download authorization is no longer active.");
+  if (grant.expiresAt <= now) { grant.state = "expired"; throw new HttpError(410, "Download authorization expired; request a new one."); }
+  return grant;
+}
+
+function revokeDownloadGrants({ actorId = null, creatorId = null, assetId = null } = {}) {
+  for (const grant of downloadGrants.values()) {
+    if ((actorId === null || grant.actorId === actorId) && (creatorId === null || grant.creatorId === creatorId) && (assetId === null || grant.assetId === assetId)) {
+      grant.state = "revoked"; grant.revokedAt = new Date().toISOString();
+    }
+  }
+}
 function getActivePlaybackSession(sessionId, actor, now = new Date()) {
   const session = playbackSessions.get(sessionId);
   if (!session || session.actorId !== actor) throw new HttpError(404, "Playback session not found.");
@@ -260,6 +289,7 @@ async function handle(request, response) {
         asset.lifecycleState = "removed";
         revokeAssetClaims(asset.id);
         revokePlaybackSessions({ assetId: asset.id });
+        revokeDownloadGrants({ assetId: asset.id });
         return sendJson(response, 200, {
           assetId: asset.id,
           lifecycleState: asset.lifecycleState,
@@ -303,6 +333,7 @@ async function handle(request, response) {
       const items = [...creatorLibraryCatalogue.values()].filter(item => item.creatorId === creatorId).map(item => ({
         assetId: item.assetId, title: item.title, description: item.description,
         durationSeconds: item.durationSeconds, publishedAt: item.publishedAt,
+        downloadsEnabled: Boolean(assetById.get(item.assetId)?.downloadsEnabled),
         thumbnailUrl: "/media/library/" + item.assetId + "/thumbnail",
         playbackSessionPath: "/api/creators/" + creatorId + "/library/" + item.assetId + "/playback-sessions",
       }));
@@ -412,6 +443,8 @@ async function handle(request, response) {
           membership.status = "suspended";
           membership.suspendedAt = new Date(FIXED_NOW);
           revokePlaybackSessions({ actorId: memberId, creatorId });
+        revokeDownloadGrants({ actorId: memberId, creatorId });
+          revokeDownloadGrants({ actorId: memberId, creatorId });
         } else {
           membership.status = "active";
           membership.suspendedAt = null;
