@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 
 const PAGE_SIZE = 30
@@ -39,7 +39,7 @@ async function loadFollowingIds(userId) {
   return (data || []).map(link => link.followed_id)
 }
 
-async function loadCommunityView(user, view, searchTerm = '', page = 0) {
+async function loadCommunityView(user, view, searchTerm = '', page = 0, cachedFollowingIds = []) {
   const from = page * PAGE_SIZE
   const to = from + PAGE_SIZE - 1
 
@@ -66,7 +66,7 @@ async function loadCommunityView(user, view, searchTerm = '', page = 0) {
     const posts = postsResult.data || []
     const [interactions, followingIds] = await Promise.all([
       loadPostInteractions(user.id, posts),
-      page === 0 ? loadFollowingIds(user.id) : Promise.resolve([]),
+      page === 0 ? loadFollowingIds(user.id) : Promise.resolve(cachedFollowingIds),
     ])
     return {
       people,
@@ -92,14 +92,20 @@ async function loadCommunityView(user, view, searchTerm = '', page = 0) {
       posts = ids.map(id => byId.get(id)).filter(Boolean)
     }
   } else if (view === 'following') {
-    const { data: links, error } = await supabase.from('follows').select('followed_id').eq('follower_id', user.id)
-    if (error) throw error
-    const ids = (links || []).map(link => link.followed_id)
+    const ids = page === 0 ? await loadFollowingIds(user.id) : cachedFollowingIds
     if (ids.length) {
       const { data, error: feedError } = await supabase.from('post_feed').select('*')
         .in('owner_id', ids).order('published_at', { ascending: false }).order('id', { ascending: false }).range(from, to)
       if (feedError) throw feedError
       posts = data || []
+    }
+    const interactions = await loadPostInteractions(user.id, posts)
+    return {
+      posts,
+      people: [],
+      followingIds: ids,
+      ...interactions,
+      hasMore: posts.length === PAGE_SIZE,
     }
   } else {
     const { data, error } = await supabase.from('post_feed').select('*')
@@ -121,9 +127,16 @@ async function loadCommunityView(user, view, searchTerm = '', page = 0) {
 }
 
 export function useCommunityData(user, view, searchTerm = '') {
+  const queryClient = useQueryClient()
+  const queryKey = communityKeys.view(user?.id || 'anonymous', view, searchTerm)
   return useInfiniteQuery({
-    queryKey: communityKeys.view(user?.id || 'anonymous', view, searchTerm),
-    queryFn: ({ pageParam = 0 }) => loadCommunityView(user, view, searchTerm, pageParam),
+    queryKey,
+    queryFn: ({ pageParam = 0 }) => {
+      const cachedFollowingIds = pageParam > 0
+        ? queryClient.getQueryData(queryKey)?.pages?.[0]?.followingIds || []
+        : []
+      return loadCommunityView(user, view, searchTerm, pageParam, cachedFollowingIds)
+    },
     initialPageParam: 0,
     getNextPageParam: (lastPage, allPages) => lastPage.hasMore ? allPages.length : undefined,
     enabled: Boolean(user),
