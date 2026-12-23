@@ -226,8 +226,8 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
         <span>{total.toLocaleString()} of {target.toLocaleString()} boosts</span>
         <span className="locked-hint">Help unlock this moment for everyone</span>
       </div> : <>
-        {!thumbnailLoaded && <div className={imageError ? 'media-message media-error' : 'media-message post-media-placeholder'}>{imageError || <><span className="media-spinner" />Loading moment…</>}</div>}
-        {thumbnailUrl && <img className="post-image post-image-thumbnail" src={thumbnailUrl} alt="" aria-hidden="true" loading="lazy" decoding="async" onLoad={() => setThumbnailLoaded(true)} onError={() => { if (!imageUrl) setImageError('This image could not be loaded.') }} />}
+        {!thumbnailLoaded && !imageLoaded && <div className={imageError ? 'media-message media-error' : 'media-message post-media-placeholder'}>{imageError || <><span className="media-spinner" />Loading moment…</>}</div>}
+        {thumbnailUrl && <img className={thumbnailLoaded ? "post-image post-image-thumbnail is-loaded" : "post-image post-image-thumbnail"} src={thumbnailUrl} alt="" aria-hidden="true" loading="lazy" decoding="async" onLoad={() => setThumbnailLoaded(true)} onError={() => { setThumbnailUrl(''); if (!imageUrl) setImageError('This image could not be loaded.') }} />}
         {imageUrl && <img className={imageLoaded ? 'post-image post-image-expandable is-loaded' : 'post-image post-image-expandable'} src={imageUrl} alt="Open shared moment" loading="lazy" decoding="async" role="button" tabIndex={0} onLoad={() => setImageLoaded(true)} onError={async () => {
           setImageLoaded(false)
           if (mediaRetryRef.current > 0) {
