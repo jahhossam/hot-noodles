@@ -156,16 +156,19 @@ export function useCommunityData(user, view, searchTerm = '') {
     queryClient.setQueryData(queryKey, previous => {
       if (!previous?.pages?.length) return previous
       const cachedFirstPage = previous.pages[0]
-      const mergeById = (freshItems = [], cachedItems = []) => Array.from(
-        new Map([...freshItems, ...cachedItems].map(item => [item.id, item])).values(),
-      )
+      const mergeById = (freshItems = [], cachedItems = []) => {
+        const freshIds = new Set(freshItems.map(item => item.id))
+        return [...freshItems, ...cachedItems.filter(item => !freshIds.has(item.id))]
+      }
+      const freshPostIds = new Set((freshPage.posts || []).map(post => post.id))
+      const keepOlderInteractions = ids => (ids || []).filter(id => !freshPostIds.has(id))
       const refreshedFirstPage = {
         ...cachedFirstPage,
         ...freshPage,
         posts: mergeById(freshPage.posts, cachedFirstPage.posts),
         people: mergeById(freshPage.people, cachedFirstPage.people),
-        likedIds: [...new Set([...(freshPage.likedIds || []), ...(cachedFirstPage.likedIds || [])])],
-        savedIds: [...new Set([...(freshPage.savedIds || []), ...(cachedFirstPage.savedIds || [])])],
+        likedIds: [...new Set([...(freshPage.likedIds || []), ...keepOlderInteractions(cachedFirstPage.likedIds)])],
+        savedIds: [...new Set([...(freshPage.savedIds || []), ...keepOlderInteractions(cachedFirstPage.savedIds)])],
       }
       return {
         ...previous,
