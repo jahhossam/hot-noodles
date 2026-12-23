@@ -39,11 +39,16 @@
 - Member profiles are opened as /profile/:id and retain their originating route for Back.
 
 ### Source-confirmed issues
-**High priority — mobile account controls are hidden without replacement.**
+**High priority — mobile account controls are hidden without replacement in production.**
 - At mobile widths, CSS hides the Edit Profile and Sign Out header buttons.
 - The own-profile page has no replacement Edit Profile or Sign Out controls.
 - The account avatar still opens the own profile, but the profile page does not expose the profile editor.
-- Therefore, on mobile there was no visible path to Edit Profile or Sign Out in the inspected production baseline. A focused fix is now staged separately in draft PR #7; it is not in production until reviewed and merged.
+- A focused fix is staged in draft PR #7: a mobile account menu exposes Your profile, Edit profile and Sign out. It is not in production until reviewed and merged.
+
+**Profile-route dismissal gap**
+- The member profile is a route destination, not a modal dialog. It has a visible Back control and preserves the originating section in route state.
+- The staged PR #7 update also makes Escape return from a member profile to its originating section, with the same safe fallback as the Back control. Nested modal dialogs retain priority because their shared dialog handler captures Escape first.
+- Browser Back remains available through normal router history.
 
 **Other navigation gaps**
 - There is no dedicated settings centre or settings route.
