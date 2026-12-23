@@ -38,6 +38,15 @@ export default function ProfileSettingsModal({ onClose }) {
   const [removeAvatar, setRemoveAvatar] = useState(false)
   const [avatarError, setAvatarError] = useState('')
   const dialogRef = useRef(null)
+  const normalizedPreviewUsername = username.trim().toLowerCase().replace(/^@/, '')
+  const completionItems = [
+    { label: 'Profile photo', complete: Boolean(avatarPreview) },
+    { label: 'Display name', complete: Boolean(displayName.trim()) },
+    { label: 'Username', complete: /^[a-z0-9_]{3,24}$/.test(normalizedPreviewUsername) },
+    { label: 'About you', complete: Boolean(bio.trim()) },
+    { label: 'Website', complete: Boolean(websiteUrl.trim()) },
+  ]
+  const completionCount = completionItems.filter(item => item.complete).length
 
   useEffect(() => {
     if (!avatarFile) {
@@ -98,7 +107,10 @@ export default function ProfileSettingsModal({ onClose }) {
           avatar_url: nextAvatarUrl,
           updated_at: new Date().toISOString(),
         }).eq('id', user.id)
-        if (error) throw error
+        if (error) {
+          if (error.code === '23505') throw new Error('That username is already in use. Try another one.')
+          throw error
+        }
 
         profileUpdated = true
         if ((avatarFile || removeAvatar) && oldAvatarPath && oldAvatarPath !== uploadedPath) {
@@ -142,6 +154,26 @@ export default function ProfileSettingsModal({ onClose }) {
         <button className="button button-light" type="button" onClick={onClose} disabled={mutation.isPending}>Close</button>
       </header>
       <form className="composer-form" onSubmit={event => { event.preventDefault(); mutation.mutate() }}>
+        <section className="profile-editor-preview" aria-label="Live profile preview">
+          <div className="profile-editor-preview-heading">
+            <span>PROFILE PREVIEW</span>
+            <small>{completionCount} of 5 details completed</small>
+          </div>
+          <div className="profile-editor-preview-card">
+            <Avatar url={avatarPreview} name={displayName || 'Member'} large />
+            <div>
+              <strong>{displayName.trim() || 'Your display name'}</strong>
+              <span>{normalizedPreviewUsername ? `@${normalizedPreviewUsername}` : '@yourusername'}</span>
+              <p>{bio.trim() || 'Your bio will appear here.'}</p>
+              {websiteUrl.trim() && <small>{websiteUrl.trim()}</small>}
+            </div>
+          </div>
+          <div className="profile-editor-completion" role="list" aria-label="Profile completeness">
+            {completionItems.map(item => <span key={item.label} role="listitem" className={item.complete ? 'is-complete' : ''}>
+              <i aria-hidden="true">{item.complete ? '✓' : '○'}</i>{item.label}
+            </span>)}
+          </div>
+        </section>
         <div className="avatar-editor">
           <Avatar url={avatarPreview} name={displayName || 'Member'} large />
           <div className="avatar-editor-copy">
@@ -158,12 +190,16 @@ export default function ProfileSettingsModal({ onClose }) {
         {avatarError && <p className="composer-error">{avatarError}</p>}
         <label className="composer-label">DISPLAY NAME
           <input value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={60} required />
+          <small>{displayName.length}/60 characters. Use the name people should recognise.</small>
         </label>
         <label className="composer-label">USERNAME
-          <input value={username} onChange={event => setUsername(event.target.value)} maxLength={24} placeholder="yourname" />
+          <input value={username} onChange={event => setUsername(event.target.value)} maxLength={24} placeholder="yourname" autoCapitalize="none" autoCorrect="off" spellCheck="false" />
+          <small>3–24 characters. Letters, numbers and underscores only. Your public profile address uses this username.</small>
+          {username.trim() && !/^[a-z0-9_]{3,24}$/.test(normalizedPreviewUsername) && <small className="profile-editor-inline-error">This username format is not valid yet.</small>}
         </label>
         <label className="composer-label">ABOUT YOU
           <textarea value={bio} onChange={event => setBio(event.target.value)} maxLength={240} rows={4} placeholder="A little about yourself…" />
+          <small>{bio.length}/240 characters.</small>
         </label>
         <label className="composer-label">WEBSITE
           <input type="url" value={websiteUrl} onChange={event => setWebsiteUrl(event.target.value)} maxLength={200} placeholder="example.com" autoComplete="url" />
