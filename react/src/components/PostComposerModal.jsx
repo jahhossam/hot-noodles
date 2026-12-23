@@ -237,13 +237,14 @@ async function uploadFileResumable({ userId, file, onProgress, onStage, signal }
       }
     }
 
-    if (!uploadUrl) {
-      onStage('Preparing secure upload…')
+    async function startFreshUpload(stage = 'Preparing secure upload…') {
+      clearResume(key)
+      onStage(stage)
       if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
       prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size }, signal)
       if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
       if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
-      onStage('Starting resumable upload…')
+      onStage('Starting a fresh upload…')
       uploadUrl = await createTusUploadUrl(prepared, file, session, signal)
       saved = {
         uploadUrl,
@@ -253,12 +254,23 @@ async function uploadFileResumable({ userId, file, onProgress, onStage, signal }
         createdAt: Date.now(),
       }
       writeResume(key, saved)
+      const freshOffset = await requestTusOffset(uploadUrl, signal)
+      if (freshOffset === null) {
+        clearResume(key)
+        throw new Error('A fresh upload session could not be established. Please try again.')
+      }
+      return freshOffset
     }
 
-    let offset = await requestTusOffset(uploadUrl, signal)
-    if (offset === null) {
-      clearResume(key)
-      throw new Error('The saved upload has expired. Please publish again to start a fresh upload.')
+    let offset
+    if (!uploadUrl) {
+      offset = await startFreshUpload()
+    } else {
+      offset = await requestTusOffset(uploadUrl, signal)
+      if (offset === null) {
+        onStage('Previous upload expired — starting again…')
+        offset = await startFreshUpload('Preparing a fresh upload…')
+      }
     }
 
     let retryCount = 0
@@ -271,8 +283,9 @@ async function uploadFileResumable({ userId, file, onProgress, onStage, signal }
         }, signal)
         if (nextOffset === null) {
           const serverOffset = await requestTusOffset(uploadUrl, signal)
-          if (serverOffset === null) throw new Error('The resumable upload session has expired.')
-          offset = serverOffset
+          offset = serverOffset === null
+            ? await startFreshUpload('Previous upload expired — preparing a fresh upload…')
+            : serverOffset
         } else {
           offset = nextOffset
         }
@@ -284,8 +297,9 @@ async function uploadFileResumable({ userId, file, onProgress, onStage, signal }
         onStage('Connection interrupted — reconnecting…')
         await waitForRetry([0, 3000, 5000, 10000, 20000][retryCount], signal)
         const serverOffset = await requestTusOffset(uploadUrl, signal)
-        if (serverOffset === null) throw new Error('The resumable upload session has expired. Please publish again.')
-        offset = serverOffset
+        offset = serverOffset === null
+          ? await startFreshUpload('Upload session expired — preparing a fresh upload…')
+          : serverOffset
       }
     }
 
