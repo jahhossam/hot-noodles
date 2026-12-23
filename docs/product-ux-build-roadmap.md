@@ -241,7 +241,9 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 
 ### Phase 5 — Personal settings and appearance preferences
 - Create a coherent settings centre.
-- Add theme preference (system/light/dark) and persistent accent preferences.
+- Add theme preference (system/light/dark), persisted on the member profile and synchronized across signed-in devices.
+- Apply the selected theme across the application shell, feeds, profiles, authentication and modal surfaces; system mode follows the device color-scheme preference.
+- Add persistent accent preferences after the base theme modes are complete.
 - Add feed, media, privacy, accessibility and account preferences.
 - Account privacy includes a public/private profile mode, approval-based follow requests, request cancellation, and owner accept/decline controls.
 - Enforce private-account audience rules in database RLS, feed views, relationship queries and signed-media authorization; never rely on frontend-only hiding.
