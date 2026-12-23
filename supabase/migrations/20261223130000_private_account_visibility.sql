@@ -175,6 +175,8 @@ $function$;
 
 revoke all on function private.can_read_media_object(uuid) from public;
 grant execute on function private.can_read_media_object(uuid) to anon, authenticated;
+revoke all on function private.initialize_post_image_unlock() from public, anon;
+grant execute on function private.initialize_post_image_unlock() to authenticated;
 
 -- Request to follow a private account. Public accounts continue using the follows table.
 create or replace function public.request_follow(p_target_id uuid)
