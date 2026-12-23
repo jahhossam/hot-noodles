@@ -61,6 +61,7 @@ echo "PASS: real MP4 downloaded and decoded; concurrent Range reads, HEAD and 20
 ffmpeg -hide_banner -loglevel error -i "$TMP_DIR/full.mp4" -f null -
 
 # Concurrent range reads must each return their own exact byte window.
+pids=()
 for index in 0 1 2 3; do
   start=$((index * 4096))
   end=$((start + 4095))
@@ -70,8 +71,9 @@ for index in 0 1 2 3; do
     [ "$status" = "206" ]
     [ "$(wc -c < "$TMP_DIR/concurrent-$index.bin" | tr -d ' ')" = "4096" ]
   ) &
+  pids+=("$!")
 done
-wait
+for pid in "${pids[@]}"; do wait "$pid"; done
 STATUS="$(curl -sS -o "$TMP_DIR/range.bin" -D "$TMP_DIR/range.headers" -w '%{http_code}' \
   -H 'X-Demo-User: member-1' -H 'Range: bytes=0-99' "$BASE$PLAYBACK_PATH")"
 [ "$STATUS" = "206" ]
