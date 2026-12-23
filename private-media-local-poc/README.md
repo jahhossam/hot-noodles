@@ -37,7 +37,7 @@ npm run fixtures:media
 ```
 
 The script writes four files to `.generated-media-fixtures/`:
-- 4-second 720p landscape H.264/AAC sample;
+- 20-second 720p landscape H.264/AAC sample (used for sustained delivery and multi-session seeking checks);
 - 4-second 720p portrait H.264/AAC sample;
 - 4-second 360p silent H.264 sample;
 - deliberately invalid MP4 payload for rejection tests.
@@ -81,6 +81,7 @@ The normalization script checks source duration, byte size, orientation-aware di
 | `non-member-1` | No creator membership |
 | `owner-2` | Different creator; no access to creator-1 library |
 | `moderator-1` | Synthetic platform moderator for the local report workflow |
+| `member-load-1` through `member-load-8` | Eight independent active synthetic memberships used for concurrent seeking tests |
 
 Every request must include one of these values in `X-Demo-User`. Unknown values are denied. New uploads belong to the authenticated demo actor; clients cannot choose an owner or storage key.
 
@@ -211,6 +212,14 @@ Or start the server manually with `MEDIA_FIXTURE_DIR=.normalized-media-fixtures 
 The gateway returns `200` for a full GET/HEAD, `206` for a valid single byte range, `416` with `Content-Range: bytes */size` for an unsatisfiable range, and `400` for malformed or multi-range requests. Responses use private/no-store headers. A membership suspension invalidates the session and blocks the next request; it cannot recall bytes already delivered or buffered by the client.
 
 The integration test creates a temporary 256 KiB file to exercise file-backed streaming and Range behavior without FFmpeg. The smoke command above uses the generated, normalized playable MP4. Neither test proves production load behavior, real browser/Android decoding, CDN behavior, storage-provider semantics, or the ability to retract bytes already delivered. The memory adapter remains in place for the other synthetic fixtures.
+
+The extended smoke test additionally:
+- throttles a complete 20-second normalized MP4 transfer to 512 KiB/s and compares its SHA-256 with the source fixture;
+- creates eight separate playback sessions for eight separate synthetic entitled members;
+- performs four non-linear 64 KiB Range reads per session (32 reads total), comparing every response byte-for-byte with the source file;
+- records elapsed time for the sustained transfer and seeking batch as local CI observations only.
+
+These checks are regression tests on one GitHub-hosted runner, not a production capacity benchmark or an estimate of supported concurrent users. They do not model variable mobile networks, real browser buffering, multiple gateway instances, Supabase Storage, CDN behavior, or real entitlement database latency.
 
 ## Creator Library access audit
 
