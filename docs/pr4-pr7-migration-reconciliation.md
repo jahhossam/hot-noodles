@@ -1,6 +1,6 @@
 # PR #4 / PR #7 — Migration Collision and Dependency Reconciliation
 
-**Status:** Read-only reconciliation and proposed release order. No staged migration was edited, renamed, created, applied or deleted. No branch was merged or deployed.  
+**Status:** Migration reconciliation staged on PR #4 and PR #7 branches. The redundant PR #4 FK migration and deferred PR #7 trust-badge migration/UI dependency were removed. No migration was applied, no branch was merged and nothing was deployed.  
 **Snapshot date:** 2026-12-23  
 **Live project:** Hot-noodles `uqtrujlkxkvercdcdwml`.
 
@@ -10,7 +10,7 @@ The two draft PRs are independently based on the same `main` commit (`72411fa096
 
 The live project has 15 applied migrations; its latest is `20261222225510_add_private_profile_avatar_upload_bucket`. The proposed PR migrations begin on 2026-12-23.
 
-Three duplicate migration-version situations were identified:
+Three duplicate migration-version situations were initially identified. Two are now resolved by removing the unnecessary/deferred migrations; one timestamp collision remains to be resolved with a CLI-generated version:
 
 | Version | PR #4 | PR #7 | Resolution |
 |---|---|---|---|
@@ -32,14 +32,14 @@ Read-only Supabase inspection returned:
 
 Therefore PR #4's `20261223130000_profiles_auth_user_cascade.sql` is redundant. Its SQL adds a second FK with the same columns and delete behavior under a different name. It is not needed for account deletion and should not be included in a rollout. The account-deletion Edge Function can rely on the already-existing validated cascade after the other deletion prerequisites are reviewed.
 
-The live project was not modified by this inspection.
+The live project was not modified by this inspection. The redundant FK migration was removed from PR #4, and the deferred trust-badge migration plus its dependent profile UI were removed from PR #7.
 
 ## 3. PR #4 migration disposition
 
 | Staged migration | Decision | Dependency / release note |
 |---|---|---|
 | `20261223092500_media_cleanup.sql` | Retain, subject to review | Establishes cleanup lease fields, media state constraint, post/media attachment guard and service-only deletion-claim RPC. Must be applied before deploying the matching `media-cleanup` Edge Function or enabling its frontend queue. |
-| `20261223130000_profiles_auth_user_cascade.sql` | **Exclude as redundant** | Live validated cascade FK already exists. Remove it from the PR #4 rollout checklist and do not create a replacement migration. |
+| `20261223130000_profiles_auth_user_cascade.sql` | **Removed from PR #4** | Live validated cascade FK already exists. The PR #4 rollout checklist and account-deletion design were corrected; no replacement migration is needed. |
 | `20261223140000_account_deletion_lock.sql` | Retain, subject to review | Creates the durable deletion lock and restrictive write guards. Must precede the upload-reservation migration. |
 | `20261223160000_media_upload_reservations.sql` | Retain, subject to review and unique version | Alters `public.account_deletion_locks`, adds upload reservations and defines the reserve/confirm/begin-deletion operations. Requires the account-deletion-lock migration first. |
 
@@ -50,9 +50,9 @@ The live project was not modified by this inspection.
 3. Apply the upload-reservation migration before deploying the lock-aware `media-upload-url` and `account-delete` implementations that call its server-only operations.
 4. Deploy the lock-aware upload/finalize functions before exposing account deletion.
 5. Deploy and verify the cleanup and deletion functions before releasing the related React cleanup/deletion UI.
-6. The profile/Auth cascade prerequisite is already satisfied by the live FK; do not add a duplicate.
+6. The profile/Auth cascade prerequisite is already satisfied by the live FK; the redundant PR #4 migration has been removed.
 
-The current PR #4 rollout checklist lists four migrations in timestamp order. That list is stale: it must be corrected to three migrations and explicitly state that the live FK is the prerequisite already satisfied.
+The PR #4 rollout checklist now lists the three required migrations and explicitly states that the live FK is already present. The account-deletion design was corrected to remove the old missing-FK assumption.
 
 ## 4. PR #7 migration disposition and dependencies
 
@@ -62,7 +62,7 @@ The current PR #4 rollout checklist lists four migrations in timestamp order. Th
 | `20261223143000_profile_theme_preference.sql` | Retain | Adds constrained theme preference to profiles; independent of privacy helper. |
 | `20261223160000_profile_accent_preference.sql` | Retain, unique version required | Adds constrained accent preference. Its current version collides with PR #4 upload reservations. |
 | `20261223170000_profile_accessibility_preferences.sql` | Retain | Adds constrained motion, text-size and contrast preferences. |
-| `20261223180000_profile_trust_badges.sql` | **Defer / exclude** | Official verification applications/review, administrator badge issuance and appeals remain future Admin Panel/business-systems work. Do not create or apply this relation as part of the current profile rollout. |
+| `20261223180000_profile_trust_badges.sql` | **Removed from PR #7** | Official verification applications/review, administrator badge issuance and appeals remain future Admin Panel/business-systems work. The dependent profile query, rendering and CSS were also removed. |
 | `20261223180000_profile_website_url.sql` | Retain | Independent profile field; its current version is unique once the badge migration is deferred. |
 | `20261223200000_profile_featured_posts.sql` | Retain | Requires existing profiles/posts and `private.can_view_profile(uuid)` from the privacy migration. |
 | `20261223210000_reorder_profile_featured_posts.sql` | Retain | Requires `profile_featured_posts` from the preceding migration. |
@@ -72,7 +72,7 @@ The current PR #4 rollout checklist lists four migrations in timestamp order. Th
 | `20261223250000_profile_bio_highlights.sql` | Retain | Requires `private.can_view_profile(uuid)` for read policy. |
 | `20261223260000_profile_banners.sql` | Retain, separate Storage review | Requires `private.can_view_profile(uuid)`; provisions a separate private image bucket and Storage object policies. Review bucket provisioning and owner/audience checks before applying. |
 
-The trust-badge migration is not merely a timestamp problem. It is a product-scope exclusion until the future Admin Panel phase.
+The trust-badge migration and its profile display are now removed from PR #7, not merely postponed in the rollout list. They remain future Admin Panel work.
 
 ## 5. Proposed logical release order
 
@@ -144,6 +144,9 @@ Both PRs are independently based on the same main commit. They must not be merge
 - PR #7: open, draft, unmerged.
 - PR #6: documentation-only reconciliation target; open, draft, unmerged.
 - No PR #4/#7 migrations are present in the live migration history.
+- PR #4: redundant profile/Auth FK migration removed; rollout checklist corrected from four migrations to three.
+- PR #7: deferred trust-badge migration and dependent profile query/render/styles removed.
+- One migration-version collision remains: PR #4 upload reservations and PR #7 accent preference currently both use `20261223160000`.
 - No database writes or schema changes were made during this reconciliation.
 - No tests, builds or runtime checks were run.
 - No Edge Functions deployed; no Storage bucket/policy changes made.
