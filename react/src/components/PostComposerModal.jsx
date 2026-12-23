@@ -169,7 +169,8 @@ function sendTusChunk(uploadUrl, file, offset, onProgress, signal) {
         const nextOffset = Number(request.getResponseHeader('Upload-Offset'))
         if (Number.isSafeInteger(nextOffset) && nextOffset > offset) resolve(nextOffset)
         else reject(new Error('The upload server did not confirm the latest chunk.'))
-      } else if (request.status === 409) {
+      } else if (request.status === 409 || request.status === 404 || request.status === 410) {
+        // Re-check the server offset; a missing/expired session is restarted by the caller.
         resolve(null)
       } else {
         reject(new Error('Photo upload failed (HTTP ' + request.status + ').'))
