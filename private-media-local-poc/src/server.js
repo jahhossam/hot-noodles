@@ -1,0 +1,1281 @@
+import http from "node:http";
+import { sendMedia } from "./media-delivery.js";
+import { createSupabaseAuthVerifier, readSupabaseBearerToken } from "./supabase-auth.js";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { assets, FIXED_NOW, identities, memberships, storageSeed, creatorProfiles, creatorLibraryCatalogue } from "./fixtures.js";
+import { FileFixtureStorageAdapter, MemoryStorageAdapter } from "./storage.js";
+import {
+  HttpError,
+  resolveDemoActor,
+  authorizeViewOnce,
+  authorizeCreatorLibrary,
+  getMembershipState,
+} from "./policy.js";
+
+const HOST = "127.0.0.1";
+const PORT = Number(process.env.PORT || 4179);
+const SUPABASE_AUTH_MODE = process.env.SUPABASE_AUTH_MODE === "true";
+const SUPABASE_AUTH_TEST_STUB = process.env.SUPABASE_AUTH_TEST_STUB === "true";
+const verifySupabaseAccessToken = SUPABASE_AUTH_MODE
+  ? createSupabaseAuthVerifier({
+      supabaseUrl: process.env.SUPABASE_AUTH_URL,
+      publishableKey: process.env.SUPABASE_PUBLISHABLE_KEY,
+    })
+  : null;
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
+const MAX_JSON_BYTES = 8 * 1024;
+const UPLOAD_SESSION_TTL_MS = 30 * 60 * 1000;
+const PLAYBACK_SESSION_IDLE_TTL_MS = 10 * 60 * 1000;
+const PLAYBACK_SESSION_ABSOLUTE_TTL_MS = 60 * 60 * 1000;
+const claims = new Map();
+const uploadSessions = new Map();
+const playbackSessions = new Map();
+const downloadGrants = new Map();
+const accessAudit = [];
+const reports = new Map();
+const MAX_REPORTS = 2000;
+let auditSequence = 0;
+const MAX_AUDIT_EVENTS = 5000;
+const memoryStorage = new MemoryStorageAdapter(storageSeed);
+const storage = new FileFixtureStorageAdapter(memoryStorage, {
+  directory: process.env.MEDIA_FIXTURE_DIR || null,
+  objects: { "fixture/creator-library/library-video-a": "landscape-720p-audio-normalized.mp4" },
+});
+const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+let claimGeneration = 0;
+
+function sendJson(response, status, payload, extraHeaders = {}) {
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    ...extraHeaders,
+  });
+  response.end(JSON.stringify(payload));
+}
+
+function sendHtml(response, status, html) {
+  response.writeHead(status, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self'; connect-src 'self'",
+    "Referrer-Policy": "no-referrer",
+  });
+  response.end(html);
+}
+
+async function readBody(request, maximumBytes) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of request) {
+    total += chunk.length;
+    if (total > maximumBytes) throw new HttpError(413, "Request body exceeds the local mock limit.");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, total);
+}
+
+async function readJson(request) {
+  const bytes = await readBody(request, MAX_JSON_BYTES);
+  try {
+    return JSON.parse(bytes.toString("utf8"));
+  } catch {
+    throw new HttpError(400, "A valid JSON request body is required.");
+  }
+}
+
+function sha256(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+
+function matchPath(pathname, expression) {
+  const match = expression.exec(pathname);
+  return match && match[1] ? decodeURIComponent(match[1]) : null;
+}
+
+function resolveActor(request) {
+  return request.authenticatedActor || resolveDemoActor(request);
+}
+
+async function authenticateApiRequest(request) {
+  if (!SUPABASE_AUTH_MODE) {
+    request.authenticatedActor = resolveDemoActor(request);
+    return;
+  }
+  const token = readSupabaseBearerToken(request);
+  if (!token) throw new HttpError(401, "A Supabase bearer access token is required.");
+  try {
+    request.authenticatedActor = await verifySupabaseAccessToken(token);
+  } catch (error) {
+    throw new HttpError(error.status || 503, error.message || "Supabase Auth verification failed.");
+  }
+}
+
+function getOwnedUploadSession(request, sessionId) {
+  const actor = resolveActor(request);
+  const session = uploadSessions.get(sessionId);
+  if (!session || session.ownerId !== actor) throw new HttpError(404, "Upload session not found.");
+  if (session.expiresAt <= new Date()) throw new HttpError(410, "Upload session expired.");
+  return session;
+}
+
+function refreshAssetLifecycle(asset) {
+  if (asset.lifecycleState === "published" &&
+      asset.product === "view_once" &&
+      asset.expiresAt &&
+      asset.expiresAt <= FIXED_NOW) {
+    asset.lifecycleState = "expired";
+  }
+  return asset;
+}
+
+function revokeAssetClaims(assetId) {
+  for (const [key, claim] of claims.entries()) {
+    if (key.startsWith(assetId + ":") && claim.state === "claimed") {
+      claim.state = "revoked";
+      claim.revokedAt = FIXED_NOW.toISOString();
+    }
+  }
+}
+
+function revokePlaybackSessions({ actorId = null, creatorId = null, assetId = null } = {}) {
+  for (const session of playbackSessions.values()) {
+    if ((actorId === null || session.actorId === actorId) &&
+        (creatorId === null || session.creatorId === creatorId) &&
+        (assetId === null || session.assetId === assetId)) {
+      session.state = "revoked";
+      session.revokedAt = new Date().toISOString();
+    }
+  }
+}
+
+function createPlaybackSession({ actor, creatorId, assetId, now = new Date(), absoluteExpiresAt: inheritedAbsoluteExpiry = null }) {
+  const sessionId = randomUUID();
+  const absoluteExpiresAt = inheritedAbsoluteExpiry ? new Date(inheritedAbsoluteExpiry) : new Date(now.getTime() + PLAYBACK_SESSION_ABSOLUTE_TTL_MS);
+  const expiresAt = new Date(Math.min(now.getTime() + PLAYBACK_SESSION_IDLE_TTL_MS, absoluteExpiresAt.getTime()));
+  const session = { id: sessionId, actorId: actor, creatorId, assetId, createdAt: now.toISOString(),
+    lastActivityAt: now.toISOString(), expiresAt, absoluteExpiresAt, state: "active", purpose: "playback" };
+  playbackSessions.set(sessionId, session);
+  return session;
+}
+
+const PLAYBACK_COOKIE_NAME = "hn_playback";
+
+function hashPlaybackToken(token) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function playbackCookiePath(session) {
+  return "/media/library/" + encodeURIComponent(session.assetId) + "/sessions/" + encodeURIComponent(session.id);
+}
+
+function issuePlaybackCookie(session) {
+  const token = randomBytes(32).toString("base64url");
+  session.cookieHash = hashPlaybackToken(token);
+  // The browser cookie may live for the absolute session lifetime; the server still enforces the shorter idle timeout on every request.
+  const maxAge = Math.max(0, Math.floor((session.absoluteExpiresAt.getTime() - Date.now()) / 1000));
+  return {
+    token,
+    header: PLAYBACK_COOKIE_NAME + "=" + token + "; Path=" + playbackCookiePath(session) +
+      "; HttpOnly; SameSite=Lax; Max-Age=" + maxAge,
+  };
+}
+
+function clearPlaybackCookie(session) {
+  return PLAYBACK_COOKIE_NAME + "=; Path=" + playbackCookiePath(session) +
+    "; HttpOnly; SameSite=Lax; Max-Age=0";
+}
+
+function readPlaybackCookie(request) {
+  const header = request.headers.cookie;
+  if (typeof header !== "string") return null;
+  for (const part of header.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+    if (part.slice(0, separator).trim() === PLAYBACK_COOKIE_NAME) {
+      return part.slice(separator + 1).trim() || null;
+    }
+  }
+  return null;
+}
+
+function getCookiePlaybackSession(request, sessionId, assetId) {
+  const session = playbackSessions.get(sessionId);
+  if (!session || session.assetId !== assetId) throw new HttpError(404, "Playback session not found.");
+  const token = readPlaybackCookie(request);
+  if (!token || !session.cookieHash || hashPlaybackToken(token) !== session.cookieHash) {
+    throw new HttpError(401, "A valid browser playback session cookie is required.");
+  }
+  const active = getActivePlaybackSession(sessionId, session.actorId);
+  request.authenticatedActor = active.actorId;
+  return active;
+}
+
+function createDownloadGrant({ actor, creatorId, assetId, now = new Date() }) {
+  const id = randomUUID();
+  const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
+  const grant = { id, actorId: actor, creatorId, assetId, createdAt: now.toISOString(), expiresAt, state: "active", purpose: "download" };
+  downloadGrants.set(id, grant);
+  return grant;
+}
+
+function getActiveDownloadGrant(grantId, actor, now = new Date()) {
+  const grant = downloadGrants.get(grantId);
+  if (!grant || grant.actorId !== actor) throw new HttpError(404, "Download authorization not found.");
+  if (grant.state !== "active") throw new HttpError(410, "Download authorization is no longer active.");
+  if (grant.expiresAt <= now) { grant.state = "expired"; throw new HttpError(410, "Download authorization expired; request a new one."); }
+  return grant;
+}
+
+function revokeDownloadGrants({ actorId = null, creatorId = null, assetId = null } = {}) {
+  for (const grant of downloadGrants.values()) {
+    if ((actorId === null || grant.actorId === actorId) && (creatorId === null || grant.creatorId === creatorId) && (assetId === null || grant.assetId === assetId)) {
+      grant.state = "revoked"; grant.revokedAt = new Date().toISOString();
+    }
+  }
+}
+function getActivePlaybackSession(sessionId, actor, now = new Date()) {
+  const session = playbackSessions.get(sessionId);
+  if (!session || session.actorId !== actor) throw new HttpError(404, "Playback session not found.");
+  if (session.state !== "active") throw new HttpError(410, "Playback session is no longer active.");
+  if (session.expiresAt <= now || session.absoluteExpiresAt <= now) {
+    session.state = "expired"; session.expiredAt = now.toISOString();
+    throw new HttpError(410, "Playback session expired; create a new session after reauthorization.");
+  }
+  return session;
+}
+function classifyAccessRequest(method, pathname) {
+  let match;
+  if (method === "GET" && (match = /^\/api\/creators\/([^/]+)\/library\/catalogue$/.exec(pathname))) return { creatorId: decodeURIComponent(match[1]), assetId: null, action: "catalogue_read" };
+  if (method === "GET" && (match = /^\/api\/creators\/([^/]+)\/access-audit$/.exec(pathname))) return { creatorId: decodeURIComponent(match[1]), assetId: null, action: "audit_read" };
+  if (method === "POST" && (match = /^\/api\/assets\/([^/]+)\/download-permission$/.exec(pathname))) return { creatorId: null, assetId: decodeURIComponent(match[1]), action: "download_permission_change" };
+  if (method === "POST" && (match = /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/downloads$/.exec(pathname))) return { creatorId: decodeURIComponent(match[1]), assetId: decodeURIComponent(match[2]), action: "download_authorization_issue" };
+  if (method === "POST" && (match = /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/playback-sessions$/.exec(pathname))) return { creatorId: decodeURIComponent(match[1]), assetId: decodeURIComponent(match[2]), action: "playback_session_create" };
+  if ((method === "GET" || method === "HEAD") && (match = /^\/media\/library\/([^/]+)\/thumbnail$/.exec(pathname))) return { creatorId: null, assetId: decodeURIComponent(match[1]), action: "thumbnail_read" };
+  if ((method === "GET" || method === "HEAD") && (match = /^\/media\/library\/([^/]+)\/downloads\/[^/]+$/.exec(pathname))) return { creatorId: null, assetId: decodeURIComponent(match[1]), action: "download_read" };
+  if ((method === "GET" || method === "HEAD") && (match = /^\/media\/library\/([^/]+)\/sessions\/[^/]+$/.exec(pathname))) return { creatorId: null, assetId: decodeURIComponent(match[1]), action: "playback_read" };
+  if (method === "POST" && (match = /^\/api\/playback-sessions\/([^/]+)\/renew$/.exec(pathname))) return { creatorId: null, assetId: null, action: "playback_session_renew", sessionId: decodeURIComponent(match[1]) };
+  if (method === "DELETE" && (match = /^\/api\/playback-sessions\/([^/]+)$/.exec(pathname))) return { creatorId: null, assetId: null, action: "playback_session_revoke", sessionId: decodeURIComponent(match[1]) };
+  return null;
+}
+
+function accessReasonCode(error) {
+  if (error.status === 401) return "invalid_identity";
+  if (error.status === 403 && /download/i.test(error.message)) return "download_not_permitted";
+  if (error.status === 403) return "membership_or_entitlement_required";
+  if (error.status === 404) return "resource_unavailable_or_not_found";
+  if (error.status === 410) return "authorization_expired_or_revoked";
+  if (error.status === 416) return "invalid_byte_range";
+  if (error.status === 409) return "resource_state_conflict";
+  if (error.status === 400) return "invalid_request";
+  return "request_denied";
+}
+
+function recordAccessAudit(context, request, decision, status, reasonCode) {
+  if (!context || context.action === "audit_read") return;
+  const rawActor = request.authenticatedActor || request.headers["x-demo-user"];
+  const asset = context.assetId ? assetById.get(context.assetId) : null;
+  const creatorId = context.creatorId || asset?.ownerId || null;
+  const event = {
+    sequence: ++auditSequence,
+    occurredAt: new Date().toISOString(),
+    creatorId,
+    assetId: context.assetId || null,
+    actorId: typeof rawActor === "string" && identities.has(rawActor) ? rawActor : null,
+    action: context.action,
+    decision,
+    reasonCode,
+    httpStatus: status,
+    method: request.method,
+    rangeRequested: typeof request.headers.range === "string",
+  };
+  accessAudit.push(event);
+  if (accessAudit.length > MAX_AUDIT_EVENTS) accessAudit.splice(0, accessAudit.length - MAX_AUDIT_EVENTS);
+}
+function ensureAssetNotPublished(asset) {
+  if (asset.lifecycleState !== "published") {
+    throw new HttpError(409, "Media is not published; validation and publishing are separate steps.");
+  }
+}
+
+async function handle(request, response) {
+  let auditContext = null;
+  try {
+    const url = new URL(request.url, "http://" + HOST + ":" + PORT);
+    auditContext = classifyAccessRequest(request.method, url.pathname);
+    if (url.pathname.startsWith("/api/") && !/^\/api\/creators\/[^/]+\/library$/.test(url.pathname)) await authenticateApiRequest(request);
+
+    if (request.method === "GET" && url.pathname === "/__local/player") {
+      const actor = url.searchParams.get("actor") || "member-1";
+      const creatorId = url.searchParams.get("creator") || "owner-1";
+      const assetId = url.searchParams.get("asset") || "library-video-a";
+      if (!identities.has(actor) || !creatorProfiles.has(creatorId) ||
+          !creatorLibraryCatalogue.has(assetId) ||
+          creatorLibraryCatalogue.get(assetId).creatorId !== creatorId) {
+        throw new HttpError(400, "Unknown local demo player identity or media item.");
+      }
+      const config = JSON.stringify({ actor, creatorId, assetId }).replace(/</g, "\\u003c");
+      return sendHtml(response, 200, `<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local Creator Library player</title>
+<style>body{font:16px system-ui;margin:24px;background:#111;color:#fff}video{display:block;width:min(100%,900px);max-height:75vh;background:#000;margin-top:16px}#status{color:#bbb}</style>
+<h1>Local Creator Library player</h1><p id="status">Creating a protected playback session…</p>
+<video id="player" controls playsinline preload="metadata"></video>
+<script>
+(async () => {
+  const config = ${config};
+  const status = document.getElementById("status");
+  try {
+    const response = await fetch("/api/creators/" + encodeURIComponent(config.creatorId) +
+      "/library/" + encodeURIComponent(config.assetId) + "/playback-sessions", {
+        method: "POST", headers: { "X-Demo-User": config.actor }
+      });
+    if (!response.ok) throw new Error("Session creation failed (" + response.status + ").");
+    const session = await response.json();
+    const player = document.getElementById("player");
+    player.src = session.playbackPath;
+    player.load();
+    status.textContent = "Session ready. The native video element now requests media and Range bytes using the HttpOnly cookie; no custom media-request header is attached.";
+  } catch (error) {
+    status.textContent = error.message;
+  }
+})();
+</script></html>`);
+    }
+
+    if (SUPABASE_AUTH_TEST_STUB && request.method === "GET" && url.pathname === "/auth/v1/user") {
+      if (request.headers.apikey !== process.env.SUPABASE_PUBLISHABLE_KEY) {
+        return sendJson(response, 401, { error: "Invalid local test publishable key." });
+      }
+      const token = readSupabaseBearerToken(request);
+      const parts = typeof token === "string" ? token.split(".") : [];
+      if (parts.length !== 3 || parts[2] !== "local-test-signature") {
+        return sendJson(response, 401, { error: "Invalid local test access token." });
+      }
+      try {
+        const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+        if (typeof claims.sub !== "string" || claims.exp <= Math.floor(Date.now() / 1000) ||
+            !["member-1", "expired-member-1"].includes(claims.sub)) {
+          return sendJson(response, 401, { error: "Expired or unknown local test identity." });
+        }
+        return sendJson(response, 200, {
+          id: claims.sub,
+          user_metadata: { role: "owner", local_test_only: true },
+        });
+      } catch {
+        return sendJson(response, 401, { error: "Invalid local test token claims." });
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/health") {
+      return sendJson(response, 200, {
+        status: "local-mock-only",
+        fixedClock: FIXED_NOW.toISOString(),
+        productionConnected: false,
+        storageProvider: process.env.MEDIA_FIXTURE_DIR ? "file-fixture-plus-memory-adapter" : "memory-adapter",
+        uploadLimitBytes: MAX_UPLOAD_BYTES,
+      });
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/uploads") {
+      const actor = resolveActor(request);
+      const input = await readJson(request);
+      if (!input || !["view_once", "creator_library"].includes(input.product)) {
+        throw new HttpError(400, "product must be view_once or creator_library.");
+      }
+      if (!Number.isSafeInteger(input.expectedSize) || input.expectedSize < 1 ||
+          input.expectedSize > MAX_UPLOAD_BYTES) {
+        throw new HttpError(400, "expectedSize must be between 1 byte and 2 MiB.");
+      }
+      if (typeof input.expectedSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(input.expectedSha256)) {
+        throw new HttpError(400, "expectedSha256 must be a 64-character SHA-256 hex digest.");
+      }
+      if (input.product === "view_once" &&
+          (!Number.isInteger(input.durationSeconds) || input.durationSeconds < 1 || input.durationSeconds > 10)) {
+        throw new HttpError(400, "View Once durationSeconds must be between 1 and 10.");
+      }
+      if (input.product === "creator_library" &&
+          (!Number.isInteger(input.durationSeconds) || input.durationSeconds < 1 || input.durationSeconds > 3600)) {
+        throw new HttpError(400, "Creator Library durationSeconds must be between 1 and 3600.");
+      }
+
+      const sessionId = randomUUID();
+      const stagingKey = "staging/" + randomUUID();
+      storage.createStagingObject(stagingKey);
+      const session = {
+        id: sessionId,
+        ownerId: actor,
+        product: input.product,
+        expectedSize: input.expectedSize,
+        expectedSha256: input.expectedSha256.toLowerCase(),
+        durationSeconds: input.durationSeconds,
+        state: "created",
+        stagingKey,
+        createdAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + UPLOAD_SESSION_TTL_MS),
+        assetId: null,
+      };
+      uploadSessions.set(sessionId, session);
+      return sendJson(response, 201, {
+        sessionId,
+        state: session.state,
+        uploadMethod: "PUT",
+        uploadPath: "/api/uploads/" + sessionId,
+        finalizePath: "/api/uploads/" + sessionId + "/finalize",
+        maximumBytes: MAX_UPLOAD_BYTES,
+        expiresAt: session.expiresAt.toISOString(),
+      });
+    }
+
+    if (request.method === "PUT") {
+      const sessionId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)$/);
+      if (sessionId) {
+        const session = getOwnedUploadSession(request, sessionId);
+        if (session.state !== "created") throw new HttpError(409, "This upload session cannot accept another upload.");
+        // Reserve the session before awaiting the request stream so parallel PUTs cannot append bytes.
+        session.state = "receiving";
+        let bytes;
+        try {
+          bytes = await readBody(request, MAX_UPLOAD_BYTES);
+          if (bytes.length !== session.expectedSize) {
+            throw new HttpError(400, "Uploaded byte count does not match expectedSize.");
+          }
+          const result = storage.writeStagingObject(session.stagingKey, bytes, MAX_UPLOAD_BYTES);
+          if (result.size !== session.expectedSize) {
+            storage.deleteStagingObject(session.stagingKey);
+            session.state = "rejected";
+            throw new HttpError(400, "Staged byte count mismatch; staging data was discarded.");
+          }
+          session.state = "uploaded";
+          session.uploadedSize = result.size;
+          session.actualSha256 = sha256(bytes);
+          return sendJson(response, 200, {
+            sessionId,
+            state: session.state,
+            uploadedSize: session.uploadedSize,
+            checksumMatches: session.actualSha256 === session.expectedSha256,
+          });
+        } catch (error) {
+          if (session.state === "receiving") session.state = "created";
+          throw error;
+        }
+      }
+    }
+
+    if (request.method === "DELETE") {
+      const removeAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)$/);
+      if (removeAssetId) {
+        const actor = resolveActor(request);
+        const asset = assetById.get(removeAssetId);
+        if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
+        if (asset.lifecycleState === "removed") {
+          return sendJson(response, 200, { assetId: asset.id, lifecycleState: asset.lifecycleState, removedAt: asset.removedAt });
+        }
+        asset.removedAt = new Date(FIXED_NOW);
+        asset.lifecycleState = "removed";
+        revokeAssetClaims(asset.id);
+        revokePlaybackSessions({ assetId: asset.id });
+        revokeDownloadGrants({ assetId: asset.id });
+        return sendJson(response, 200, {
+          assetId: asset.id,
+          lifecycleState: asset.lifecycleState,
+          removedAt: asset.removedAt,
+          storageCleanup: "deferred",
+          note: "New media requests are denied immediately; stored bytes remain for a later cleanup worker.",
+        });
+      }
+    }
+
+
+    const publicLibraryMatch = request.method === "GET" ? /^\/api\/creators\/([^/]+)\/library$/.exec(url.pathname) : null;
+    if (publicLibraryMatch) {
+      const creatorId = decodeURIComponent(publicLibraryMatch[1]);
+      const creator = creatorProfiles.get(creatorId);
+      if (!creator || !creator.libraryEnabled) throw new HttpError(404, "Creator library not found.");
+      let viewerMembership = null;
+      try {
+        const actor = resolveActor(request);
+        const membership = memberships.get(actor + ":" + creatorId);
+        viewerMembership = actor === creatorId ? "owner" : membership ? getMembershipState(membership) : "none";
+      } catch (error) {
+        if (!(error instanceof HttpError) || error.status !== 401) throw error;
+      }
+      return sendJson(response, 200, {
+        creator: { creatorId: creator.creatorId, displayName: creator.displayName, bio: creator.bio },
+        library: { enabled: true, access: "active_membership_required", viewerMembership, catalogueAvailable: viewerMembership === "active" || viewerMembership === "owner" },
+        note: "Public discovery reveals no protected video titles, descriptions, durations, item counts or thumbnails.",
+      });
+    }
+
+
+    const pendingMediaQueueMatch = request.method === "GET"
+      ? /^\/api\/moderation\/creator-library\/pending$/.exec(url.pathname)
+      : null;
+    if (pendingMediaQueueMatch) {
+      const actor = resolveActor(request);
+      if (actor !== "moderator-1") throw new HttpError(404, "Moderation queue not found.");
+      const pending = assets.filter(asset => asset.product === "creator_library" &&
+        asset.lifecycleState === "validation_passed" && asset.moderationStatus === "pending_review")
+        .map(asset => ({
+          assetId: asset.id, creatorId: asset.ownerId, durationSeconds: asset.durationSeconds,
+          byteSize: asset.byteSize, submittedAt: asset.moderationSubmittedAt,
+          validation: asset.validation, moderationStatus: asset.moderationStatus,
+        }));
+      return sendJson(response, 200, { items: pending, total: pending.length });
+    }
+
+    const reviewMediaMatch = request.method === "POST"
+      ? /^\/api\/moderation\/creator-library\/([^/]+)\/review$/.exec(url.pathname)
+      : null;
+    if (reviewMediaMatch) {
+      const actor = resolveActor(request);
+      if (actor !== "moderator-1") throw new HttpError(404, "Moderation item not found.");
+      const asset = assetById.get(decodeURIComponent(reviewMediaMatch[1]));
+      if (!asset || asset.product !== "creator_library" || asset.lifecycleState !== "validation_passed") {
+        throw new HttpError(404, "Pending Creator Library item not found.");
+      }
+      if (asset.moderationStatus !== "pending_review") {
+        throw new HttpError(409, "This media item has already received a moderation decision.");
+      }
+      const input = await readJson(request);
+      if (!["approved", "rejected"].includes(input?.decision)) {
+        throw new HttpError(400, "decision must be approved or rejected.");
+      }
+      if (input.note !== undefined && (typeof input.note !== "string" || input.note.trim().length > 1000)) {
+        throw new HttpError(400, "note must be a string of at most 1,000 characters.");
+      }
+      asset.moderationStatus = input.decision;
+      asset.moderationReviewedAt = new Date().toISOString();
+      asset.moderationReviewedBy = actor;
+      asset.moderationDecisionNote = input.note?.trim() || null;
+      return sendJson(response, 200, {
+        assetId: asset.id, lifecycleState: asset.lifecycleState,
+        moderationStatus: asset.moderationStatus,
+        reviewedAt: asset.moderationReviewedAt,
+        note: "A rejected item cannot be published. This local workflow does not inspect real media bytes."
+      });
+    }
+
+    const createReportMatch = request.method === "POST"
+      ? /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/reports$/.exec(url.pathname)
+      : null;
+    if (createReportMatch) {
+      const actor = resolveActor(request);
+      const creatorId = decodeURIComponent(createReportMatch[1]);
+      const assetId = decodeURIComponent(createReportMatch[2]);
+      const asset = assetById.get(assetId);
+      const item = creatorLibraryCatalogue.get(assetId);
+      if (!asset || !item || item.creatorId !== creatorId || asset.ownerId !== creatorId ||
+          asset.product !== "creator_library") {
+        throw new HttpError(404, "Creator Library video not found.");
+      }
+      const input = await readJson(request);
+      const categories = ["copyright_or_rights", "privacy_or_consent", "harmful_or_illegal_content", "impersonation_or_fraud", "other"];
+      if (!input || !categories.includes(input.category)) {
+        throw new HttpError(400, "A supported report category is required.");
+      }
+      if (typeof input.explanation !== "string" || input.explanation.trim().length < 20 || input.explanation.trim().length > 2000) {
+        throw new HttpError(400, "explanation must contain 20 to 2,000 characters.");
+      }
+      const evidenceReferences = input.evidenceReferences === undefined ? [] : input.evidenceReferences;
+      if (!Array.isArray(evidenceReferences) || evidenceReferences.length > 5 ||
+          evidenceReferences.some(value => typeof value !== "string" || !/^[A-Za-z0-9:_-]{1,128}$/.test(value))) {
+        throw new HttpError(400, "evidenceReferences must contain at most five internal reference IDs.");
+      }
+      if (reports.size >= MAX_REPORTS) throw new HttpError(503, "Local report capacity reached.");
+      const duplicate = [...reports.values()].find(report =>
+        report.reporterId === actor && report.assetId === assetId &&
+        ["submitted", "triaged"].includes(report.status));
+      if (duplicate) {
+        return sendJson(response, 200, { reportId: duplicate.id, status: duplicate.status, duplicate: true,
+          note: "An open report for this video already exists for this reporter." });
+      }
+      const report = {
+        id: randomUUID(), creatorId, assetId, reporterId: actor,
+        category: input.category, explanation: input.explanation.trim(),
+        evidenceReferences: [...new Set(evidenceReferences)],
+        status: "submitted", submittedAt: new Date().toISOString(),
+        reviewedAt: null, reviewedBy: null, resolutionAction: null,
+        internalReviewNote: null, reporterMessage: null, reviewHistory: [],
+      };
+      reports.set(report.id, report);
+      return sendJson(response, 201, {
+        reportId: report.id, status: report.status, submittedAt: report.submittedAt,
+        note: "Private report received. Only the reporter and authorized platform moderators can view its status; the creator is not notified of the reporter's identity."
+      });
+    }
+
+    const reporterReportMatch = request.method === "GET"
+      ? /^\/api\/reports\/([^/]+)$/.exec(url.pathname)
+      : null;
+    if (reporterReportMatch) {
+      const actor = resolveActor(request);
+      const report = reports.get(decodeURIComponent(reporterReportMatch[1]));
+      if (!report || report.reporterId !== actor) throw new HttpError(404, "Report not found.");
+      return sendJson(response, 200, {
+        reportId: report.id, creatorId: report.creatorId, assetId: report.assetId,
+        category: report.category, status: report.status, submittedAt: report.submittedAt,
+        reviewedAt: report.reviewedAt, reporterMessage: report.reporterMessage,
+        note: "Only your own report status is shown. Internal moderation notes and reviewer identity are private."
+      });
+    }
+
+    const moderationQueueMatch = request.method === "GET"
+      ? /^\/api\/moderation\/reports$/.exec(url.pathname)
+      : null;
+    if (moderationQueueMatch) {
+      const actor = resolveActor(request);
+      if (actor !== "moderator-1") throw new HttpError(404, "Moderation queue not found.");
+      const status = url.searchParams.get("status");
+      const allowedStatuses = ["submitted", "triaged", "actioned", "dismissed"];
+      if (status && !allowedStatuses.includes(status)) throw new HttpError(400, "Unsupported report status filter.");
+      const requestedLimit = Number(url.searchParams.get("limit") || 50);
+      if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 100) throw new HttpError(400, "limit must be an integer from 1 to 100.");
+      const matching = [...reports.values()].filter(report => !status || report.status === status)
+        .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+      return sendJson(response, 200, { reports: matching.slice(0, requestedLimit).map(report => ({
+        reportId: report.id, creatorId: report.creatorId, assetId: report.assetId,
+        reporterId: report.reporterId, category: report.category, explanation: report.explanation,
+        evidenceReferences: report.evidenceReferences, status: report.status,
+        submittedAt: report.submittedAt, reviewedAt: report.reviewedAt,
+        resolutionAction: report.resolutionAction, internalReviewNote: report.internalReviewNote,
+        reporterMessage: report.reporterMessage, reviewHistory: report.reviewHistory,
+      })), totalMatching: matching.length, limit: requestedLimit });
+    }
+
+    const moderationReportMatch = /^\/api\/moderation\/reports\/([^/]+)$/.exec(url.pathname);
+    if (request.method === "GET" && moderationReportMatch) {
+      const actor = resolveActor(request);
+      if (actor !== "moderator-1") throw new HttpError(404, "Moderation report not found.");
+      const report = reports.get(decodeURIComponent(moderationReportMatch[1]));
+      if (!report) throw new HttpError(404, "Moderation report not found.");
+      return sendJson(response, 200, report);
+    }
+
+    const reviewReportMatch = request.method === "POST"
+      ? /^\/api\/moderation\/reports\/([^/]+)\/review$/.exec(url.pathname)
+      : null;
+    if (reviewReportMatch) {
+      const actor = resolveActor(request);
+      if (actor !== "moderator-1") throw new HttpError(404, "Moderation report not found.");
+      const report = reports.get(decodeURIComponent(reviewReportMatch[1]));
+      if (!report) throw new HttpError(404, "Moderation report not found.");
+      const input = await readJson(request);
+      const nextStatus = input?.status;
+      if (!["triaged", "actioned", "dismissed"].includes(nextStatus)) {
+        throw new HttpError(400, "status must be triaged, actioned or dismissed.");
+      }
+      if (report.status === "actioned" || report.status === "dismissed" ||
+          (nextStatus === "triaged" && report.status !== "submitted")) {
+        throw new HttpError(409, "This report cannot make that status transition in the local workflow.");
+      }
+      if (nextStatus === "actioned" && !["no_content_change", "content_removed", "referred_for_follow_up"].includes(input.resolutionAction)) {
+        throw new HttpError(400, "An actioned report requires a supported resolutionAction.");
+      }
+      if (input.internalReviewNote !== undefined &&
+          (typeof input.internalReviewNote !== "string" || input.internalReviewNote.length > 2000)) {
+        throw new HttpError(400, "internalReviewNote must be a string of at most 2,000 characters.");
+      }
+      if (input.reporterMessage !== undefined &&
+          (typeof input.reporterMessage !== "string" || input.reporterMessage.length > 500)) {
+        throw new HttpError(400, "reporterMessage must be a string of at most 500 characters.");
+      }
+      if (nextStatus === "actioned" && input.resolutionAction === "content_removed") {
+        const asset = assetById.get(report.assetId);
+        if (asset && asset.lifecycleState !== "removed") {
+          asset.lifecycleState = "removed";
+          asset.moderationStatus = "removed";
+          asset.removedAt = new Date(FIXED_NOW);
+          revokeAssetClaims(asset.id);
+          revokePlaybackSessions({ assetId: asset.id });
+          revokeDownloadGrants({ assetId: asset.id });
+        }
+      }
+      const previousStatus = report.status;
+      report.status = nextStatus;
+      report.reviewedAt = new Date().toISOString();
+      report.reviewedBy = actor;
+      if (nextStatus === "actioned") report.resolutionAction = input.resolutionAction;
+      if (input.internalReviewNote !== undefined) report.internalReviewNote = input.internalReviewNote.trim();
+      if (input.reporterMessage !== undefined) report.reporterMessage = input.reporterMessage.trim();
+      report.reviewHistory.push({ from: previousStatus, to: nextStatus, moderatorId: actor, occurredAt: report.reviewedAt });
+      return sendJson(response, 200, { reportId: report.id, status: report.status,
+        resolutionAction: report.resolutionAction, reviewedAt: report.reviewedAt,
+        note: "Internal review notes are hidden from the reporter; only reporterMessage is returned in their status view." });
+    }
+
+    const accessAuditMatch = request.method === "GET"
+      ? /^\/api\/creators\/([^/]+)\/access-audit$/.exec(url.pathname)
+      : null;
+    if (accessAuditMatch) {
+      const actor = resolveActor(request);
+      const creatorId = decodeURIComponent(accessAuditMatch[1]);
+      if (actor !== creatorId) throw new HttpError(404, "Access audit not found.");
+      const requestedLimit = Number(url.searchParams.get("limit") || 50);
+      if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 100) throw new HttpError(400, "limit must be an integer from 1 to 100.");
+      const rawCursor = url.searchParams.get("before");
+      const cursor = rawCursor === null ? Number.POSITIVE_INFINITY : Number(rawCursor);
+      if (!(cursor === Number.POSITIVE_INFINITY || (Number.isSafeInteger(cursor) && cursor > 0))) throw new HttpError(400, "before must be a positive audit cursor.");
+      const matching = accessAudit.filter(event => event.creatorId === creatorId && event.sequence < cursor).sort((a, b) => b.sequence - a.sequence);
+      const page = matching.slice(0, requestedLimit);
+      const hasMore = matching.length > page.length;
+      return sendJson(response, 200, {
+        creatorId,
+        events: page.map(({ sequence, ...event }) => event),
+        nextCursor: hasMore && page.length ? page[page.length - 1].sequence : null,
+        retainedEvents: accessAudit.filter(event => event.creatorId === creatorId).length,
+        retentionLimit: MAX_AUDIT_EVENTS,
+        note: "Local in-memory audit only. It resets on restart and is not a durable security log.",
+      });
+    }
+    const catalogueMatch = request.method === "GET" ? /^\/api\/creators\/([^/]+)\/library\/catalogue$/.exec(url.pathname) : null;
+    if (catalogueMatch) {
+      const actor = resolveActor(request);
+      const creatorId = decodeURIComponent(catalogueMatch[1]);
+      auditContext.creatorId = creatorId;
+      if (actor !== creatorId && getMembershipState(memberships.get(actor + ":" + creatorId)) !== "active") {
+        throw new HttpError(403, "An active membership for this creator is required to view the catalogue.");
+      }
+      const creator = creatorProfiles.get(creatorId);
+      if (!creator || !creator.libraryEnabled) throw new HttpError(404, "Creator library not found.");
+      const items = [...creatorLibraryCatalogue.values()].filter(item => { const asset = assetById.get(item.assetId); return item.creatorId === creatorId && asset?.lifecycleState === "published" && !asset.removedAt; }).map(item => ({
+        assetId: item.assetId, title: item.title, description: item.description,
+        durationSeconds: item.durationSeconds, publishedAt: item.publishedAt,
+        downloadsEnabled: Boolean(assetById.get(item.assetId)?.downloadsEnabled),
+        thumbnailUrl: "/media/library/" + item.assetId + "/thumbnail",
+        playbackSessionPath: "/api/creators/" + creatorId + "/library/" + item.assetId + "/playback-sessions",
+      }));
+      recordAccessAudit(auditContext, request, "allow", 200, "catalogue_access_granted");
+      return sendJson(response, 200, { creatorId, items });
+    }
+
+    const downloadPermissionMatch = request.method === "POST"
+      ? /^\/api\/assets\/([^/]+)\/download-permission$/.exec(url.pathname)
+      : null;
+    if (downloadPermissionMatch) {
+      const actor = resolveActor(request);
+      const assetId = decodeURIComponent(downloadPermissionMatch[1]);
+      auditContext.assetId = assetId;
+      const asset = assetById.get(assetId);
+      auditContext.creatorId = asset?.ownerId || actor;
+      if (!asset || asset.ownerId !== actor || asset.product !== "creator_library") throw new HttpError(404, "Creator Library asset not found.");
+      if (asset.lifecycleState === "removed") throw new HttpError(409, "Removed media cannot change download permissions.");
+      const input = await readJson(request);
+      if (!input || typeof input.enabled !== "boolean") throw new HttpError(400, "enabled must be a boolean.");
+      asset.downloadsEnabled = input.enabled;
+      recordAccessAudit(auditContext, request, "allow", 200, "download_permission_updated");
+      if (!input.enabled) revokeDownloadGrants({ assetId });
+      return sendJson(response, 200, { assetId, downloadsEnabled: asset.downloadsEnabled, updatedBy: actor, updatedAt: new Date().toISOString() });
+    }
+
+    const createDownloadGrantMatch = request.method === "POST"
+      ? /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/downloads$/.exec(url.pathname)
+      : null;
+    if (createDownloadGrantMatch) {
+      const actor = resolveActor(request);
+      const creatorId = decodeURIComponent(createDownloadGrantMatch[1]);
+      const assetId = decodeURIComponent(createDownloadGrantMatch[2]);
+      auditContext.creatorId = creatorId;
+      auditContext.assetId = assetId;
+      const asset = assetById.get(assetId);
+      const item = creatorLibraryCatalogue.get(assetId);
+      if (!asset || !item || item.creatorId !== creatorId || asset.ownerId !== creatorId || asset.product !== "creator_library") {
+        throw new HttpError(404, "Creator Library video not found.");
+      }
+      refreshAssetLifecycle(asset);
+      ensureAssetNotPublished(asset);
+      authorizeCreatorLibrary({ actor, asset, operation: "download", now: FIXED_NOW });
+      const grant = createDownloadGrant({ actor, creatorId, assetId });
+      recordAccessAudit(auditContext, request, "allow", 201, "download_authorization_issued");
+      return sendJson(response, 201, {
+        downloadId: grant.id, assetId, creatorId,
+        downloadPath: "/media/library/" + assetId + "/downloads/" + grant.id,
+        expiresAt: grant.expiresAt.toISOString(), expiresInSeconds: 300,
+        purpose: "download_only",
+        note: "Short-lived viewer- and asset-bound download authorization; every request rechecks current membership and the creator per-video download setting.",
+      });
+    }
+    const createPlaybackSessionMatch = request.method === "POST"
+      ? /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/playback-sessions$/.exec(url.pathname)
+      : null;
+    if (createPlaybackSessionMatch) {
+      const actor = resolveActor(request);
+      const creatorId = decodeURIComponent(createPlaybackSessionMatch[1]);
+      const assetId = decodeURIComponent(createPlaybackSessionMatch[2]);
+      auditContext.creatorId = creatorId;
+      auditContext.assetId = assetId;
+      const asset = assetById.get(assetId);
+      const catalogueItem = creatorLibraryCatalogue.get(assetId);
+      if (!asset || !catalogueItem || catalogueItem.creatorId !== creatorId ||
+          asset.ownerId !== creatorId || asset.product !== "creator_library") {
+        throw new HttpError(404, "Creator library video not found.");
+      }
+      refreshAssetLifecycle(asset);
+      ensureAssetNotPublished(asset);
+      authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
+      const session = createPlaybackSession({ actor, creatorId, assetId });
+      const playbackCookie = issuePlaybackCookie(session);
+      recordAccessAudit(auditContext, request, "allow", 201, "playback_session_created");
+      return sendJson(response, 201, {
+        sessionId: session.id, assetId, creatorId,
+        playbackPath: "/media/library/" + assetId + "/sessions/" + session.id,
+        idleExpiresAt: session.expiresAt.toISOString(),
+        absoluteExpiresAt: session.absoluteExpiresAt.toISOString(),
+        idleTtlSeconds: Math.max(0, Math.floor((session.expiresAt.getTime() - Date.now()) / 1000)),
+        absoluteTtlSeconds: Math.max(0, Math.floor((session.absoluteExpiresAt.getTime() - Date.now()) / 1000)),
+        purpose: "playback_only",
+        browserAuth: "HttpOnly path-scoped cookie",
+        note: "The browser sends the HttpOnly cookie automatically for native media GET, HEAD and Range requests. The raw token is never returned in JSON.",
+      }, { "Set-Cookie": playbackCookie.header });
+    }
+
+    const renewPlaybackMatch = request.method === "POST"
+      ? /^\/api\/playback-sessions\/([^/]+)\/renew$/.exec(url.pathname)
+      : null;
+    if (renewPlaybackMatch) {
+      const sessionId = decodeURIComponent(renewPlaybackMatch[1]);
+      const knownSession = playbackSessions.get(sessionId);
+      if (knownSession) {
+        auditContext.creatorId = knownSession.creatorId;
+        auditContext.assetId = knownSession.assetId;
+      }
+      const actor = resolveActor(request);
+      const current = getActivePlaybackSession(sessionId, actor);
+      auditContext.creatorId = current.creatorId;
+      auditContext.assetId = current.assetId;
+      const asset = assetById.get(current.assetId);
+      if (!asset || asset.ownerId !== current.creatorId || asset.product !== "creator_library") {
+        current.state = "revoked";
+        throw new HttpError(404, "Creator Library video not found.");
+      }
+      refreshAssetLifecycle(asset);
+      ensureAssetNotPublished(asset);
+      authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
+      current.state = "rotated";
+      current.rotatedAt = new Date().toISOString();
+      const next = createPlaybackSession({ actor, creatorId: current.creatorId, assetId: current.assetId, absoluteExpiresAt: current.absoluteExpiresAt });
+      const nextCookie = issuePlaybackCookie(next);
+      recordAccessAudit(auditContext, request, "allow", 200, "playback_session_renewed");
+      return sendJson(response, 200, {
+        sessionId: next.id, assetId: next.assetId, creatorId: next.creatorId,
+        playbackPath: "/media/library/" + next.assetId + "/sessions/" + next.id,
+        idleExpiresAt: next.expiresAt.toISOString(), absoluteExpiresAt: next.absoluteExpiresAt.toISOString(),
+        idleTtlSeconds: Math.max(0, Math.floor((next.expiresAt.getTime() - Date.now()) / 1000)),
+        absoluteTtlSeconds: Math.max(0, Math.floor((next.absoluteExpiresAt.getTime() - Date.now()) / 1000)),
+        previousSessionInvalidated: true,
+        browserAuth: "rotated HttpOnly path-scoped cookie",
+      }, { "Set-Cookie": [clearPlaybackCookie(current), nextCookie.header] });
+    }
+
+    const revokePlaybackMatch = request.method === "DELETE"
+      ? /^\/api\/playback-sessions\/([^/]+)$/.exec(url.pathname)
+      : null;
+    if (revokePlaybackMatch) {
+      const sessionId = decodeURIComponent(revokePlaybackMatch[1]);
+      const knownSession = playbackSessions.get(sessionId);
+      if (knownSession) {
+        auditContext.creatorId = knownSession.creatorId;
+        auditContext.assetId = knownSession.assetId;
+      }
+      const actor = resolveActor(request);
+      const session = playbackSessions.get(sessionId);
+      if (!session || session.actorId !== actor) throw new HttpError(404, "Playback session not found.");
+      if (session.state === "active") { session.state = "revoked"; session.revokedAt = new Date().toISOString(); }
+      recordAccessAudit(auditContext, request, "allow", 200, "playback_session_revoked");
+      return sendJson(response, 200, { sessionId, state: session.state, revokedAt: session.revokedAt || null },
+        { "Set-Cookie": clearPlaybackCookie(session) });
+    }
+    if (request.method === "GET" && url.pathname.startsWith("/api/creators/") && url.pathname.endsWith("/membership")) {
+      const match = /^\/api\/creators\/([^/]+)\/membership$/.exec(url.pathname);
+      if (match) {
+        const actor = resolveActor(request);
+        const creatorId = decodeURIComponent(match[1]);
+        const membership = memberships.get(actor + ":" + creatorId);
+        if (!membership) throw new HttpError(404, "Membership not found.");
+        return sendJson(response, 200, {
+          creatorId,
+          memberId: actor,
+          status: getMembershipState(membership),
+          startedAt: membership.startedAt,
+          expiresAt: membership.expiresAt,
+          suspendedAt: membership.suspendedAt,
+          revokedAt: membership.revokedAt,
+        });
+      }
+    }
+
+      const membershipRoute = /^\/api\/creators\/([^/]+)\/memberships\/([^/]+)\/(suspend|reinstate)$/.exec(url.pathname);
+      if (request.method === "POST" && membershipRoute) {
+        const actor = resolveActor(request);
+        const [, creatorId, memberId, action] = membershipRoute.map((part) => decodeURIComponent(part));
+        if (actor !== creatorId) throw new HttpError(404, "Creator membership not found.");
+        if (!identities.has(memberId) || memberId === creatorId) throw new HttpError(404, "Member not found.");
+        const key = memberId + ":" + creatorId;
+        const membership = memberships.get(key);
+        if (!membership) throw new HttpError(404, "Membership not found.");
+        if (getMembershipState(membership) === "expired" || membership.status === "revoked") {
+          throw new HttpError(409, "Expired or revoked membership cannot be reinstated.");
+        }
+        if (action === "suspend") {
+          membership.status = "suspended";
+          membership.suspendedAt = new Date(FIXED_NOW);
+          revokePlaybackSessions({ actorId: memberId, creatorId });
+          revokeDownloadGrants({ actorId: memberId, creatorId });
+        } else {
+          membership.status = "active";
+          membership.suspendedAt = null;
+        }
+        return sendJson(response, 200, {
+          creatorId,
+          memberId,
+          status: getMembershipState(membership),
+          expiresAt: membership.expiresAt,
+          suspendedAt: membership.suspendedAt,
+        });
+      }
+
+      const revokeMembershipRoute = /^\/api\/creators\/([^/]+)\/memberships\/([^/]+)$/.exec(url.pathname);
+      if (request.method === "DELETE" && revokeMembershipRoute) {
+        const actor = resolveActor(request);
+        const [, creatorId, memberId] = revokeMembershipRoute.map((part) => decodeURIComponent(part));
+        if (actor !== creatorId) throw new HttpError(404, "Creator membership not found.");
+        const membership = memberships.get(memberId + ":" + creatorId);
+        if (!membership) throw new HttpError(404, "Membership not found.");
+        membership.status = "revoked";
+        membership.revokedAt = new Date(FIXED_NOW);
+        revokePlaybackSessions({ actorId: memberId, creatorId });
+        revokeDownloadGrants({ actorId: memberId, creatorId });
+        membership.suspendedAt = null;
+        return sendJson(response, 200, { creatorId, memberId, status: "revoked", revokedAt: membership.revokedAt });
+      }
+
+    if (request.method === "POST") {
+      const validateAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\/validate$/);
+      if (validateAssetId) {
+        const actor = resolveActor(request);
+        const asset = assetById.get(validateAssetId);
+        if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
+        if (asset.lifecycleState === "published") throw new HttpError(409, "Published media cannot be revalidated.");
+        if (asset.lifecycleState === "rejected") throw new HttpError(409, "Rejected media cannot be validated.");
+        if (asset.lifecycleState === "validation_passed") {
+          return sendJson(response, 200, { assetId: asset.id, lifecycleState: asset.lifecycleState, validation: asset.validation });
+        }
+        if (asset.lifecycleState !== "awaiting_validation") throw new HttpError(409, "Asset is not awaiting validation.");
+
+        const metadata = storage.getMetadata(asset.objectKey);
+        const failures = [];
+        if (!metadata) failures.push("storage_object_missing");
+        if (!Number.isSafeInteger(asset.byteSize) || asset.byteSize < 1 || asset.byteSize > MAX_UPLOAD_BYTES) failures.push("byte_size_out_of_bounds");
+        if (metadata && metadata.size !== asset.byteSize) failures.push("stored_size_mismatch");
+        if (!Number.isInteger(asset.durationSeconds) ||
+            (asset.product === "view_once" && (asset.durationSeconds < 1 || asset.durationSeconds > 10)) ||
+            (asset.product === "creator_library" && (asset.durationSeconds < 1 || asset.durationSeconds > 3600))) {
+          failures.push("duration_out_of_bounds");
+        }
+        if (metadata && sha256(storage.readRange(asset.objectKey, 0, metadata.size - 1)) !== asset.sha256) {
+          failures.push("stored_checksum_mismatch");
+        }
+        asset.validation = {
+          checkedAt: new Date().toISOString(),
+          checks: ["storage_object_exists", "byte_size_matches", "sha256_matches", "declared_duration_within_mock_bounds"],
+          failures,
+          mediaProbePerformed: false,
+        };
+        if (failures.length) {
+          asset.lifecycleState = "rejected";
+          return sendJson(response, 422, { assetId: asset.id, lifecycleState: asset.lifecycleState, validation: asset.validation });
+        }
+        asset.lifecycleState = "validation_passed";
+        if (asset.product === "creator_library") {
+          asset.moderationStatus = "pending_review";
+          asset.moderationSubmittedAt = new Date().toISOString();
+          asset.moderationReviewedAt = null;
+          asset.moderationReviewedBy = null;
+          asset.moderationDecisionNote = null;
+        }
+        return sendJson(response, 200, {
+          assetId: asset.id, lifecycleState: asset.lifecycleState,
+          moderationStatus: asset.moderationStatus || "not_required",
+          validation: asset.validation,
+          note: asset.product === "creator_library"
+            ? "Integrity validation passed. A separate moderator approval is required before Creator Library publication."
+            : "Integrity validation passed."
+        });
+      }
+
+      const publishAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\/publish$/);
+      if (publishAssetId) {
+        const actor = resolveActor(request);
+        const asset = assetById.get(publishAssetId);
+        if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
+        if (asset.lifecycleState === "published") {
+          return sendJson(response, 200, { assetId: asset.id, lifecycleState: asset.lifecycleState, publishedAt: asset.publishedAt, expiresAt: asset.expiresAt });
+        }
+        if (asset.lifecycleState !== "validation_passed") throw new HttpError(409, "Asset must pass validation before publishing.");
+        if (asset.product === "creator_library" && asset.moderationStatus !== "approved") {
+          throw new HttpError(409, "Creator Library media requires moderator approval before publication.");
+        }
+        if (!storage.getMetadata(asset.objectKey)) throw new HttpError(409, "Validated storage object is no longer available.");
+
+        if (asset.product === "view_once") {
+          const activeCount = assets.filter((item) =>
+            item.ownerId === actor &&
+            item.product === "view_once" &&
+            item.lifecycleState === "published" &&
+            !item.removedAt &&
+            item.expiresAt &&
+            item.expiresAt > FIXED_NOW
+          ).length;
+          if (activeCount >= 6) throw new HttpError(409, "An owner can have at most six active View Once clips.");
+        }
+
+        asset.publishedAt = new Date(FIXED_NOW);
+        asset.expiresAt = asset.product === "view_once"
+          ? new Date(FIXED_NOW.getTime() + 12 * 60 * 60 * 1000)
+          : null;
+        asset.lifecycleState = "published";
+        return sendJson(response, 200, {
+          assetId: asset.id,
+          lifecycleState: asset.lifecycleState,
+          publishedAt: asset.publishedAt,
+          expiresAt: asset.expiresAt,
+          viewOnceExpiryHours: asset.product === "view_once" ? 12 : null,
+        });
+      }
+
+      const finalizeId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/finalize$/);
+      if (finalizeId) {
+        const session = getOwnedUploadSession(request, finalizeId);
+        if (session.state === "finalized") {
+          return sendJson(response, 200, {
+            sessionId: session.id,
+            state: session.state,
+            assetId: session.assetId,
+            lifecycleState: "awaiting_validation",
+          });
+        }
+        if (session.state !== "uploaded") throw new HttpError(409, "Upload bytes must be received before finalization.");
+        if (session.uploadedSize !== session.expectedSize) throw new HttpError(400, "Uploaded byte count mismatch.");
+        if (session.actualSha256 !== session.expectedSha256) {
+          storage.deleteStagingObject(session.stagingKey);
+          session.state = "rejected";
+          throw new HttpError(422, "SHA-256 checksum mismatch; staged bytes were discarded.");
+        }
+
+        const assetId = randomUUID();
+        const finalKey = "private/" + session.product + "/" + randomUUID();
+        const promoted = storage.promoteStagingObject(session.stagingKey, finalKey, session.expectedSize);
+        const asset = {
+          id: assetId,
+          objectKey: finalKey,
+          product: session.product,
+          ownerId: session.ownerId,
+          publishedAt: null,
+          expiresAt: null,
+          removedAt: null,
+          downloadsEnabled: false,
+          durationSeconds: session.durationSeconds,
+          byteSize: promoted.size,
+          sha256: session.actualSha256,
+          contentType: "application/octet-stream",
+          lifecycleState: "awaiting_validation",
+          moderationStatus: session.product === "creator_library" ? "not_submitted" : "not_required",
+          moderationSubmittedAt: null,
+          moderationReviewedAt: null,
+          moderationReviewedBy: null,
+          moderationDecisionNote: null,
+        };
+        assets.push(asset);
+        assetById.set(assetId, asset);
+        session.state = "finalized";
+        session.assetId = assetId;
+        return sendJson(response, 201, {
+          sessionId: session.id,
+          state: session.state,
+          assetId,
+          lifecycleState: asset.lifecycleState,
+          byteSize: asset.byteSize,
+          sha256: asset.sha256,
+          note: "Byte integrity only. Media probing, transcoding, thumbnails, moderation and publishing are not performed.",
+        });
+      }
+
+      const clipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/claim$/);
+      if (clipId) {
+        const actor = resolveActor(request);
+        const asset = assetById.get(clipId);
+        if (asset) refreshAssetLifecycle(asset);
+        if (!asset || asset.product !== "view_once" || asset.lifecycleState !== "published" ||
+            asset.removedAt || asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
+          throw new HttpError(404, "Clip is unavailable.");
+        }
+        const key = clipId + ":" + actor;
+        const existing = claims.get(key);
+        if (existing && existing.state === "completed") {
+          throw new HttpError(409, "This viewer has already completed this clip.");
+        }
+        if (existing && existing.state === "claimed") {
+          return sendJson(response, 200, { claimId: existing.id, generation: existing.generation, state: existing.state });
+        }
+        const claim = {
+          id: randomUUID(),
+          generation: ++claimGeneration,
+          state: "claimed",
+          claimedAt: FIXED_NOW.toISOString(),
+          completedAt: null,
+        };
+        claims.set(key, claim);
+        return sendJson(response, 201, { claimId: claim.id, generation: claim.generation, state: claim.state });
+      }
+
+      const completeClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/complete$/);
+      if (completeClipId) {
+        const actor = resolveActor(request);
+        const asset = assetById.get(completeClipId);
+        if (asset) refreshAssetLifecycle(asset);
+        if (!asset || asset.product !== "view_once" || asset.lifecycleState !== "published" ||
+            asset.removedAt || asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
+          throw new HttpError(404, "Clip is unavailable.");
+        }
+        const claim = claims.get(completeClipId + ":" + actor);
+        if (!claim) throw new HttpError(403, "A current clip claim is required.");
+        if (claim.state === "completed") {
+          return sendJson(response, 200, { state: "completed", completedAt: claim.completedAt });
+        }
+        if (claim.state !== "claimed") throw new HttpError(403, "Claim is not active.");
+        claim.state = "completed";
+        claim.completedAt = FIXED_NOW.toISOString();
+        return sendJson(response, 200, { state: claim.state, completedAt: claim.completedAt });
+      }
+    }
+
+    if (request.method === "GET") {
+      const assetStatusId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)$/);
+      if (assetStatusId) {
+        const actor = resolveActor(request);
+        const asset = assetById.get(assetStatusId);
+        if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
+        refreshAssetLifecycle(asset);
+        return sendJson(response, 200, {
+          assetId: asset.id,
+          product: asset.product,
+          lifecycleState: asset.lifecycleState,
+          publishedAt: asset.publishedAt,
+          expiresAt: asset.expiresAt,
+          removedAt: asset.removedAt,
+        });
+      }
+    }
+
+    if (request.method === "GET" || request.method === "HEAD") {
+      const viewOnceId = matchPath(url.pathname, /^\/media\/view-once\/([^/]+)$/);
+      if (viewOnceId) {
+        const actor = resolveActor(request);
+        const asset = assetById.get(viewOnceId);
+        if (!asset) throw new HttpError(404, "Media not found.");
+        ensureAssetNotPublished(asset);
+        authorizeViewOnce({ actor, asset, claims });
+        return await sendMedia(request, response, asset, { storage });
+      }
+
+
+      const thumbnailMatch = /^\/media\/library\/([^/]+)\/thumbnail$/.exec(url.pathname);
+      if (thumbnailMatch) {
+        const actor = resolveActor(request);
+        const assetId = decodeURIComponent(thumbnailMatch[1]);
+        auditContext.assetId = assetId;
+        const asset = assetById.get(assetId);
+        const item = creatorLibraryCatalogue.get(assetId);
+        if (!asset || !item || asset.product !== "creator_library") throw new HttpError(404, "Media not found.");
+        ensureAssetNotPublished(asset);
+        auditContext.creatorId = asset.ownerId;
+        authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
+        await sendMedia(request, response, { ...asset, id: asset.id + "-thumbnail", objectKey: item.thumbnailObjectKey, contentType: "application/octet-stream" }, { storage });
+        recordAccessAudit(auditContext, request, "allow", request.headers.range ? 206 : 200, "thumbnail_access_granted");
+        return;
+      }
+
+      const downloadMediaMatch = /^\/media\/library\/([^/]+)\/downloads\/([^/]+)$/.exec(url.pathname);
+      if (downloadMediaMatch) {
+        const actor = resolveActor(request);
+        const assetId = decodeURIComponent(downloadMediaMatch[1]);
+        const downloadId = decodeURIComponent(downloadMediaMatch[2]);
+        auditContext.assetId = assetId;
+        const asset = assetById.get(assetId);
+        if (!asset || asset.product !== "creator_library") throw new HttpError(404, "Media not found.");
+        const grant = getActiveDownloadGrant(downloadId, actor);
+        if (grant.assetId !== assetId || grant.purpose !== "download") throw new HttpError(403, "Download authorization is not bound to this video.");
+        refreshAssetLifecycle(asset);
+        ensureAssetNotPublished(asset);
+        if (asset.ownerId !== grant.creatorId) throw new HttpError(403, "Download authorization creator binding is invalid.");
+        auditContext.creatorId = grant.creatorId;
+        authorizeCreatorLibrary({ actor, asset, operation: "download", now: FIXED_NOW });
+        grant.lastRequestAt = new Date().toISOString();
+        grant.requestCount = (grant.requestCount || 0) + 1;
+        await sendMedia(request, response, asset, { storage, attachment: true });
+        recordAccessAudit(auditContext, request, "allow", request.headers.range ? 206 : 200, "download_access_granted");
+        return;
+      }
+      const playbackMediaMatch = /^\/media\/library\/([^/]+)\/sessions\/([^/]+)$/.exec(url.pathname);
+      if (playbackMediaMatch) {
+        const assetId = decodeURIComponent(playbackMediaMatch[1]);
+        const sessionId = decodeURIComponent(playbackMediaMatch[2]);
+        auditContext.assetId = assetId;
+        const asset = assetById.get(assetId);
+        if (!asset || asset.product !== "creator_library") throw new HttpError(404, "Media not found.");
+        const session = getCookiePlaybackSession(request, sessionId, assetId);
+        const actor = session.actorId;
+        if (session.assetId !== assetId || session.purpose !== "playback") {
+          throw new HttpError(403, "Playback session is not bound to this video.");
+        }
+        refreshAssetLifecycle(asset);
+        ensureAssetNotPublished(asset);
+        if (asset.ownerId !== session.creatorId) throw new HttpError(403, "Playback session creator binding is invalid.");
+        auditContext.creatorId = session.creatorId;
+        authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
+        const now = new Date();
+        session.lastActivityAt = now.toISOString();
+        session.expiresAt = new Date(Math.min(now.getTime() + PLAYBACK_SESSION_IDLE_TTL_MS, session.absoluteExpiresAt.getTime()));
+        await sendMedia(request, response, asset, { storage });
+        recordAccessAudit(auditContext, request, "allow", request.headers.range ? 206 : 200, "playback_access_granted");
+        return;
+      }
+    }
+
+    return sendJson(response, 404, { error: "Route not found." });
+  } catch (error) {
+    if (auditContext) {
+      const status = error instanceof HttpError ? error.status : 500;
+      recordAccessAudit(auditContext, request, "deny", status, error instanceof HttpError ? accessReasonCode(error) : "internal_error");
+    }
+    if (error instanceof HttpError) {
+      if (error.status === 416) {
+        const pathname = new URL(request.url, "http://" + HOST + ":" + PORT).pathname;
+        const mediaPath = /^\/media\/(?:view-once\/([^/]+)|library\/([^/]+)(?:\/(?:sessions|downloads)\/[^/]+)?)$/.exec(pathname);
+        const assetId = mediaPath ? (mediaPath[1] || mediaPath[2]) : null;
+        const asset = assetId ? assetById.get(assetId) : null;
+        const metadata = asset ? storage.getMetadata(asset.objectKey) : null;
+        const contentSize = error.contentSize || metadata?.size;
+        if (contentSize) {
+          response.writeHead(416, {
+            "Content-Range": "bytes */" + contentSize,
+            "Cache-Control": "private, no-store, max-age=0",
+            "Accept-Ranges": "bytes",
+          });
+          return response.end();
+        }
+      }
+      return sendJson(response, error.status, { error: error.message });
+    }
+    return sendJson(response, 500, { error: "Local mock error." });
+  }
+}
+
+const server = http.createServer((request, response) => {
+  void handle(request, response);
+});
+server.listen(PORT, HOST, () => {
+  process.stdout.write("Hot-noodles private-media local mock: http://" + HOST + ":" + PORT + "\n");
+});
