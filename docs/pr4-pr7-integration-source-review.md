@@ -114,6 +114,12 @@ This reduces the maximum validity window for an already-issued URL from 30 minut
 
 **Code commits:** `26ca8d6cd9bf0f774547b34155d1b88793827575` (member profile) and `78986a73ec2eed378838f67fc31e45bd2caadbc5` (settings preview and upload cache control).
 
+## Additional source-only SQL hardening scan
+
+A follow-up static scan inspected all 15 staged migration files and identified 23 `SECURITY DEFINER` functions. All 23 explicitly set an empty `search_path`. This reduces object-shadowing risk but does not validate SQL syntax, function behavior, execution grants, RLS semantics or migration compatibility; those still require isolated SQL validation after testing is explicitly reopened.
+
+The profile-banner five-minute URL policy is staged in integration commits `26ca8d6cd9bf0f774547b34155d1b88793827575` and `78986a73ec2eed378838f67fc31e45bd2caadbc5`. The current integration branch HEAD is `78986a73ec2eed378838f67fc31e45bd2caadbc5`.
+
 ## Required sequence before integration PR or release
 
 1. Preserve the migration order: media cleanup, private-account visibility, account-deletion lock, then media-upload reservations and the profile feature migrations in timestamp order.
