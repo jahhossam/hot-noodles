@@ -41,13 +41,14 @@ function filterAndSortMoments(items, { query, filter, sort, memberId, viewerId }
     })
 }
 
-function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTogglePin, pinBusy = false, featuredPosition = null, onMoveFeatured, moveBusy = false, featuredCount = 0, onToggleVisibility, visibilityBusy = false, selected = false, onSelect, onSaveDetails, detailsBusy = false }) {
+function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTogglePin, pinBusy = false, featuredPosition = null, onMoveFeatured, moveBusy = false, featuredCount = 0, onToggleVisibility, visibilityBusy = false, selected = false, onSelect, onSaveDetails, detailsBusy = false, onDeleteMoment, deleteBusy = false }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
   const [editingDetails, setEditingDetails] = useState(false)
   const [draftCaption, setDraftCaption] = useState(moment.caption || '')
   const [draftTarget, setDraftTarget] = useState(String(moment.boost_threshold || ''))
   const [detailsError, setDetailsError] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const cardRef = useRef(null)
   const unlocked = ownerView || Boolean(moment.image_unlocked_at) || moment.visibility === 'public' ||
     Number(moment.boost_total) >= Number(moment.boost_threshold)
@@ -82,11 +83,25 @@ function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTog
       {ownerView && <label className="member-moment-select"><input type="checkbox" checked={selected} onChange={() => onSelect?.(moment.id)} /><span>Select moment</span></label>}
       <p>{moment.caption || 'Photo moment'}</p>
       <small>{new Date(moment.published_at || moment.created_at).toLocaleDateString()} · {Number(moment.boost_total || 0)} boosts · {unlocked ? 'Unlocked' : 'Locked'}</small>
-      {ownerView && <button type="button" className={`member-moment-pin ${isPinned ? 'is-pinned' : ''}`} disabled={pinBusy} onClick={() => onTogglePin?.(moment.id, isPinned)} aria-pressed={isPinned}>{pinBusy ? 'Updating…' : isPinned ? '★ Featured · Remove' : '☆ Feature on profile'}</button>}
-      {ownerView && isPinned && featuredPosition != null && <div className="member-featured-order-controls" aria-label={`Featured position ${featuredPosition} of ${featuredCount}`}>
-        <button type="button" disabled={moveBusy || featuredPosition <= 1} onClick={() => onMoveFeatured?.(moment.id, -1)} aria-label="Move featured moment earlier">↑ Earlier</button>
-        <span>{featuredPosition} / {featuredCount}</span>
-        <button type="button" disabled={moveBusy || featuredPosition >= featuredCount} onClick={() => onMoveFeatured?.(moment.id, 1)} aria-label="Move featured moment later">↓ Later</button>
+      {ownerView && <details className="member-moment-menu">
+        <summary aria-label="Post management menu">••• <span>Manage post</span></summary>
+        <div className="member-moment-menu-panel">
+          <button type="button" onClick={() => { setDraftCaption(moment.caption || ''); setDraftTarget(String(moment.boost_threshold || '')); setDetailsError(''); setEditingDetails(true) }}>Edit caption &amp; boost target</button>
+          <button type="button" disabled={pinBusy} onClick={() => onTogglePin?.(moment.id, isPinned)}>{isPinned ? 'Remove from featured' : 'Feature on profile'}</button>
+          {isPinned && featuredPosition != null && <>
+            <button type="button" disabled={moveBusy || featuredPosition <= 1} onClick={() => onMoveFeatured?.(moment.id, -1)}>Move featured earlier</button>
+            <button type="button" disabled={moveBusy || featuredPosition >= featuredCount} onClick={() => onMoveFeatured?.(moment.id, 1)}>Move featured later</button>
+          </>}
+          <button type="button" disabled={visibilityBusy} onClick={() => onToggleVisibility?.(moment)}>{moment.visibility === 'public' ? 'Make locked' : 'Make public'}</button>
+          {isPinned && <button type="button" onClick={() => onTogglePin?.(moment.id, true)} disabled={pinBusy}>Remove from showcase</button>}
+          <button type="button" className="is-danger" onClick={() => setConfirmDelete(true)}>Delete post</button>
+        </div>
+      </details>}
+      {ownerView && confirmDelete && <div className="member-moment-delete-confirm" role="alertdialog" aria-label="Confirm post deletion">
+        <strong>Delete this post?</strong>
+        <p>This permanently removes the post from Hot-noodles. This cannot be undone.</p>
+        <div><button type="button" onClick={() => setConfirmDelete(false)} disabled={deleteBusy}>Cancel</button><button type="button" className="is-danger" onClick={async () => { try { await onDeleteMoment?.(moment); setConfirmDelete(false) } catch (error) { setDetailsError(error.message || 'Could not delete this post.') } }} disabled={deleteBusy}>{deleteBusy ? 'Deleting…' : 'Delete permanently'}</button></div>
+        {detailsError && <p className="member-moment-inline-error" role="alert">{detailsError}</p>}
       </div>}
       {ownerView && <button type="button" className="member-moment-edit-details" onClick={() => { setDraftCaption(moment.caption || ''); setDraftTarget(String(moment.boost_threshold || '')); setDetailsError(''); setEditingDetails(value => !value) }} aria-expanded={editingDetails}>{editingDetails ? 'Close editor' : 'Edit caption & target'}</button>}
       {ownerView && editingDetails && <form className="member-moment-inline-editor" onSubmit={async event => {
@@ -111,9 +126,6 @@ function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTog
         {detailsError && <p className="member-moment-inline-error" role="alert">{detailsError}</p>}
         <div><button type="button" onClick={() => setEditingDetails(false)} disabled={detailsBusy}>Cancel</button><button type="submit" disabled={detailsBusy}>{detailsBusy ? 'Saving…' : 'Save changes'}</button></div>
       </form>}
-      {ownerView && <button type="button" className={`member-moment-visibility ${moment.visibility === 'public' ? 'is-public' : 'is-locked'}`} disabled={visibilityBusy} onClick={() => onToggleVisibility?.(moment)} aria-label={`Change post visibility, currently ${moment.visibility === 'public' ? 'public' : 'locked'}`}>
-        {visibilityBusy ? 'Saving visibility…' : moment.visibility === 'public' ? '◎ Public · Make locked' : '▣ Locked · Make public'}
-      </button>}
     </div>
   </article>
 }
@@ -474,6 +486,48 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
     return detailsMutation.mutateAsync({ moment, details })
   }
 
+  const deleteMomentMutation = useMutation({
+    mutationFn: async moment => {
+      if (!moment.media_id) throw new Error('Media reference is missing; this post cannot be safely deleted here.')
+      const { data: media, error: mediaError } = await supabase.from('media_objects')
+        .select('id,bucket_name,object_key,storage_provider,owner_id')
+        .eq('id', moment.media_id).eq('owner_id', viewerId).maybeSingle()
+      if (mediaError) throw mediaError
+      if (!media) throw new Error('Could not verify ownership of this post’s media.')
+      const { count: referenceCount, error: referenceError } = await supabase.from('posts')
+        .select('id', { count: 'exact', head: true }).eq('media_id', moment.media_id)
+      if (referenceError) throw referenceError
+      const { data: deleted, error: deleteError } = await supabase.from('posts').delete()
+        .eq('id', moment.id).eq('owner_id', viewerId).select('id').maybeSingle()
+      if (deleteError) throw deleteError
+      if (!deleted) throw new Error('Post not found or you do not own it.')
+      if (referenceCount === 1 && media.storage_provider === 'supabase') {
+        const { error: storageError } = await supabase.storage.from(media.bucket_name).remove([media.object_key])
+        if (storageError) return { postId: moment.id, warning: 'Post deleted, but its unused media file still needs storage cleanup.' }
+        const { error: recordError } = await supabase.from('media_objects').delete().eq('id', media.id).eq('owner_id', viewerId)
+        if (recordError) return { postId: moment.id, warning: 'Post deleted, but its media record still needs cleanup.' }
+      } else if (referenceCount === 1) {
+        return { postId: moment.id, warning: 'Post deleted. Its external media provider still needs cleanup.' }
+      }
+      return { postId: moment.id }
+    },
+    onSuccess: async result => {
+      setMoments(current => current.filter(moment => moment.id !== result.postId))
+      setSelectedMoment(current => current?.moment?.id === result.postId ? null : current)
+      setSelectedMomentIds(current => current.filter(id => id !== result.postId))
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) }),
+        queryClient.invalidateQueries({ queryKey: communityKeys.all(viewerId) }),
+      ])
+      setMomentsError(result.warning || '')
+    },
+    onError: error => setMomentsError(error.message || 'Could not delete this post.'),
+  })
+
+  function deleteMoment(moment) {
+    return deleteMomentMutation.mutateAsync(moment)
+  }
+
   const visibilityMutation = useMutation({
     mutationFn: async moment => {
       const nextVisibility = moment.visibility === 'public' ? 'locked' : 'public'
@@ -608,7 +662,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
             <span>{data.featuredMoments.length}/3</span>
           </div>
           <div className="member-moments member-featured-grid">
-            {data.featuredMoments.map((moment, index) => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} featuredPosition={index + 1} featuredCount={data.featuredMoments.length} onMoveFeatured={moveFeaturedPost} moveBusy={reorderFeaturedMutation.isPending || pinMutation.isPending} onToggleVisibility={toggleMomentVisibility} visibilityBusy={visibilityMutation.isPending} onSaveDetails={saveMomentDetails} detailsBusy={detailsMutation.isPending} onOpenViewer={openMomentViewer} />)}
+            {data.featuredMoments.map((moment, index) => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} featuredPosition={index + 1} featuredCount={data.featuredMoments.length} onMoveFeatured={moveFeaturedPost} moveBusy={reorderFeaturedMutation.isPending || pinMutation.isPending} onToggleVisibility={toggleMomentVisibility} visibilityBusy={visibilityMutation.isPending} onSaveDetails={saveMomentDetails} detailsBusy={detailsMutation.isPending} onDeleteMoment={deleteMoment} deleteBusy={deleteMomentMutation.isPending} onOpenViewer={openMomentViewer} />)}
           </div>
         </section>}
         <div className="member-moments-section-heading">
@@ -653,7 +707,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
         </div>
         <div className="member-moments">
           {visibleMoments.length
-            ? visibleMoments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned={Boolean(data.featuredPostIds?.includes(moment.id))} onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} onToggleVisibility={toggleMomentVisibility} visibilityBusy={visibilityMutation.isPending} selected={selectedMomentIds.includes(moment.id)} onSelect={toggleMomentSelection} onSaveDetails={saveMomentDetails} detailsBusy={detailsMutation.isPending} onOpenViewer={openMomentViewer} />)
+            ? visibleMoments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned={Boolean(data.featuredPostIds?.includes(moment.id))} onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} onToggleVisibility={toggleMomentVisibility} visibilityBusy={visibilityMutation.isPending} selected={selectedMomentIds.includes(moment.id)} onSelect={toggleMomentSelection} onSaveDetails={saveMomentDetails} detailsBusy={detailsMutation.isPending} onDeleteMoment={deleteMoment} deleteBusy={deleteMomentMutation.isPending} onOpenViewer={openMomentViewer} />)
             : <p className="member-profile-message">{moments.length ? 'No moments match these search and filter settings.' : 'No published moments yet.'}</p>}
         </div>
         {momentsError && <p className="member-profile-message error-text">{momentsError}</p>}
