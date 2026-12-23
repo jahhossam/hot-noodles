@@ -153,6 +153,39 @@ Download authorizations are separate from playback sessions, are bound to one vi
 
 A successful response uses `Content-Disposition: attachment`, private no-store caching and byte-range support. This controls the app's download flow; it cannot prevent copying or redistribution after a member has legitimately received the file. The mock uses synthetic non-playable bytes and does not demonstrate a production download experience.
 
+## Creator Library access audit
+
+The mock records both allowed and denied access decisions for protected Creator Library operations, including:
+
+- Protected catalogue reads.
+- Thumbnail GET/HEAD requests.
+- Playback-session creation, renewal and revocation.
+- Playback GET/HEAD/Range requests.
+- Download-permission changes, download authorization issuance and download GET/HEAD/Range requests.
+
+Only the owning creator can read that creator's audit events:
+
+```sh
+curl -H 'X-Demo-User: owner-1' \
+  'http://localhost:4179/api/creators/owner-1/access-audit?limit=50'
+```
+
+The response is newest-first and contains:
+- `occurredAt`, `creatorId`, `assetId`, and the validated demo `actorId` (or null for an invalid/anonymous identity).
+- `action`, `decision` (`allow` or `deny`), a stable `reasonCode`, and HTTP status.
+- Request method and whether a Range header was present.
+
+Use the returned `nextCursor` to fetch older events:
+
+```sh
+curl -H 'X-Demo-User: owner-1' \
+  'http://localhost:4179/api/creators/owner-1/access-audit?limit=50&before=<next-cursor>'
+```
+
+The endpoint accepts a page size from 1 to 100. The mock retains at most 5,000 events in memory, shared by this process; restarting the server clears the audit history. It intentionally does not record IP addresses, user-agent strings, session/grant tokens, storage keys, media bytes, query strings or raw error messages. Audit reads themselves are not recursively logged.
+
+This is a local behavior model, **not a durable or tamper-resistant production audit system**. Production needs a server-written append-only audit store, strict creator-scoped read policies, controlled retention, monitoring and protection against log tampering. Audit records must never be treated as proof that media bytes were not copied after authorized delivery.
+
 ## Creator membership lifecycle
 
 Membership is scoped to one creator and is independent of following. Fixtures include active, expired and suspended memberships. Expiry is evaluated against the fixed mock clock; expired and revoked memberships cannot be reinstated. A creator can suspend, reinstate or revoke an existing member relationship. Suspension blocks new playback and download requests immediately and invalidates the member's existing playback sessions; reinstatement restores entitlement only if the membership has not expired or been revoked, and requires a fresh playback session. Revocation is terminal and invalidates existing playback sessions.
@@ -245,6 +278,7 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 - `GET /api/assets/:assetId` (owner-only lifecycle status)
 - `GET /api/creators/:creatorId/library` (public creator/library discovery only)
 - `GET /api/creators/:creatorId/library/catalogue` (active member or owner only)
+- `GET /api/creators/:creatorId/access-audit` (creator-owner only; paginated access decisions)
 - `GET|HEAD /media/library/:assetId/thumbnail` (active member or owner only)
 - `POST /api/assets/:assetId/download-permission` (owner-only per-video download toggle)
 - `POST /api/creators/:creatorId/library/:assetId/downloads` (active member; issues a five-minute download authorization)
