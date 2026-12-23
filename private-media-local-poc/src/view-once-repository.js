@@ -115,6 +115,20 @@ export class InMemoryViewOnceRepository {
     });
   }
 
+  async getActiveClaim({ viewerId, clipId, now }) {
+    const claim = this.#claims.get(clipClaimKey(viewerId, clipId));
+    const instant = new Date(now).getTime();
+    const clip = this.#clips.get(clipId);
+    if (!Number.isFinite(instant) || !clip || clip.state !== "published" ||
+        Date.parse(clip.expiresAt) <= instant || claim?.state !== "reserved" ||
+        Date.parse(claim.leaseExpiresAt) <= instant) return null;
+    return clone(claim);
+  }
+
+  async getClaim({ viewerId, clipId }) {
+    return clone(this.#claims.get(clipClaimKey(viewerId, clipId)) || null);
+  }
+
   /** Called only by the trusted playback service after natural playback completion. */
   async completeClipView({ viewerId, clipId, leaseId, now, playbackCompleted }) {
     return this.#exclusive(() => {
