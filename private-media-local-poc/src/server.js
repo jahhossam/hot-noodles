@@ -15,6 +15,7 @@ import {
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 4179);
 const SUPABASE_AUTH_MODE = process.env.SUPABASE_AUTH_MODE === "true";
+const SUPABASE_AUTH_TEST_STUB = process.env.SUPABASE_AUTH_TEST_STUB === "true";
 const verifySupabaseAccessToken = SUPABASE_AUTH_MODE
   ? createSupabaseAuthVerifier({
       supabaseUrl: process.env.SUPABASE_AUTH_URL,
@@ -342,6 +343,30 @@ async function handle(request, response) {
   }
 })();
 </script></html>`);
+    }
+
+    if (SUPABASE_AUTH_TEST_STUB && request.method === "GET" && url.pathname === "/auth/v1/user") {
+      if (request.headers.apikey !== process.env.SUPABASE_PUBLISHABLE_KEY) {
+        return sendJson(response, 401, { error: "Invalid local test publishable key." });
+      }
+      const token = readSupabaseBearerToken(request);
+      const parts = typeof token === "string" ? token.split(".") : [];
+      if (parts.length !== 3 || parts[2] !== "local-test-signature") {
+        return sendJson(response, 401, { error: "Invalid local test access token." });
+      }
+      try {
+        const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+        if (typeof claims.sub !== "string" || claims.exp <= Math.floor(Date.now() / 1000) ||
+            !["member-1", "expired-member-1"].includes(claims.sub)) {
+          return sendJson(response, 401, { error: "Expired or unknown local test identity." });
+        }
+        return sendJson(response, 200, {
+          id: claims.sub,
+          user_metadata: { role: "owner", local_test_only: true },
+        });
+      } catch {
+        return sendJson(response, 401, { error: "Invalid local test token claims." });
+      }
     }
 
     if (request.method === "GET" && url.pathname === "/health") {
