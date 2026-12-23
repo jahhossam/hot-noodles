@@ -1,11 +1,50 @@
 import { test, expect } from '@playwright/test'
 
-test('local Creator Library uses a path-scoped HttpOnly cookie for native media requests', async ({ page, context }) => {
+const PUBLISHABLE_KEY = 'sb_publishable_local_integration_key'
+const AUTH_URL = 'http://127.0.0.1:4190'
+const now = Math.floor(Date.now() / 1000)
+
+function makeTestJwt(subject) {
+  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+  return [
+    encode({ alg: 'HS256', typ: 'JWT' }),
+    encode({ sub: subject, aud: 'authenticated', role: 'authenticated', exp: now + 3600 }),
+    'local-test-signature',
+  ].join('.')
+}
+
+const validToken = makeTestJwt('member-1')
+const expiredMembershipToken = makeTestJwt('expired-member-1')
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(({ token, expiry }) => {
+    const user = {
+      id: 'member-1',
+      aud: 'authenticated',
+      role: 'authenticated',
+      email: 'member-1@example.test',
+      app_metadata: { provider: 'email', providers: ['email'] },
+      user_metadata: {},
+      created_at: '2026-01-01T00:00:00.000Z',
+    }
+    localStorage.setItem('sb-uqtrujlkxkvercdcdwml-auth-token', JSON.stringify({
+      access_token: token,
+      token_type: 'bearer',
+      expires_in: 3600,
+      expires_at: expiry,
+      refresh_token: 'local-test-refresh-token',
+      user,
+    }))
+  }, { token: validToken, expiry: now + 3600 })
+})
+
+test('Supabase Auth verified identity exchanges for a path-scoped HttpOnly cookie', async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/#/__local/creator-library/owner-1')
 
   await expect(page.getByRole('heading', { name: 'Creator Library' })).toBeVisible()
   await expect(page.getByText('Private sample lesson')).toBeVisible()
+  await expect(page.getByText(/Supabase Auth token verification/)).toBeVisible()
 
   const apiRequest = page.waitForRequest(request =>
     request.url().includes('/playback-sessions') && request.method() === 'POST')
@@ -18,7 +57,9 @@ test('local Creator Library uses a path-scoped HttpOnly cookie for native media 
   const [sessionRequest, mediaRequestSeen, mediaResponseSeen] = await Promise.all([apiRequest, mediaRequest, mediaResponse])
   expect([200, 206]).toContain(mediaResponseSeen.status())
 
-  expect(sessionRequest.headers()['x-demo-user']).toBe('member-1')
+  expect(sessionRequest.headers().authorization).toBe('Bearer ' + validToken)
+  expect(sessionRequest.headers()['x-demo-user']).toBeUndefined()
+  expect(mediaRequestSeen.headers().authorization).toBeUndefined()
   expect(mediaRequestSeen.headers()['x-demo-user']).toBeUndefined()
 
   await expect.poll(async () => {
@@ -80,16 +121,16 @@ test('local Creator Library uses a path-scoped HttpOnly cookie for native media 
   await expect.poll(() => page.locator('video').evaluate(video => video.currentTime)).toBeGreaterThan(0.5)
   await page.locator('video').evaluate(video => video.pause())
 
-  const denied = await page.evaluate(async () => {
+  const denied = await page.evaluate(async token => {
     const response = await fetch('/api/creators/owner-1/library/catalogue', {
-      headers: { 'X-Demo-User': 'expired-member-1' },
+      headers: { Authorization: 'Bearer ' + token },
     })
     return response.status
-  })
+  }, expiredMembershipToken)
   expect(denied).toBe(403)
 })
 
-test('local Creator Library remains usable at a mobile viewport without horizontal overflow', async ({ page }) => {
+test('Supabase-authenticated Creator Library fits a mobile viewport without horizontal overflow', async ({ page }) => {
   await page.goto('/#/__local/creator-library/owner-1')
   await expect(page.getByRole('heading', { name: 'Creator Library' })).toBeVisible()
   await expect(page.getByText('Private sample lesson')).toBeVisible()
