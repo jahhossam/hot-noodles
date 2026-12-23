@@ -214,8 +214,11 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
   await page.getByRole('button', { name: 'Hot-noodles home' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
 
+  await page.getByRole('button', { name: 'Discover' }).click()
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/discover')
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('heading', { name: 'Your moments, your people.' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
   expect(pageErrors).toEqual([])
 })
 
