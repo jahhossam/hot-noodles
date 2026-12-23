@@ -58,7 +58,7 @@ begin
     raise exception 'Authentication required' using errcode = '42501';
   end if;
 
-  if p_visibility not in ('public', 'locked') then
+  if p_visibility is null or p_visibility not in ('public', 'locked') then
     raise exception 'Visibility must be public or locked';
   end if;
 
