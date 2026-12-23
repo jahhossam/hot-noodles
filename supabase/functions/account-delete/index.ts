@@ -269,6 +269,24 @@ Deno.serve(async (req: Request) => {
     }, 409);
   }
 
+  // External storage connections have no provider-specific deletion adapter.
+  // Refuse deletion while any exist, even if no media metadata currently points to them.
+  const { data: externalConnections, error: connectionsError } = await admin
+    .from("storage_connections")
+    .select("id")
+    .eq("owner_id", userId)
+    .limit(1);
+  if (connectionsError) {
+    return response({ error: "Could not inspect external storage connections. No Storage objects were removed.", retryable: true }, 503);
+  }
+  if ((externalConnections?.length ?? 0) > 0) {
+    await releaseDeletionLock();
+    return response({
+      error: "This account has an external storage connection that cannot yet be safely removed. Disconnect it or contact support before deleting the account.",
+      retryable: false,
+    }, 409);
+  }
+
   // Do not remove an owner's files if a different account's post still references
   // one of their media rows. This check happens before any Storage deletion.
   const mediaIds = mediaRows.map((media) => media.id);
