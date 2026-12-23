@@ -1060,3 +1060,31 @@
   color: #94651e;
 }
 .member-moment-pin:disabled { opacity: .55; cursor: wait; }
+
+
+.member-featured-order-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+.member-featured-order-controls button {
+  min-height: 29px;
+  border: 1px solid var(--hn-border);
+  border-radius: 99px;
+  padding: 0 9px;
+  background: var(--hn-surface);
+  color: var(--hn-text-secondary);
+  font: 650 calc(9px * var(--hn-font-scale, 1)) var(--hn-font-body);
+  cursor: pointer;
+}
+.member-featured-order-controls button:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+.member-featured-order-controls span {
+  color: var(--hn-text-muted);
+  font-size: 9px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
