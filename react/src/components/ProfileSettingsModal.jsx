@@ -32,6 +32,7 @@ export default function ProfileSettingsModal({ onClose }) {
   const [displayName, setDisplayName] = useState(profile?.display_name || '')
   const [username, setUsername] = useState(profile?.username || '')
   const [bio, setBio] = useState(profile?.bio || '')
+  const [websiteUrl, setWebsiteUrl] = useState(profile?.website_url || '')
   const [avatarFile, setAvatarFile] = useState(null)
   const [avatarPreview, setAvatarPreview] = useState(profile?.avatar_url || '')
   const [removeAvatar, setRemoveAvatar] = useState(false)
@@ -54,6 +55,19 @@ export default function ProfileSettingsModal({ onClose }) {
       if (normalizedUsername && !/^[a-z0-9_]{3,24}$/.test(normalizedUsername)) {
         throw new Error('Username must be 3–24 characters using letters, numbers, or underscores.')
       }
+
+      let normalizedWebsite = websiteUrl.trim()
+      if (normalizedWebsite && !/^https?:\\/\\//i.test(normalizedWebsite)) normalizedWebsite = `https://${normalizedWebsite}`
+      if (normalizedWebsite) {
+        try {
+          const parsedWebsite = new URL(normalizedWebsite)
+          if (!['http:', 'https:'].includes(parsedWebsite.protocol) || !parsedWebsite.hostname.includes('.')) throw new Error()
+          normalizedWebsite = parsedWebsite.toString()
+        } catch {
+          throw new Error('Enter a valid website address, such as example.com.')
+        }
+      }
+      if (normalizedWebsite.length > 200) throw new Error('Website address must be 200 characters or fewer.')
 
       const oldAvatarPath = ownedAvatarPath(profile?.avatar_url, user.id)
       let nextAvatarUrl = removeAvatar ? null : profile?.avatar_url || null
@@ -80,6 +94,7 @@ export default function ProfileSettingsModal({ onClose }) {
           display_name: displayName.trim(),
           username: normalizedUsername || null,
           bio: bio.trim(),
+          website_url: normalizedWebsite || null,
           avatar_url: nextAvatarUrl,
           updated_at: new Date().toISOString(),
         }).eq('id', user.id)
@@ -149,6 +164,10 @@ export default function ProfileSettingsModal({ onClose }) {
         </label>
         <label className="composer-label">ABOUT YOU
           <textarea value={bio} onChange={event => setBio(event.target.value)} maxLength={240} rows={4} placeholder="A little about yourself…" />
+        </label>
+        <label className="composer-label">WEBSITE
+          <input type="url" value={websiteUrl} onChange={event => setWebsiteUrl(event.target.value)} maxLength={200} placeholder="example.com" autoComplete="url" />
+          <small>Add your website or public portfolio. It will be visible on your profile.</small>
         </label>
         {mutation.isError && <p className="composer-error">{mutation.error.message || 'Could not save your profile.'}</p>}
         <button className="button button-primary composer-submit" type="submit" disabled={mutation.isPending}>
