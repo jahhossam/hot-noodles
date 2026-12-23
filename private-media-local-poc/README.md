@@ -22,8 +22,8 @@ The mock listens on `http://localhost:4179`.
 - Uses an `X-Demo-User` header as a local identity selector. This is fake authentication and must never be copied into production.
 - Uses an in-memory fake storage adapter. It does not connect to Supabase, Telegram, any cloud service, or the live Hot-noodles database.
 - Restarting the process resets claims, entitlements, upload sessions, assets and fixture state.
-- Upload finalization verifies byte count and SHA-256 only. It does **not** inspect video containers/codecs, verify real duration, scan content, transcode, generate thumbnails, moderate, or publish.
-- Newly finalized uploads enter `awaiting_validation` and cannot be fetched through media delivery routes.
+- Upload finalization verifies byte count and SHA-256. The subsequent local validation step checks storage-object existence, stored size, stored checksum and declared duration bounds. It does **not** inspect video containers/codecs, verify actual duration, scan content, transcode, generate thumbnails or moderate.
+- Newly finalized uploads enter `awaiting_validation`; after local checks they enter `validation_passed`. Only a separate owner publish action makes them deliverable.
 - Upload session expiry uses a real 30-minute wall-clock TTL; the fixed mock clock is reserved for media publication and expiry fixtures.
 - The 2 MiB upload cap is a local mock guardrail, not a production media limit.
 - This mock cannot prove Supabase Storage performance, real HTTP Range support, Android playback, concurrency under load, or hosted revocation behavior.
@@ -79,6 +79,8 @@ The library endpoint supports `?download=1`; the sample asset has downloads disa
 2. Upload the raw bytes once using the returned `uploadPath`.
 3. Finalize. The server verifies byte count and checksum, then promotes the staged object to an opaque internal key.
 4. The resulting asset is registered as `awaiting_validation`; it is not playable or published.
+5. The owner calls the validation endpoint. Passing the mock integrity checks moves it to `validation_passed`; a failure moves it to `rejected`.
+6. The owner separately publishes a validated asset. View Once publication starts its independent 12-hour expiry and enforces the six-active-clip owner limit. Creator Library publication has no automatic expiry.
 
 Example (replace the placeholders with a real local file's byte count and SHA-256):
 
@@ -105,12 +107,26 @@ curl -X POST -H 'X-Demo-User: owner-1' \
 
 A checksum mismatch discards staged bytes and rejects the session. Repeated finalization is idempotent. Upload sessions are owner-bound; unknown IDs do not disclose another actor's session.
 
+Validate and publish the resulting asset using its returned `assetId`:
+
+```sh
+curl -X POST -H 'X-Demo-User: owner-1' \\
+  http://localhost:4179/api/assets/<asset-id>/validate
+
+curl -X POST -H 'X-Demo-User: owner-1' \\
+  http://localhost:4179/api/assets/<asset-id>/publish
+```
+
+Only the owning demo identity can validate or publish its asset. Validation is a local metadata/integrity gate, not a real video safety or codec validation pipeline. The View Once limit is six currently unexpired published clips per owner.
+
 ## Endpoints
 
 - `GET /health`
 - `POST /api/uploads`
 - `PUT /api/uploads/:sessionId`
 - `POST /api/uploads/:sessionId/finalize`
+- `POST /api/assets/:assetId/validate`
+- `POST /api/assets/:assetId/publish`
 - `POST /api/view-once/:clipId/claim`
 - `POST /api/view-once/:clipId/complete`
 - `GET|HEAD /media/view-once/:clipId`
