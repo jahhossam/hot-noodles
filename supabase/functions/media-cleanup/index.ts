@@ -78,7 +78,9 @@ Deno.serve(async (req: Request) => {
       return response({ deleted: false, reason: "still_referenced" });
     }
     if (claim?.reason === "not_found") {
-      return response({ error: "Media not found or not owned by this account" }, 404);
+      // The requested cleanup is already complete from the caller's perspective.
+      // Return a terminal result so the browser retry queue can discard the item.
+      return response({ deleted: false, reason: "not_found" });
     }
     if (claim?.reason === "unsupported_provider") {
       return response({ deleted: false, reason: "unsupported_provider" });
