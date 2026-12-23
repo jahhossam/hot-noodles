@@ -182,42 +182,35 @@ Deno.serve(async (req: Request) => {
     return response({ error: 'Type "DELETE" to confirm permanent account deletion.' }, 400);
   }
 
-  // Install the durable lock before any destructive work. Preserve the first
-  // request timestamp so retries cannot keep extending the safety window.
-  const { data: currentProfile, error: profileLookupError } = await admin
-    .from("profiles")
-    .select("id, account_deletion_requested_at")
-    .eq("id", userId)
+  // Install the durable lock before any destructive work. The lock table is
+  // not exposed to anon/authenticated clients; only this server-side admin client
+  // can create, inspect, or release it.
+  const { data: currentLock, error: lockLookupError } = await admin
+    .from("account_deletion_locks")
+    .select("requested_at")
+    .eq("user_id", userId)
     .maybeSingle();
-  if (profileLookupError || !currentProfile) {
-    return response({ error: "Could not safely inspect this account before deletion." }, 503);
+  if (lockLookupError) {
+    return response({ error: "Could not safely inspect the account deletion lock." }, 503);
   }
 
-  let deletionRequestedAt = currentProfile.account_deletion_requested_at as string | null;
+  let deletionRequestedAt = currentLock?.requested_at as string | undefined;
   if (!deletionRequestedAt) {
-    deletionRequestedAt = new Date().toISOString();
-    const { data: lockedProfile, error: lockError } = await admin
-      .from("profiles")
-      .update({ account_deletion_requested_at: deletionRequestedAt })
-      .eq("id", userId)
-      .is("account_deletion_requested_at", null)
-      .select("id, account_deletion_requested_at")
-      .maybeSingle();
-    if (lockError) {
+    const { error: createLockError } = await admin
+      .from("account_deletion_locks")
+      .insert({ user_id: userId });
+    if (createLockError && createLockError.code !== "23505") {
       return response({ error: "Could not safely lock this account for deletion. Retry shortly." }, 503);
     }
-    if (lockedProfile) deletionRequestedAt = lockedProfile.account_deletion_requested_at;
-    else {
-      const { data: racedProfile, error: racedLookupError } = await admin
-        .from("profiles")
-        .select("id, account_deletion_requested_at")
-        .eq("id", userId)
-        .maybeSingle();
-      if (racedLookupError || !racedProfile?.account_deletion_requested_at) {
-        return response({ error: "Could not confirm the account deletion lock. Retry shortly." }, 503);
-      }
-      deletionRequestedAt = racedProfile.account_deletion_requested_at;
+    const { data: confirmedLock, error: confirmLockError } = await admin
+      .from("account_deletion_locks")
+      .select("requested_at")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (confirmLockError || !confirmedLock?.requested_at) {
+      return response({ error: "Could not confirm the account deletion lock. Retry shortly." }, 503);
     }
+    deletionRequestedAt = confirmedLock.requested_at;
   }
 
   // Existing signed upload tokens can remain usable for up to two hours, and a
@@ -238,9 +231,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const releaseDeletionLock = async () => {
-    await admin.from("profiles")
-      .update({ account_deletion_requested_at: null })
-      .eq("id", userId);
+    await admin.from("account_deletion_locks").delete().eq("user_id", userId);
   };
 
   // Refuse to silently orphan or delete data from providers this function cannot clean.
