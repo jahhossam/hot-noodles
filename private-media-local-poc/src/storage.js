@@ -57,3 +57,78 @@ export class MemoryStorageAdapter {
     this.#objects.delete(internalKey);
   }
 }
+
+
+// Hybrid local adapter: opaque object keys resolve to fixed fixture filenames;
+// all other objects and every upload/staging operation remain in the memory adapter.
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
+import { Readable } from "node:stream";
+
+export class FileFixtureStorageAdapter {
+  #memory;
+  #directory;
+  #files;
+
+  constructor(memoryAdapter, { directory = null, objects = {} } = {}) {
+    this.#memory = memoryAdapter;
+    this.#directory = directory ? resolve(directory) : null;
+    this.#files = new Map(Object.entries(objects));
+    for (const filename of this.#files.values()) {
+      if (basename(filename) !== filename) {
+        throw new Error("Fixture storage mappings must use fixed filenames, not paths.");
+      }
+    }
+  }
+
+  getMetadata(key) {
+    return this.#memory.getMetadata(key);
+  }
+
+  readRange(key, start, end) {
+    return this.#memory.readRange(key, start, end);
+  }
+
+  async getObjectMetadata(key) {
+    const filename = this.#files.get(key);
+    if (!filename || !this.#directory) return this.#memory.getMetadata(key);
+    try {
+      const metadata = await stat(join(this.#directory, filename));
+      return metadata.isFile() ? { size: metadata.size } : null;
+    } catch (error) {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    }
+  }
+
+  createReadStream(key, { start, end, highWaterMark = 64 * 1024 } = {}) {
+    const filename = this.#files.get(key);
+    if (filename && this.#directory) {
+      return createReadStream(join(this.#directory, filename), { start, end, highWaterMark });
+    }
+    const metadata = this.#memory.getMetadata(key);
+    if (!metadata) throw new Error("Storage object not found.");
+    return Readable.from([this.#memory.readRange(key, start, end)]);
+  }
+
+  createStagingObject(key) {
+    return this.#memory.createStagingObject(key);
+  }
+
+  writeStagingObject(key, bytes, maximumBytes) {
+    return this.#memory.writeStagingObject(key, bytes, maximumBytes);
+  }
+
+  promoteStagingObject(key, finalKey, expectedSize) {
+    return this.#memory.promoteStagingObject(key, finalKey, expectedSize);
+  }
+
+  deleteStagingObject(key) {
+    return this.#memory.deleteStagingObject(key);
+  }
+
+  deleteObject(key) {
+    return this.#memory.deleteObject(key);
+  }
+}
