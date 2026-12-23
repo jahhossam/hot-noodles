@@ -45,33 +45,193 @@ async function getPersonalRoom(userId) {
   return existing.id
 }
 
-async function uploadFileWithProgress(url, file, onProgress) {
+const TUS_CHUNK_SIZE = 6 * 1024 * 1024
+const TUS_VERSION = '1.0.0'
+const RESUME_PREFIX = 'hot-noodles:tus-upload:'
+
+function uploadResumeKey(userId, file) {
+  return RESUME_PREFIX + [userId, file.name, file.size, file.type, file.lastModified].join(':')
+}
+
+function readResume(key) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || 'null')
+    if (!value || Date.now() - value.createdAt > 23 * 60 * 60 * 1000) {
+      localStorage.removeItem(key)
+      return null
+    }
+    return value
+  } catch {
+    return null
+  }
+}
+
+function writeResume(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)) } catch {
+    // Upload still works in private browsing; only cross-reload resume is unavailable.
+  }
+}
+
+function clearResume(key) {
+  try { localStorage.removeItem(key) } catch { /* Storage may be unavailable. */ }
+}
+
+function encodeTusMetadata(value) {
+  return btoa(unescape(encodeURIComponent(value)))
+}
+
+function requestTusOffset(uploadUrl) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
-    request.open('PUT', url)
-    request.setRequestHeader('Content-Type', file.type)
+    request.open('HEAD', uploadUrl)
+    request.setRequestHeader('Tus-Resumable', TUS_VERSION)
+    request.addEventListener('load', () => {
+      if (request.status >= 200 && request.status < 300) {
+        const offset = Number(request.getResponseHeader('Upload-Offset'))
+        if (Number.isSafeInteger(offset) && offset >= 0) resolve(offset)
+        else reject(new Error('The upload server returned an invalid resume position.'))
+      } else if (request.status === 404 || request.status === 410) {
+        resolve(null)
+      } else {
+        reject(new Error('Could not reconnect to the previous upload (HTTP ' + request.status + ').'))
+      }
+    })
+    request.addEventListener('error', () => reject(new Error('Network connection interrupted while checking upload progress.')))
+    request.send()
+  })
+}
+
+function createTusUploadUrl(prepared, file, session) {
+  const projectUrl = new URL(import.meta.env.VITE_SUPABASE_URL)
+  const projectRef = projectUrl.hostname.split('.')[0]
+  const endpoint = 'https://' + projectRef + '.storage.supabase.co/storage/v1/upload/resumable'
+  const metadata = [
+    ['bucketName', prepared.bucket],
+    ['objectName', prepared.object_key],
+    ['contentType', file.type],
+    ['cacheControl', '3600'],
+  ].map(([key, value]) => key + ' ' + encodeTusMetadata(value)).join(',')
+
+  return fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+      Authorization: 'Bearer ' + session.access_token,
+      'x-signature': prepared.token,
+      'Tus-Resumable': TUS_VERSION,
+      'Upload-Length': String(file.size),
+      'Upload-Metadata': metadata,
+    },
+  }).then(response => {
+    if (response.status !== 201) {
+      throw new Error('Could not start resumable upload (HTTP ' + response.status + ').')
+    }
+    const location = response.headers.get('Location')
+    if (!location) throw new Error('The upload server did not return a resumable upload URL.')
+    return new URL(location, endpoint).toString()
+  })
+}
+
+function sendTusChunk(uploadUrl, file, offset, onProgress) {
+  const end = Math.min(offset + TUS_CHUNK_SIZE, file.size)
+  const chunk = file.slice(offset, end)
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open('PATCH', uploadUrl)
+    request.setRequestHeader('Tus-Resumable', TUS_VERSION)
+    request.setRequestHeader('Upload-Offset', String(offset))
+    request.setRequestHeader('Content-Type', 'application/offset+octet-stream')
     request.upload.addEventListener('progress', event => {
-      if (event.lengthComputable) onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)))
+      if (event.lengthComputable) onProgress(Math.min(file.size, offset + event.loaded), file.size)
     })
     request.addEventListener('load', () => {
-      if (request.status >= 200 && request.status < 300) resolve()
-      else reject(new Error(request.responseText || ('Photo upload failed (HTTP ' + request.status + ').')))
+      if (request.status === 204) {
+        const nextOffset = Number(request.getResponseHeader('Upload-Offset'))
+        if (Number.isSafeInteger(nextOffset) && nextOffset > offset) resolve(nextOffset)
+        else reject(new Error('The upload server did not confirm the latest chunk.'))
+      } else if (request.status === 409) {
+        resolve(null)
+      } else {
+        reject(new Error('Photo upload failed (HTTP ' + request.status + ').'))
+      }
     })
-    request.addEventListener('error', () => reject(new Error('Network error while uploading the photo. Check your connection and try again.')))
+    request.addEventListener('error', () => reject(new Error('Network connection interrupted during photo upload.')))
     request.addEventListener('abort', () => reject(new Error('Photo upload was interrupted.')))
-    request.send(file)
+    request.send(chunk)
   })
+}
+
+async function uploadFileResumable({ userId, file, onProgress, onStage }) {
+  const key = uploadResumeKey(userId, file)
+  let saved = readResume(key)
+  let prepared = saved?.prepared || null
+  let uploadUrl = saved?.uploadUrl || null
+
+  if (uploadUrl) {
+    onStage('Reconnecting to previous upload…')
+    const previousOffset = await requestTusOffset(uploadUrl)
+    if (previousOffset === null) {
+      clearResume(key)
+      saved = null
+      prepared = null
+      uploadUrl = null
+    }
+  }
+
+  if (!uploadUrl) {
+    onStage('Preparing secure upload…')
+    prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size })
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
+    onStage('Starting resumable upload…')
+    uploadUrl = await createTusUploadUrl(prepared, file, session)
+    saved = { uploadUrl, prepared, createdAt: Date.now() }
+    writeResume(key, saved)
+  }
+
+  let offset = await requestTusOffset(uploadUrl)
+  if (offset === null) {
+    clearResume(key)
+    throw new Error('The saved upload has expired. Please publish again to start a fresh upload.')
+  }
+
+  let retryCount = 0
+  while (offset < file.size) {
+    onStage('Uploading photo…')
+    onProgress(Math.min(100, Math.round((offset / file.size) * 100)))
+    try {
+      const nextOffset = await sendTusChunk(uploadUrl, file, offset, (uploaded, total) => {
+        onProgress(Math.min(100, Math.round((uploaded / total) * 100)))
+      })
+      if (nextOffset === null) {
+        const serverOffset = await requestTusOffset(uploadUrl)
+        if (serverOffset === null) throw new Error('The resumable upload session has expired.')
+        offset = serverOffset
+      } else {
+        offset = nextOffset
+      }
+      retryCount = 0
+    } catch (error) {
+      retryCount += 1
+      if (retryCount > 4) throw error
+      onStage('Connection interrupted — reconnecting…')
+      await new Promise(resolve => setTimeout(resolve, [0, 3000, 5000, 10000, 20000][retryCount]))
+      const serverOffset = await requestTusOffset(uploadUrl)
+      if (serverOffset === null) throw new Error('The resumable upload session has expired. Please publish again.')
+      offset = serverOffset
+    }
+  }
+
+  clearResume(key)
+  onProgress(100)
+  return prepared
 }
 async function publishMoment({ userId, file, caption, visibility, threshold, onProgress, onStage }) {
   let prepared = null
   let finalized = null
 
   try {
-    onStage('Preparing secure upload…')
-    prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size })
-    onStage('Uploading photo…')
-    await uploadFileWithProgress(prepared.signed_url, file, onProgress)
-    onProgress(100)
+    prepared = await uploadFileResumable({ userId, file, onProgress, onStage })
 
     onStage('Finalizing photo…')
     finalized = await edge('media-finalize', { object_key: prepared.object_key, mime_type: file.type })
