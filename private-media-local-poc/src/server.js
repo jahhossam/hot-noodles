@@ -1167,12 +1167,6 @@ async function handle(request, response) {
         });
       }
 
-      if (request.method === "GET" && url.pathname === "/api/view-once/rail") {
-        const actor = resolveActor(request);
-        const rail = await viewOnceRepository.listRail({ viewerId: actor, now: new Date().toISOString() });
-        return sendJson(response, 200, { statuses: rail });
-      }
-
       const clipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/claim$/);
       if (clipId) {
         const actor = resolveActor(request);
@@ -1197,9 +1191,21 @@ async function handle(request, response) {
         });
       }
 
-      const releaseClipId = request.method === "DELETE"
-        ? matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/claim$/)
-        : null;
+      const completeClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/complete$/);
+      if (completeClipId) {
+        // Completion must be emitted by a trusted playback verifier, never by a client.
+        throw new HttpError(403, "Playback completion is accepted only from the trusted playback service.");
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/view-once/rail") {
+      const actor = resolveActor(request);
+      const rail = await viewOnceRepository.listRail({ viewerId: actor, now: new Date().toISOString() });
+      return sendJson(response, 200, { statuses: rail });
+    }
+
+    if (request.method === "DELETE") {
+      const releaseClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/claim$/);
       if (releaseClipId) {
         const actor = resolveActor(request);
         const leaseId = url.searchParams.get("leaseId");
@@ -1208,12 +1214,6 @@ async function handle(request, response) {
           viewerId: actor, clipId: releaseClipId, leaseId, now: new Date().toISOString(),
         });
         return sendJson(response, released ? 200 : 409, { released });
-      }
-
-      const completeClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/complete$/);
-      if (completeClipId) {
-        // Completion must be emitted by a trusted playback verifier, never by a client.
-        throw new HttpError(403, "Playback completion is accepted only from the trusted playback service.");
       }
     }
 
