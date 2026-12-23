@@ -18,7 +18,7 @@ This roadmap is an implementation inventory, not a claim that every existing fea
 
 ### Existing visual foundation
 
-The repository already contains a documented React UI rebuild (\`react/UI_REBUILD_V2.md\`) covering design tokens, the application shell, feed cards, profiles/discovery, supporting surfaces, responsive behavior, accessibility, and navigation. That work gives us a usable visual foundation; it does not override the owner's assessment that the current UI is only workable and still needs a later comprehensive design pass. We will preserve useful components and behavior, improve UX now, and reserve the final curated theme overhaul for Phase 8.
+The repository already contains a documented React UI rebuild (`react/UI_REBUILD_V2.md`) covering design tokens, the application shell, feed cards, profiles/discovery, supporting surfaces, responsive behavior, accessibility, and navigation. That work gives us a usable visual foundation; it does not override the owner's assessment that the current UI is only workable and still needs a later comprehensive design pass. We will preserve useful components and behavior, improve UX now, and reserve the final curated theme overhaul for Phase 8.
 
 ## 1. Current production inventory
 
