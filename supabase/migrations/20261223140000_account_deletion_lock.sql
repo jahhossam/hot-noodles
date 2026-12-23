@@ -18,24 +18,25 @@ security definer
 set search_path = ''
 set row_security = off
 as $$
-  select exists (
-    select 1
-    from public.profiles p
-    where p.id = p_user_id
-      and not exists (
-        select 1
-        from public.account_deletion_locks l
-        where l.user_id = p.id
-      )
-  );
+  select p_user_id = (select auth.uid())
+    and exists (
+      select 1
+      from public.profiles p
+      where p.id = p_user_id
+        and not exists (
+          select 1
+          from public.account_deletion_locks l
+          where l.user_id = p.id
+        )
+    );
 $$;
 
 revoke all on function private.account_can_write(uuid) from public, anon;
 grant usage on schema private to authenticated;
 grant execute on function private.account_can_write(uuid) to authenticated;
 
--- Restrictive policies are ANDed with the existing ownership/visibility policies.
--- They freeze reads and writes for a pending account without weakening existing RLS.
+-- Restrictive write policies preserve reads so a locked user can sign in,
+-- load their account shell, and return to the deletion recovery screen.
 do $$
 declare
   table_name text;
@@ -56,30 +57,51 @@ begin
   ]
   loop
     execute format('alter table public.%I enable row level security', table_name);
+
+    execute format('drop policy if exists %I on public.%I',
+      'Block account inserts during deletion', table_name);
+    execute format('drop policy if exists %I on public.%I',
+      'Block account updates during deletion', table_name);
+    execute format('drop policy if exists %I on public.%I',
+      'Block account deletes during deletion', table_name);
+    execute format('drop policy if exists %I on public.%I',
+      'Block account access during deletion', table_name);
+
     execute format(
-      'drop policy if exists %I on public.%I',
-      'Block account access during deletion',
-      table_name
+      'create policy %I on public.%I as restrictive for insert to authenticated with check (private.account_can_write((select auth.uid())))',
+      'Block account inserts during deletion', table_name
     );
     execute format(
-      'create policy %I on public.%I as restrictive for all to authenticated using (private.account_can_write((select auth.uid()))) with check (private.account_can_write((select auth.uid())))',
-      'Block account access during deletion',
-      table_name
+      'create policy %I on public.%I as restrictive for update to authenticated using (private.account_can_write((select auth.uid()))) with check (private.account_can_write((select auth.uid())))',
+      'Block account updates during deletion', table_name
+    );
+    execute format(
+      'create policy %I on public.%I as restrictive for delete to authenticated using (private.account_can_write((select auth.uid())))',
+      'Block account deletes during deletion', table_name
     );
   end loop;
 end
 $$;
 
--- This also blocks direct browser uploads, TUS resumable uploads, avatar uploads,
--- object replacement, and client-side Storage deletion while the lock is active.
+-- Preserve Storage reads while preventing new uploads, object replacement,
+-- and client-side deletion for a locked account.
 drop policy if exists "Block Storage access during account deletion" on storage.objects;
-create policy "Block Storage access during account deletion"
-on storage.objects
-as restrictive
-for all
-to authenticated
+drop policy if exists "Block Storage inserts during account deletion" on storage.objects;
+drop policy if exists "Block Storage updates during account deletion" on storage.objects;
+drop policy if exists "Block Storage deletes during account deletion" on storage.objects;
+
+create policy "Block Storage inserts during account deletion"
+on storage.objects as restrictive for insert to authenticated
+with check (private.account_can_write((select auth.uid())));
+
+create policy "Block Storage updates during account deletion"
+on storage.objects as restrictive for update to authenticated
 using (private.account_can_write((select auth.uid())))
 with check (private.account_can_write((select auth.uid())));
+
+create policy "Block Storage deletes during account deletion"
+on storage.objects as restrictive for delete to authenticated
+using (private.account_can_write((select auth.uid())));
 
 -- boost_post_impl is SECURITY DEFINER and bypasses RLS, so it must enforce the
 -- same lock explicitly before creating a contribution or unlocking a post.
