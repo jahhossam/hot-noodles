@@ -251,3 +251,6 @@ Create the shared design-token layer and foundational CSS without changing featu
 
 - Swipe navigation now reads the live hash route at gesture time rather than relying on a possibly stale React event closure; dialogs and the notification panel block page-level swipes.
 - Sign-out clears transient overlays/search state and resets the route to Home, preventing a subsequent account from inheriting the previous account's open profile or search location.
+
+- Repeated selection of the already-active primary section no longer creates duplicate browser-history entries; header, sidebar and mobile navigation share the same route helper.
+- Opening the profile already on screen is a no-op rather than stacking the same profile route.
