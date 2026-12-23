@@ -141,6 +141,15 @@ Deno.serve(async (req: Request) => {
     return new Response(JSON.stringify({ error: "Invalid or expired session" }), { status: 401, headers: corsHeaders });
   }
 
+  const { data: profile, error: profileError } = await admin
+    .from("profiles")
+    .select("account_deletion_requested_at")
+    .eq("id", authData.user.id)
+    .maybeSingle();
+  if (profileError || !profile || profile.account_deletion_requested_at) {
+    return new Response(JSON.stringify({ error: "This account cannot upload while account deletion is pending." }), { status: 403, headers: corsHeaders });
+  }
+
   let body: { object_key?: string; mime_type?: string };
   try {
     body = await req.json();
