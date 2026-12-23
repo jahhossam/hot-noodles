@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PostgresAccessRepository } from "../src/postgres-access-repository.js";
 
-const { Pool } = pg;
 const DATABASE_URL = process.env.DATABASE_URL;
 
 test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) => {
+  const { Pool } = await import("pg");
   const pool = new Pool({ connectionString: DATABASE_URL, max: 8 });
   const schema = "private_media";
   const now = "2026-12-23T12:00:00.000Z";
