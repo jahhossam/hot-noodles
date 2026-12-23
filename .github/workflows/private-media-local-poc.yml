@@ -36,6 +36,9 @@ jobs:
           --health-retries 20
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/private_media_test
+      SUPABASE_URL: https://ehnbkcvprcofbjkyerzq.supabase.co
+      SUPABASE_STORAGE_BUCKET: private-media-transport-poc
+      SUPABASE_STORAGE_SECRET_KEY: ${{ secrets.PEOPLEKNOW_STORAGE_SERVICE_ROLE_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -72,6 +75,10 @@ jobs:
         working-directory: private-media-local-poc
       - name: Stream and decode a real MP4 through the local gateway
         run: npm run gateway:smoke
+        working-directory: private-media-local-poc
+      - name: Verify real private Supabase Storage upload, Range and gateway transport
+        if: env.SUPABASE_STORAGE_SECRET_KEY != ''
+        run: node scripts/smoke-supabase-storage.mjs
         working-directory: private-media-local-poc
       - name: Install Google Chrome for native browser media smoke test
         run: |
