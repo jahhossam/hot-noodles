@@ -238,6 +238,21 @@ Deno.serve(async (req: Request) => {
     .single();
 
   if (insertError || !media) {
+    // Two retries may reach finalization at the same time. The deterministic
+    // primary key makes the losing insert safe; return the winner's row.
+    const { data: registeredMedia, error: lookupError } = await admin
+      .from("media_objects")
+      .select("id, owner_id, bucket_name, object_key, mime_type, size_bytes, status, created_at")
+      .eq("id", mediaId)
+      .maybeSingle();
+
+    if (!lookupError && registeredMedia &&
+      registeredMedia.owner_id === userId &&
+      registeredMedia.bucket_name === bucketName &&
+      registeredMedia.object_key === objectKey &&
+      registeredMedia.status === "ready") {
+      return new Response(JSON.stringify({ media: registeredMedia }), { status: 200, headers: corsHeaders });
+    }
     return new Response(JSON.stringify({ error: "Could not register uploaded media" }), { status: 409, headers: corsHeaders });
   }
 
