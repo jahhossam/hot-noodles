@@ -146,8 +146,8 @@ begin
     raise exception 'Account profile not found' using errcode = 'P0002';
   end if;
 
-  insert into public.account_deletion_locks (user_id)
-  values (p_user_id)
+  insert into public.account_deletion_locks (user_id, requested_at)
+  values (p_user_id, clock_timestamp())
   on conflict (user_id) do nothing;
 
   select l.requested_at into v_requested_at
