@@ -128,6 +128,35 @@ function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTog
   </article>
 }
 
+function ProfileCollectionCard({ collection, ownerView, onOpen, onMove, moveBusy, index, total }) {
+  const [coverUrl, setCoverUrl] = useState('')
+  const [coverError, setCoverError] = useState(false)
+  const cover = collection.coverMoment || collection.moments?.[0] || null
+  const unlocked = ownerView || (cover && (cover.visibility === 'public' || Boolean(cover.image_unlocked_at) || Number(cover.boost_total) >= Number(cover.boost_threshold)))
+  useEffect(() => {
+    let cancelled = false
+    if (!cover?.media_id || !unlocked || coverUrl) return undefined
+    requestSignedMedia(cover.media_id)
+      .then(url => { if (!cancelled) setCoverUrl(url) })
+      .catch(() => { if (!cancelled) setCoverError(true) })
+    return () => { cancelled = true }
+  }, [cover?.media_id, unlocked, coverUrl])
+  return <article className="profile-collection-card">
+    <button type="button" className="profile-collection-cover" onClick={onOpen} aria-label={`Open collection ${collection.name}`}>
+      {coverUrl ? <img src={coverUrl} alt="" loading="lazy" /> : <span>{coverError ? 'Cover unavailable' : collection.name.slice(0, 1).toUpperCase()}</span>}
+    </button>
+    <div className="profile-collection-card-copy">
+      <button type="button" className="profile-collection-card-title" onClick={onOpen}>{collection.name}</button>
+      <small>{collection.moments?.length || 0} / 50 moments</small>
+      {collection.description && <p>{collection.description}</p>}
+      {ownerView && <div className="profile-collection-order">
+        <button type="button" disabled={moveBusy || index <= 0} onClick={() => onMove?.(-1)} aria-label={`Move ${collection.name} earlier`}>↑</button>
+        <button type="button" disabled={moveBusy || index >= total - 1} onClick={() => onMove?.(1)} aria-label={`Move ${collection.name} later`}>↓</button>
+      </div>}
+    </div>
+  </article>
+}
+
 export default function MemberProfileModal({ memberId, viewerId, onClose, onOpenProfile }) {
   const queryClient = useQueryClient()
   const { data, isLoading, error } = useMemberProfile(viewerId, memberId)
@@ -141,6 +170,12 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
   const [selectedMomentIds, setSelectedMomentIds] = useState([])
   const [hasMoreMoments, setHasMoreMoments] = useState(false)
   const [activeSection, setActiveSection] = useState('posts')
+  const [selectedCollectionId, setSelectedCollectionId] = useState('')
+  const [collectionName, setCollectionName] = useState('')
+  const [collectionDescription, setCollectionDescription] = useState('')
+  const [editingCollectionId, setEditingCollectionId] = useState('')
+  const [collectionError, setCollectionError] = useState('')
+  const [collectionFormOpen, setCollectionFormOpen] = useState(false)
   const [shareMessage, setShareMessage] = useState('')
   const [audienceList, setAudienceList] = useState('')
   const [audienceSearch, setAudienceSearch] = useState('')
