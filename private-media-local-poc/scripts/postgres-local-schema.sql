@@ -15,9 +15,9 @@ CREATE SCHEMA IF NOT EXISTS private_media;
 REVOKE ALL ON SCHEMA private_media FROM PUBLIC;
 GRANT USAGE ON SCHEMA private_media TO private_media_gateway;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA private_media
-  REVOKE ALL ON TABLES FROM PUBLIC;
+  REVOKE ALL ON TABLES FROM PUBLIC, private_media_gateway;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA private_media
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO private_media_gateway;
+  GRANT SELECT, INSERT, UPDATE ON TABLES TO private_media_gateway;
 
 CREATE TABLE IF NOT EXISTS private_media.creator_memberships (
   member_id text NOT NULL,
