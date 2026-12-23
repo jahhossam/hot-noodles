@@ -93,7 +93,6 @@ function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTog
             <button type="button" disabled={moveBusy || featuredPosition >= featuredCount} onClick={() => onMoveFeatured?.(moment.id, 1)}>Move featured later</button>
           </>}
           <button type="button" disabled={visibilityBusy} onClick={() => onToggleVisibility?.(moment)}>{moment.visibility === 'public' ? 'Make locked' : 'Make public'}</button>
-          {isPinned && <button type="button" onClick={() => onTogglePin?.(moment.id, true)} disabled={pinBusy}>Remove from showcase</button>}
           <button type="button" className="is-danger" onClick={() => setConfirmDelete(true)}>Delete post</button>
         </div>
       </details>}
@@ -103,7 +102,6 @@ function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTog
         <div><button type="button" onClick={() => setConfirmDelete(false)} disabled={deleteBusy}>Cancel</button><button type="button" className="is-danger" onClick={async () => { try { await onDeleteMoment?.(moment); setConfirmDelete(false) } catch (error) { setDetailsError(error.message || 'Could not delete this post.') } }} disabled={deleteBusy}>{deleteBusy ? 'Deleting…' : 'Delete permanently'}</button></div>
         {detailsError && <p className="member-moment-inline-error" role="alert">{detailsError}</p>}
       </div>}
-      {ownerView && <button type="button" className="member-moment-edit-details" onClick={() => { setDraftCaption(moment.caption || ''); setDraftTarget(String(moment.boost_threshold || '')); setDetailsError(''); setEditingDetails(value => !value) }} aria-expanded={editingDetails}>{editingDetails ? 'Close editor' : 'Edit caption & target'}</button>}
       {ownerView && editingDetails && <form className="member-moment-inline-editor" onSubmit={async event => {
         event.preventDefault()
         const caption = draftCaption.trim()
