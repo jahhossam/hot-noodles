@@ -53,8 +53,8 @@ begin
   end if;
 
   if exists (
-    select 1 from public.profile_featured_posts
-    where profile_id = v_user_id and post_id = p_post_id
+    select 1 from public.profile_featured_posts f
+    where f.profile_id = v_user_id and f.post_id = p_post_id
   ) then
     return query
       select f.post_id, f."position"
