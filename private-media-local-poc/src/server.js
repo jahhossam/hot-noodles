@@ -1,6 +1,6 @@
 import http from "node:http";
 import { createHash, randomUUID } from "node:crypto";
-import { assets, FIXED_NOW, identities, memberships, storageSeed } from "./fixtures.js";
+import { assets, FIXED_NOW, identities, memberships, storageSeed, creatorProfiles, creatorLibraryCatalogue } from "./fixtures.js";
 import { MemoryStorageAdapter } from "./storage.js";
 import {
   HttpError,
@@ -233,6 +233,44 @@ async function handle(request, response) {
           note: "New media requests are denied immediately; stored bytes remain for a later cleanup worker.",
         });
       }
+    }
+
+
+    const publicLibraryMatch = request.method === "GET" ? /^\\/api\\/creators\\/([^/]+)\\/library$/.exec(url.pathname) : null;
+    if (publicLibraryMatch) {
+      const creatorId = decodeURIComponent(publicLibraryMatch[1]);
+      const creator = creatorProfiles.get(creatorId);
+      if (!creator || !creator.libraryEnabled) throw new HttpError(404, "Creator library not found.");
+      let viewerMembership = null;
+      try {
+        const actor = resolveDemoActor(request);
+        viewerMembership = actor === creatorId ? "owner" : getMembershipState(memberships.get(actor + ":" + creatorId));
+      } catch (error) {
+        if (!(error instanceof HttpError) || error.status !== 401) throw error;
+      }
+      return sendJson(response, 200, {
+        creator: { creatorId: creator.creatorId, displayName: creator.displayName, bio: creator.bio },
+        library: { enabled: true, access: "active_membership_required", viewerMembership, catalogueAvailable: viewerMembership === "active" || viewerMembership === "owner" },
+        note: "Public discovery reveals no protected video titles, descriptions, durations, item counts or thumbnails.",
+      });
+    }
+
+    const catalogueMatch = request.method === "GET" ? /^\\/api\\/creators\\/([^/]+)\\/library\\/catalogue$/.exec(url.pathname) : null;
+    if (catalogueMatch) {
+      const actor = resolveDemoActor(request);
+      const creatorId = decodeURIComponent(catalogueMatch[1]);
+      if (actor !== creatorId && getMembershipState(memberships.get(actor + ":" + creatorId)) !== "active") {
+        throw new HttpError(403, "An active membership for this creator is required to view the catalogue.");
+      }
+      const creator = creatorProfiles.get(creatorId);
+      if (!creator || !creator.libraryEnabled) throw new HttpError(404, "Creator library not found.");
+      const items = [...creatorLibraryCatalogue.values()].filter(item => item.creatorId === creatorId).map(item => ({
+        assetId: item.assetId, title: item.title, description: item.description,
+        durationSeconds: item.durationSeconds, publishedAt: item.publishedAt,
+        thumbnailUrl: "/media/library/" + item.assetId + "/thumbnail",
+        playbackUrl: "/media/library/" + item.assetId,
+      }));
+      return sendJson(response, 200, { creatorId, items });
     }
 
     if (request.method === "GET" && url.pathname.startsWith("/api/creators/") && url.pathname.endsWith("/membership")) {
@@ -500,6 +538,19 @@ async function handle(request, response) {
         ensureAssetNotPublished(asset);
         authorizeViewOnce({ actor, asset, claims });
         return sendMedia(request, response, asset);
+      }
+
+
+      const thumbnailMatch = /^\\/media\\/library\\/([^/]+)\\/thumbnail$/.exec(url.pathname);
+      if (thumbnailMatch) {
+        const actor = resolveDemoActor(request);
+        const assetId = decodeURIComponent(thumbnailMatch[1]);
+        const asset = assetById.get(assetId);
+        const item = creatorLibraryCatalogue.get(assetId);
+        if (!asset || !item || asset.product !== "creator_library") throw new HttpError(404, "Media not found.");
+        ensureAssetNotPublished(asset);
+        authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
+        return sendMedia(request, response, { ...asset, objectKey: item.thumbnailObjectKey, contentType: "application/octet-stream" });
       }
 
       const libraryId = matchPath(url.pathname, /^\/media\/library\/([^/]+)$/);
