@@ -256,3 +256,6 @@ Create the shared design-token layer and foundational CSS without changing featu
 - Opening the profile already on screen is a no-op rather than stacking the same profile route.
 
 - The automated navigation suite now starts the built production preview (not the Vite development server), so route checks exercise the compiled deployment bundle.
+
+- Follow mutations now invalidate the corresponding cached member-profile query as well as the Following feed, so a profile opened after following/unfollowing elsewhere cannot display stale relationship state.
+- The browser suite also verifies cross-page follow and bookmark persistence/removal, unavailable-profile recovery, outside-click notification dismissal, and horizontal overflow at the narrow mobile viewport across the main routes.
