@@ -5,6 +5,46 @@ import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { useDialogAccessibility } from '../hooks/useDialogAccessibility'
 
+const SOCIAL_SERVICES = [
+  { key: 'instagram', label: 'Instagram', placeholder: 'username' },
+  { key: 'tiktok', label: 'TikTok', placeholder: 'username' },
+  { key: 'whatsapp', label: 'WhatsApp', placeholder: '2567XXXXXXXX' },
+  { key: 'telegram', label: 'Telegram', placeholder: 'username' },
+  { key: 'youtube', label: 'YouTube', placeholder: '@channel' },
+  { key: 'x', label: 'X', placeholder: 'username' },
+  { key: 'facebook', label: 'Facebook', placeholder: 'username' },
+  { key: 'linkedin', label: 'LinkedIn', placeholder: 'public-profile-id' },
+]
+
+export function socialProfileUrl(service, handle) {
+  const value = encodeURIComponent(handle)
+  const urls = {
+    instagram: `https://www.instagram.com/${value}/`,
+    tiktok: `https://www.tiktok.com/@${value}`,
+    whatsapp: `https://wa.me/${value}`,
+    telegram: `https://t.me/${value}`,
+    youtube: `https://www.youtube.com/@${value}`,
+    x: `https://x.com/${value}`,
+    facebook: `https://www.facebook.com/${value}`,
+    linkedin: `https://www.linkedin.com/in/${value}/`,
+  }
+  return urls[service] || null
+}
+
+export function SocialPlatformIcon({ service, size = 20 }) {
+  const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }
+  return <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    {service === 'instagram' && <><rect x="3" y="3" width="18" height="18" rx="5" {...common} /><circle cx="12" cy="12" r="4" {...common} /><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" /></>}
+    {service === 'tiktok' && <path d="M14 3v11.2a4.2 4.2 0 1 1-3.5-4.1M14 3c.6 3.1 2.3 4.8 5 5.2" {...common} strokeWidth="2.5" />}
+    {service === 'whatsapp' && <><path d="M20.2 11.7a8.2 8.2 0 0 1-12.1 7.2L3 20l1.2-4.8a8.2 8.2 0 1 1 16-3.5Z" {...common} /><path d="M8.3 8.1c.4-.5.8-.4 1.1.1l.9 1.7c.2.4 0 .7-.4 1l-.5.4c.7 1.4 1.7 2.3 3.1 2.9l.4-.6c.3-.4.6-.5 1-.3l1.6.8c.5.2.6.6.3 1.1-.5.8-1.2 1.1-2.2 1-2.8-.4-5.9-3.3-6.2-6.1-.1-.8.2-1.5.9-2Z" fill="currentColor" stroke="none" /></>}
+    {service === 'telegram' && <path d="m21 3-7.2 18-3.8-7.2L3 10.2 21 3Z" fill="currentColor" stroke="none" />}
+    {service === 'youtube' && <><rect x="2.5" y="5" width="19" height="14" rx="4" fill="currentColor" stroke="none" /><path d="m10 9 5 3-5 3V9Z" fill="#fff" stroke="none" /></>}
+    {service === 'x' && <path d="M4 3h4.7l11.3 18h-4.7L4 3Zm0 18 6.7-7.4M13.3 10.4 20 3" {...common} strokeWidth="2" />}
+    {service === 'facebook' && <path d="M14 21v-8h3l.5-3H14V8.2c0-.9.3-1.5 1.6-1.5h2V4.1c-.4-.1-1.4-.1-2.6-.1-2.6 0-4.3 1.6-4.3 4.5V10H8v3h2.7v8H14Z" fill="currentColor" stroke="none" />}
+    {service === 'linkedin' && <><rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" stroke="none" /><path d="M7 10v7M7 7v.1M11 17v-7h3v1.2c.5-.9 1.2-1.4 2.3-1.4 1.7 0 2.7 1.1 2.7 3.2V17h-3v-3.4c0-.9-.3-1.4-1.1-1.4s-1.1.6-1.1 1.5V17h-2.8Z" stroke="#fff" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></>}
+  </svg>
+}
+
 const AVATAR_TYPES = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -33,6 +73,11 @@ export default function ProfileSettingsModal({ onClose }) {
   const [username, setUsername] = useState(profile?.username || '')
   const [bio, setBio] = useState(profile?.bio || '')
   const [websiteUrl, setWebsiteUrl] = useState(profile?.website_url || '')
+  const [socialLinks, setSocialLinks] = useState([])
+  const [socialLinksLoading, setSocialLinksLoading] = useState(true)
+  const [socialLinksError, setSocialLinksError] = useState('')
+  const [newSocialService, setNewSocialService] = useState('')
+  const [newSocialHandle, setNewSocialHandle] = useState('')
   const [avatarFile, setAvatarFile] = useState(null)
   const [avatarPreview, setAvatarPreview] = useState(profile?.avatar_url || '')
   const [removeAvatar, setRemoveAvatar] = useState(false)
@@ -47,6 +92,24 @@ export default function ProfileSettingsModal({ onClose }) {
     { label: 'Website', complete: Boolean(websiteUrl.trim()) },
   ]
   const completionCount = completionItems.filter(item => item.complete).length
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadSocialLinks() {
+      setSocialLinksLoading(true)
+      setSocialLinksError('')
+      const { data, error } = await supabase.from('profile_social_links')
+        .select('service_key,handle,position')
+        .eq('profile_id', user.id)
+        .order('position', { ascending: true })
+      if (cancelled) return
+      if (error) setSocialLinksError(error.message || 'Could not load your social links.')
+      else setSocialLinks(data || [])
+      setSocialLinksLoading(false)
+    }
+    loadSocialLinks()
+    return () => { cancelled = true }
+  }, [user.id])
 
   useEffect(() => {
     if (!avatarFile) {
@@ -113,6 +176,10 @@ export default function ProfileSettingsModal({ onClose }) {
         }
 
         profileUpdated = true
+        const { error: socialLinksSaveError } = await supabase.rpc('replace_profile_social_links', {
+          p_links: socialLinks.map((link, index) => ({ service_key: link.service_key, handle: link.handle, position: index + 1 })),
+        })
+        if (socialLinksSaveError) throw socialLinksSaveError
         if ((avatarFile || removeAvatar) && oldAvatarPath && oldAvatarPath !== uploadedPath) {
           await supabase.storage.from('profile-avatars').remove([oldAvatarPath])
         }
@@ -205,6 +272,30 @@ export default function ProfileSettingsModal({ onClose }) {
           <input type="url" value={websiteUrl} onChange={event => setWebsiteUrl(event.target.value)} maxLength={200} placeholder="example.com" autoComplete="url" />
           <small>Add your website or public portfolio. It will be visible on your profile.</small>
         </label>
+        <section className="profile-social-editor" aria-labelledby="profile-social-editor-title">
+          <div className="profile-social-editor-heading"><div><strong id="profile-social-editor-title">SOCIAL LINKS</strong><small>Your profile shows app icons only. Visitors will not see your handles or URLs.</small></div><span>{socialLinks.length}/8</span></div>
+          {socialLinksLoading ? <p className="profile-social-editor-note">Loading your social links…</p> : <>
+            {socialLinks.map((link, index) => {
+              const service = SOCIAL_SERVICES.find(item => item.key === link.service_key)
+              return <div className="profile-social-editor-row" key={link.service_key}>
+                <span className="profile-social-editor-icon"><SocialPlatformIcon service={link.service_key} /></span>
+                <label><span>{service?.label || link.service_key}</span><input value={link.handle} onChange={event => setSocialLinks(items => items.map((item, itemIndex) => itemIndex === index ? { ...item, handle: event.target.value } : item))} maxLength={100} /></label>
+                <div className="profile-social-editor-actions">
+                  <button type="button" onClick={() => setSocialLinks(items => { const next = [...items]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next })} disabled={index === 0} aria-label={`Move ${service?.label || link.service_key} earlier`}>↑</button>
+                  <button type="button" onClick={() => setSocialLinks(items => { const next = [...items]; [next[index + 1], next[index]] = [next[index], next[index + 1]]; return next })} disabled={index === socialLinks.length - 1} aria-label={`Move ${service?.label || link.service_key} later`}>↓</button>
+                  <button type="button" onClick={() => setSocialLinks(items => items.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove ${service?.label || link.service_key}`}>×</button>
+                </div>
+              </div>
+            })}
+            {socialLinks.length < 8 && <div className="profile-social-add-row">
+              <select value={newSocialService} onChange={event => setNewSocialService(event.target.value)} aria-label="Choose social platform"><option value="">Choose app…</option>{SOCIAL_SERVICES.filter(service => !socialLinks.some(link => link.service_key === service.key)).map(service => <option key={service.key} value={service.key}>{service.label}</option>)}</select>
+              <input value={newSocialHandle} onChange={event => setNewSocialHandle(event.target.value)} placeholder={SOCIAL_SERVICES.find(item => item.key === newSocialService)?.placeholder || 'Account identifier'} aria-label="Social account identifier" maxLength={100} />
+              <button type="button" disabled={!newSocialService || !newSocialHandle.trim()} onClick={() => { setSocialLinks(items => [...items, { service_key: newSocialService, handle: newSocialHandle.trim().replace(/^@/, '') }]); setNewSocialService(''); setNewSocialHandle('') }}>Add</button>
+            </div>}
+            {socialLinksError && <p className="profile-social-editor-error" role="alert">{socialLinksError}</p>}
+            <small className="profile-social-editor-note">WhatsApp requires an international number with country code, without spaces. Other apps use usernames or public profile IDs. Up to eight platforms, one per app.</small>
+          </>}
+        </section>
         {mutation.isError && <p className="composer-error">{mutation.error.message || 'Could not save your profile.'}</p>}
         <button className="button button-primary composer-submit" type="submit" disabled={mutation.isPending}>
           {mutation.isPending ? 'Saving profile…' : 'Save profile'}
