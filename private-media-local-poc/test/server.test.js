@@ -40,7 +40,7 @@ async function waitForServer() {
 
 before(async () => {
   fixtureDir = await mkdtemp(join(tmpdir(), "hot-noodles-media-"));
-  await writeFile(join(fixtureDir, "landscape-720p-audio.mp4"), streamedFixture);
+  await writeFile(join(fixtureDir, "landscape-720p-audio-normalized.mp4"), streamedFixture);
   server = spawn(process.execPath, ["src/server.js"], {
     cwd: new URL("..", import.meta.url),
     env: { ...process.env, PORT: String(PORT), MEDIA_FIXTURE_DIR: fixtureDir },
