@@ -326,7 +326,7 @@ async function handle(request, response) {
       if (clipId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(clipId);
-        if (!asset || asset.product !== "view_once" || asset.lifecycleState === "awaiting_validation" ||
+        if (!asset || asset.product !== "view_once" || asset.lifecycleState !== "published" ||
             asset.removedAt || asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
           throw new HttpError(404, "Clip is unavailable.");
         }
@@ -353,7 +353,7 @@ async function handle(request, response) {
       if (completeClipId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(completeClipId);
-        if (!asset || asset.product !== "view_once" || asset.lifecycleState === "awaiting_validation" ||
+        if (!asset || asset.product !== "view_once" || asset.lifecycleState !== "published" ||
             asset.removedAt || asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
           throw new HttpError(404, "Clip is unavailable.");
         }
