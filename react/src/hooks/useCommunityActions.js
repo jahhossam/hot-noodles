@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase'
 export function useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError, enqueueMediaCleanup }) {
   const queryClient = useQueryClient()
   const boostAttemptKeys = useRef(new Map())
+  const actionLocks = useRef(new Set())
 
   const updateCachedCommunity = useCallback((updater) => {
     if (!user) return
@@ -27,6 +28,9 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
   }, [updateCachedCommunity])
 
   const toggleLike = useCallback(async (postId) => {
+    const lockKey = `like:${user.id}:${postId}`
+    if (actionLocks.current.has(lockKey)) return
+    actionLocks.current.add(lockKey)
     const wasLiked = likedIds.has(postId)
     updateCachedCommunity(previous => ({
       ...previous,
@@ -45,10 +49,15 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
     } catch (actionError) {
       await reconcileCommunityAfterFailure()
       setError(actionError.message || 'Could not update like.')
+    } finally {
+      actionLocks.current.delete(lockKey)
     }
   }, [likedIds, updateCachedCommunity, user?.id, reconcileCommunityAfterFailure, setError])
 
   const toggleSave = useCallback(async (postId) => {
+    const lockKey = `save:${user.id}:${postId}`
+    if (actionLocks.current.has(lockKey)) return
+    actionLocks.current.add(lockKey)
     const wasSaved = savedIds.has(postId)
     updateCachedCommunity(previous => ({
       ...previous,
@@ -73,6 +82,8 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
     } catch (actionError) {
       await reconcileCommunityAfterFailure()
       setError(actionError.message || 'Could not update saved moments.')
+    } finally {
+      actionLocks.current.delete(lockKey)
     }
   }, [savedIds, view, updateCachedCommunity, user?.id, queryClient, reconcileCommunityAfterFailure, setError])
 
@@ -109,6 +120,9 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
   }, [updateCachedPosts, setError, user?.id])
 
   const toggleFollow = useCallback(async (memberId) => {
+    const lockKey = `follow:${user.id}:${memberId}`
+    if (actionLocks.current.has(lockKey)) return
+    actionLocks.current.add(lockKey)
     const wasFollowing = followingIds.has(memberId)
     updateCachedCommunity((previous, pageIndex) => ({
       ...previous,
@@ -132,6 +146,8 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       await reconcileCommunityAfterFailure()
       await queryClient.invalidateQueries({ queryKey: memberProfileKey(user.id, memberId) })
       setError(followError.message || 'Could not update follow.')
+    } finally {
+      actionLocks.current.delete(lockKey)
     }
   }, [followingIds, updateCachedCommunity, user?.id, queryClient, reconcileCommunityAfterFailure, setError])
 
@@ -155,6 +171,9 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
   }, [user?.id, updateCachedPosts])
 
   const deletePost = useCallback(async (postId, mediaId) => {
+    const lockKey = `delete-post:${user.id}:${postId}`
+    if (actionLocks.current.has(lockKey)) return
+    actionLocks.current.add(lockKey)
     updateCachedCommunity(previous => ({ ...previous, posts: (previous.posts || []).filter(post => post.id !== postId) }))
     try {
       const { data: deleted, error: deleteError } = await supabase.from('posts').delete()
@@ -169,6 +188,9 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
 
     if (mediaId && !enqueueMediaCleanup(mediaId)) {
       setError('Post deleted, but this browser could not save the media cleanup retry. The media file was retained safely.')
+    }
+    } finally {
+      actionLocks.current.delete(lockKey)
     }
   }, [user?.id, updateCachedCommunity, queryClient, reconcileCommunityAfterFailure, enqueueMediaCleanup, setError])
 
