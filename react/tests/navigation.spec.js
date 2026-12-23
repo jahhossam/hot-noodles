@@ -325,7 +325,7 @@ test('direct routes and unknown routes recover without leaving a blank page', as
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
 
   await page.goto('/#/profile/missing-member')
-  await expect(page.getByText('This profile is unavailable.')).toBeVisible()
+  await expect(page.locator('.member-profile-message.error-text')).toBeVisible()
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
 })
