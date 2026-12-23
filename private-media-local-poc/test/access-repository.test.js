@@ -179,3 +179,21 @@ test("playback session creation atomically requires a current creator membership
   const afterRevocation = session({ id: "session-after-revoke" });
   assert.equal(await repository.createAuthorizedPlaybackSession(afterRevocation, NOW), null);
 });
+
+test("future-start memberships cannot create or authorize playback sessions", async () => {
+  const futureMembership = {
+    ...membership,
+    startedAt: "2026-12-23T12:01:00.000Z",
+  };
+  const repository = new InMemoryAccessRepository({
+    memberships: [futureMembership],
+    playbackSessions: [session()],
+  });
+  assert.equal(await repository.createAuthorizedPlaybackSession(
+    session({ id: "too-early-session" }), NOW,
+  ), null);
+  assert.equal(await repository.authorizePlaybackRequest({
+    sessionId: "session-a", actorId: "member-a", assetId: "asset-a",
+    now: NOW, idleTtlMs: 60_000,
+  }), null);
+});
