@@ -465,7 +465,7 @@ Privacy boundaries:
 
 ## Explicitly not done
 
-No automated tests, runtime checks, lint, build or server execution have been run. No Supabase project, bucket, table, policy, migration, Edge Function, gateway, worker, queue, paid service or production resource has been created or changed.
+Automated tests and isolated CI runtime checks have been run as documented below. No live Hot-noodles Supabase project, production bucket, production table, production policy, migration, Edge Function, gateway, worker, queue, paid service or production resource has been changed.
 
 ## PostgreSQL-backed local gateway experiment
 
@@ -478,13 +478,36 @@ cd private-media-local-poc
 npm install --no-save pg@8.16.3
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/postgres-local-schema.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/postgres-local-seed.sql
-ACCESS_REPOSITORY=postgres DATABASE_URL="$DATABASE_URL" npm start
+ACCESS_REPOSITORY=postgres DATABASE_URL="$DATABASE_URL" DATABASE_ROLE=private_media_gateway npm start
 ```
 
 The schema and seed scripts contain only the local POC's minimal membership and playback-session tables plus synthetic demo identities. They are not Supabase migrations, do not create billing or creator-payment data, and must not be applied to the live project.
 
-When `ACCESS_REPOSITORY=postgres`, the server requires `DATABASE_URL`, dynamically loads the optional `pg` driver, checks database connectivity at startup, and uses PostgreSQL for membership and playback-session reads/writes. The default remains the dependency-free in-memory adapter. The local gateway does not automatically create or migrate database tables.
+When `ACCESS_REPOSITORY=postgres`, the server requires `DATABASE_URL` and `DATABASE_ROLE`, dynamically loads the optional `pg` driver, checks database connectivity at startup, and uses PostgreSQL for membership and playback-session reads/writes. Every repository transaction applies `SET LOCAL ROLE` before touching the tables; this avoids relying on pooled session state and keeps each operation under the configured restricted role. The default remains the dependency-free in-memory adapter. The local gateway does not automatically create or migrate database tables.
 
 Every native media GET, HEAD or Range request now calls the repository's atomic `authorizePlaybackRequest` operation. That operation checks the current creator-scoped membership and session/asset/viewer binding, then advances only the idle expiry in the same database transaction. It does not rely solely on the session's earlier creation-time entitlement check. Membership suspension/revocation updates the membership and revokes matching playback sessions transactionally.
 
 CI runs `scripts/smoke-postgres-gateway.mjs` against a disposable PostgreSQL 17 service. It creates a playback session, restarts the gateway process, proves the same HttpOnly cookie can still retrieve an authenticated byte range from the persisted session, suspends the membership, then verifies that the next media request is denied and the database session is revoked. This is a local integration proof only; it does not prove Supabase schema/RLS compatibility, hosted networking, multi-region behavior, Android playback or production capacity.
+
+
+## Supabase role and RLS boundary experiment
+
+`scripts/supabase-private-media-schema.sql` is a Supabase-specific reference/test setup, **not a production migration**. It was applied only to the disposable `peopleknow` project to validate the PostgreSQL role model. It creates two UUID-backed tables in the unexposed `private_media` schema, with Auth user foreign keys, forced RLS, and six policies limited to a `NOLOGIN NOBYPASSRLS` role.
+
+The intended production connection shape is:
+
+1. Create the `private_media_gateway` privilege-group role as `NOLOGIN NOINHERIT NOBYPASSRLS`.
+2. Provision a separate backend-only login role in the secure deployment process. Give it `NOINHERIT NOBYPASSRLS` and grant it membership in `private_media_gateway`. Set its password outside source control and store its connection string only in the gateway's secret environment.
+3. Configure `DATABASE_ROLE=private_media_gateway`. The repository issues `SET LOCAL ROLE private_media_gateway` inside every transaction.
+4. Do not connect the gateway as `postgres`, `service_role`, or a role with `BYPASSRLS`. Do not expose the database URL or login credential to the React client.
+
+The role has only `USAGE` on the private schema and `SELECT`, `INSERT`, and `UPDATE` on the two tables. It has no `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER`, or `MAINTAIN` privileges. RLS is enabled and forced; policies permit only the trusted backend role. The Supabase API roles `anon`, `authenticated`, and `service_role` receive neither schema usage nor table grants. The gateway role itself does not have `BYPASSRLS`.
+
+Validation against disposable `peopleknow` confirmed:
+- The restricted role can read the synthetic membership, insert a playback session and update membership state under forced RLS.
+- An attempted DELETE fails with insufficient privilege.
+- `anon`, `authenticated`, and `service_role` have no schema usage or SELECT privilege on these tables.
+- The gateway role has `rolbypassrls = false`; both tables have RLS and FORCE RLS enabled.
+- The test transaction was rolled back; the schema and role remain as empty test scaffolding, with no synthetic Auth users or media/session rows intended to remain.
+
+The adapter's IDs remain strings at the JavaScript boundary, but the Supabase schema stores user and session identifiers as UUIDs. `asset_id` remains an opaque text identifier until the production asset catalogue and its ownership model are designed. The PostgreSQL 17 CI test also creates a separate `LOGIN NOINHERIT NOBYPASSRLS` role, grants it membership in `private_media_gateway`, and connects the gateway through that login before applying `SET LOCAL ROLE`. Its password is a CI-only fixture. This does not prove production Supabase credential provisioning, a hosted network connection, connection-pool behavior under production load, or production compatibility as a whole.

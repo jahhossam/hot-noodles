@@ -50,6 +50,9 @@ const accessRepository = await (async () => {
   if (!process.env.DATABASE_URL) {
     throw new Error("ACCESS_REPOSITORY=postgres requires DATABASE_URL.");
   }
+  if (!process.env.DATABASE_ROLE) {
+    throw new Error("ACCESS_REPOSITORY=postgres requires DATABASE_ROLE; do not run the gateway as a database owner or BYPASSRLS role.");
+  }
   const { Pool } = await import("pg");
   databasePool = new Pool({
     connectionString: process.env.DATABASE_URL,
@@ -58,7 +61,7 @@ const accessRepository = await (async () => {
     idleTimeoutMillis: 30000,
   });
   await databasePool.query("SELECT 1");
-  return new PostgresAccessRepository({ pool: databasePool });
+  return new PostgresAccessRepository({ pool: databasePool, databaseRole: process.env.DATABASE_ROLE || null });
 })();
 let claimGeneration = 0;
 
