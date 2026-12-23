@@ -11,8 +11,8 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
   const pool = new Pool({ connectionString: DATABASE_URL, max: 8 });
   const schema = "private_media";
   const now = "2026-12-23T12:00:00.000Z";
-  const memberId = randomUUID();
-  const creatorId = randomUUID();
+  const memberId = "member-" + randomUUID();
+  const creatorId = "creator-" + randomUUID();
   const assetId = "asset-" + randomUUID();
   const sessionId = randomUUID();
   const cookieHash = "ab".repeat(32);
@@ -41,8 +41,8 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
     `);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS private_media.creator_memberships (
-        member_id uuid NOT NULL,
-        creator_id uuid NOT NULL,
+        member_id text NOT NULL,
+        creator_id text NOT NULL,
         status text NOT NULL CHECK (status IN ('active','suspended','revoked')),
         started_at timestamptz NOT NULL,
         expires_at timestamptz NOT NULL,
@@ -52,9 +52,9 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         PRIMARY KEY (member_id, creator_id)
       );
       CREATE TABLE IF NOT EXISTS private_media.playback_sessions (
-        id uuid PRIMARY KEY,
-        viewer_id uuid NOT NULL,
-        creator_id uuid NOT NULL,
+        id text PRIMARY KEY,
+        viewer_id text NOT NULL,
+        creator_id text NOT NULL,
         asset_id text NOT NULL,
         cookie_token_hash bytea NOT NULL CHECK (octet_length(cookie_token_hash) = 32),
         state text NOT NULL CHECK (state IN ('active','revoked','expired')),
