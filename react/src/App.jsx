@@ -13,6 +13,7 @@ import CommunityFeedPage from './pages/CommunityFeedPage'
 import MemberProfileModal from './components/MemberProfileModal'
 import PostComposerModal from './components/PostComposerModal'
 import ProfileSettingsModal from './components/ProfileSettingsModal'
+import SettingsPage from './pages/SettingsPage'
 
 export default function App() {
   const { user, profile, authReady, recoveryMode, clearRecoveryMode, signOut } = useAuth()
@@ -24,6 +25,7 @@ export default function App() {
   const profileRouteId = routeView === 'profile' ? routeParts[1] : null
   const profileOriginPath = profileRouteId ? location.state?.from || '/feed' : null
   const originView = profileOriginPath ? profileOriginPath.split('/').filter(Boolean)[0] : routeView
+  const isSettingsRoute = routeView === 'settings'
   const view = VIEWS.some(item => item.id === originView) ? originView : 'feed'
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -35,7 +37,7 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [search])
 
-  const { data: communityData, isLoading: loading, error: queryError, refetch: loadView, fetchNextPage, hasNextPage, isFetchingNextPage } = useCommunityData(user, view, debouncedSearch)
+  const { data: communityData, isLoading: loading, error: queryError, refetch: loadView, fetchNextPage, hasNextPage, isFetchingNextPage } = useCommunityData(isSettingsRoute ? null : user, view, debouncedSearch)
   const pages = communityData?.pages || []
   const posts = pages.flatMap(page => page.posts || [])
   const people = pages.flatMap(page => page.people || [])
@@ -48,7 +50,20 @@ export default function App() {
   const { toggleLike, toggleSave, boostPost, toggleFollow, editCaption, editBoostTarget, deletePost, updateCommentCount } = useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError })
 
   useEffect(() => {
-    if (!VIEWS.some(item => item.id === routeView) && !(routeView === 'profile' && profileRouteId)) {
+    if (!profileRouteId) return undefined
+
+    function handleProfileEscape(event) {
+      if (event.key !== 'Escape' || document.querySelector('[role="dialog"], .notification-panel')) return
+      event.preventDefault()
+      navigate(location.state?.from || `/${view}`, { replace: true })
+    }
+
+    document.addEventListener('keydown', handleProfileEscape)
+    return () => document.removeEventListener('keydown', handleProfileEscape)
+  }, [profileRouteId, location.state, view, navigate])
+
+  useEffect(() => {
+    if (!VIEWS.some(item => item.id === routeView) && routeView !== 'settings' && !(routeView === 'profile' && profileRouteId)) {
       navigate('/feed', { replace: true })
     }
   }, [routeView, profileRouteId, navigate])
@@ -127,18 +142,18 @@ export default function App() {
   const displayName = profile?.display_name || profile?.username || 'Member'
 
   return <div className="hn-app-shell">
-    <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onNavigateHome={() => handleNavigate('feed')} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={handleOpenProfile} />
+    <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onNavigateHome={() => handleNavigate('feed')} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={handleOpenProfile} onOpenSettings={() => handleNavigate('settings')} />
     <div className="hn-app-frame">
-      <SidebarNavigation profile={profile} displayName={displayName} view={view} onNavigate={handleNavigate} onOpenProfile={() => handleOpenProfile(user.id)} />
+      <SidebarNavigation profile={profile} displayName={displayName} view={isSettingsRoute ? 'settings' : view} onNavigate={handleNavigate} onOpenProfile={() => handleOpenProfile(user.id)} />
       <main className={`hn-main-content hn-swipe-page hn-swipe-${swipeDirection}`} onTouchStart={handlePageTouchStart} onTouchEnd={handlePageTouchEnd} onTouchCancel={() => { touchStart.current = null }}>
-        {profileRouteId ? <MemberProfileModal memberId={profileRouteId} viewerId={user.id} onClose={() => navigate(location.state?.from || `/${view}`, { replace: true })} /> : <>
+        {profileRouteId ? <MemberProfileModal memberId={profileRouteId} viewerId={user.id} onOpenProfile={handleOpenProfile} onClose={() => navigate(location.state?.from || `/${view}`, { replace: true })} /> : isSettingsRoute ? <SettingsPage profile={profile} displayName={displayName} onEditProfile={() => setProfileSettingsOpen(true)} onSignOut={handleSignOut} /> : <>
         <CommunitySectionHeader view={view} loading={loading} onRefresh={() => loadView()} />
         <ErrorBanner message={error} onDismiss={() => setError('')} />
         {view === 'discover' ? <DiscoverPage people={people} posts={posts} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} onOpenProfile={handleOpenProfile} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={() => fetchNextPage()} /> : <CommunityFeedPage view={view} posts={posts} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onOpenProfile={handleOpenProfile} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={() => fetchNextPage()} />}
         {loading && <p className="loading-note">Loading {VIEWS.find(item => item.id === view)?.label.toLowerCase()}…</p>}
         </>}
       </main>
-      <MobileNavigation view={view} onNavigate={handleNavigate} onCreatePost={() => setComposerOpen(true)} />
+      <MobileNavigation view={isSettingsRoute ? 'settings' : view} onNavigate={handleNavigate} onCreatePost={() => setComposerOpen(true)} />
     </div>
     {composerOpen && <PostComposerModal userId={user.id} onClose={() => setComposerOpen(false)} />}
     {profileSettingsOpen && <ProfileSettingsModal onClose={() => setProfileSettingsOpen(false)} />}
