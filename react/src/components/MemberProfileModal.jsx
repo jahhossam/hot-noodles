@@ -41,7 +41,7 @@ function filterAndSortMoments(items, { query, filter, sort, memberId, viewerId }
     })
 }
 
-function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTogglePin, pinBusy = false, featuredPosition = null, onMoveFeatured, moveBusy = false, featuredCount = 0 }) {
+function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTogglePin, pinBusy = false, featuredPosition = null, onMoveFeatured, moveBusy = false, featuredCount = 0, onToggleVisibility, visibilityBusy = false }) {
   const [imageUrl, setImageUrl] = useState('')
   const [imageError, setImageError] = useState('')
   const cardRef = useRef(null)
@@ -83,6 +83,9 @@ function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTog
         <span>{featuredPosition} / {featuredCount}</span>
         <button type="button" disabled={moveBusy || featuredPosition >= featuredCount} onClick={() => onMoveFeatured?.(moment.id, 1)} aria-label="Move featured moment later">↓ Later</button>
       </div>}
+      {ownerView && <button type="button" className={`member-moment-visibility ${moment.visibility === 'public' ? 'is-public' : 'is-locked'}`} disabled={visibilityBusy} onClick={() => onToggleVisibility?.(moment)} aria-label={`Change post visibility, currently ${moment.visibility === 'public' ? 'public' : 'locked'}`}>
+        {visibilityBusy ? 'Saving visibility…' : moment.visibility === 'public' ? '◎ Public · Make locked' : '▣ Locked · Make public'}
+      </button>}
     </div>
   </article>
 }
@@ -355,6 +358,39 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
     onError: error => setMomentsError(error.message || 'Could not reorder your featured moments.'),
   })
 
+  const visibilityMutation = useMutation({
+    mutationFn: async moment => {
+      const nextVisibility = moment.visibility === 'public' ? 'locked' : 'public'
+      if (nextVisibility === 'locked' && !(Number(moment.boost_threshold) > 0)) {
+        throw new Error('This moment needs a boost target before it can be locked. Edit its boost target first.')
+      }
+      const { data: updated, error: updateError } = await supabase
+        .from('posts')
+        .update({ visibility: nextVisibility })
+        .eq('id', moment.id)
+        .eq('owner_id', viewerId)
+        .eq('status', 'published')
+        .select('id,visibility')
+        .maybeSingle()
+      if (updateError) throw updateError
+      if (!updated) throw new Error('This moment could not be updated. Refresh and try again.')
+      return { postId: moment.id, visibility: updated.visibility }
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) }),
+        queryClient.invalidateQueries({ queryKey: communityKeys.all }),
+      ])
+      setMomentsError('')
+    },
+    onError: error => setMomentsError(error.message || 'Could not change moment visibility.'),
+  })
+
+  function toggleMomentVisibility(moment) {
+    if (visibilityMutation.isPending) return
+    visibilityMutation.mutate(moment)
+  }
+
   function moveFeaturedPost(postId, direction) {
     if (reorderFeaturedMutation.isPending || pinMutation.isPending) return
     const ordered = [...(data?.featuredMoments || [])]
@@ -456,7 +492,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
             <span>{data.featuredMoments.length}/3</span>
           </div>
           <div className="member-moments member-featured-grid">
-            {data.featuredMoments.map((moment, index) => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} featuredPosition={index + 1} featuredCount={data.featuredMoments.length} onMoveFeatured={moveFeaturedPost} moveBusy={reorderFeaturedMutation.isPending || pinMutation.isPending} onOpenViewer={openMomentViewer} />)}
+            {data.featuredMoments.map((moment, index) => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} featuredPosition={index + 1} featuredCount={data.featuredMoments.length} onMoveFeatured={moveFeaturedPost} moveBusy={reorderFeaturedMutation.isPending || pinMutation.isPending} onToggleVisibility={toggleMomentVisibility} visibilityBusy={visibilityMutation.isPending} onOpenViewer={openMomentViewer} />)}
           </div>
         </section>}
         <div className="member-moments-section-heading">
@@ -486,7 +522,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
         </div>
         <div className="member-moments">
           {visibleMoments.length
-            ? visibleMoments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned={Boolean(data.featuredPostIds?.includes(moment.id))} onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} onOpenViewer={openMomentViewer} />)
+            ? visibleMoments.map(moment => <MemberMoment key={moment.id} moment={moment} ownerView={memberId === viewerId} isPinned={Boolean(data.featuredPostIds?.includes(moment.id))} onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} onToggleVisibility={toggleMomentVisibility} visibilityBusy={visibilityMutation.isPending} onOpenViewer={openMomentViewer} />)
             : <p className="member-profile-message">{moments.length ? 'No moments match these search and filter settings.' : 'No published moments yet.'}</p>}
         </div>
         {momentsError && <p className="member-profile-message error-text">{momentsError}</p>}
