@@ -212,6 +212,12 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
 
   await page.getByLabel('Search members or moments').fill('maya')
   await expect(page.getByRole('button', { name: "Open Maya's profile" }).first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Moments', exact: true })).toBeVisible()
+  await expect(page.getByText('A sample community moment')).toBeVisible()
+  await page.getByRole('button', { name: 'Clear search' }).click()
+  await expect(page.getByRole('heading', { name: 'Moments', exact: true })).toHaveCount(0)
+  await page.getByLabel('Search members or moments').fill('maya')
+  await expect(page.getByText('A sample community moment')).toBeVisible()
   await page.getByRole('button', { name: "Open Maya's profile" }).first().click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
   await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
