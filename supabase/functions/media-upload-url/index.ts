@@ -52,12 +52,12 @@ Deno.serve(async (req: Request) => {
   const { data: authData, error: authError } = await admin.auth.getUser(token);
   if (authError || !authData.user) return response({ error: "Invalid or expired session" }, 401);
 
-  const { data: profile, error: profileError } = await admin
-    .from("profiles")
-    .select("account_deletion_requested_at")
-    .eq("id", authData.user.id)
+  const { data: deletionLock, error: lockError } = await admin
+    .from("account_deletion_locks")
+    .select("user_id")
+    .eq("user_id", authData.user.id)
     .maybeSingle();
-  if (profileError || !profile || profile.account_deletion_requested_at) {
+  if (lockError || deletionLock) {
     return response({ error: "This account cannot start an upload while account deletion is pending." }, 403);
   }
 
