@@ -83,7 +83,25 @@ curl -H 'X-Demo-User: member-1' -H 'Range: bytes=0-99' -i \
   http://localhost:4179<playback-path>
 ```
 
-Creator Library playback requires a viewer-bound, asset-bound opaque session with a 10-minute absolute wall-clock lifetime. The session is not a signed storage URL and does not grant download permission. Every GET, HEAD or Range request rechecks the session, asset publication/removal state and current creator membership. A suspended, expired or revoked membership blocks the next request even if a session was previously issued. Direct unauthenticated asset playback paths are not exposed.
+Renew an active session before its idle deadline (the returned path replaces the old one):
+
+```sh
+curl -X POST -H 'X-Demo-User: member-1' \
+  http://localhost:4179/api/playback-sessions/<session-id>/renew
+```
+
+Revoke the current viewer's session when leaving the player or logging out:
+
+```sh
+curl -X DELETE -H 'X-Demo-User: member-1' \
+  http://localhost:4179/api/playback-sessions/<session-id>
+```
+
+Creator Library playback uses an opaque session bound to one viewer and one video. It has a 10-minute idle timeout and a 60-minute absolute lifetime. Successful authorized media requests refresh only the idle deadline; they never extend the absolute deadline. The session is not a signed storage URL and does not grant download permission.
+
+An interrupted player can resume with a Range request using the same playback path while the session remains active. If it has expired, request a new session; the server checks current membership again. Before the idle timeout, a client may explicitly renew by rotating the session ID; the old playback path is invalidated and the returned new path must be used. Renewal cannot extend beyond the original session's 60-minute absolute lifetime. Every GET, HEAD and Range request rechecks viewer identity, session state, asset publication/removal state and current creator membership.
+
+A viewer can revoke their own session on exit/logout. Creator suspension or membership revocation invalidates that member's active sessions immediately; reinstatement requires a new session. Owner removal invalidates all sessions for that video. Revocation blocks future requests but cannot recall bytes already delivered or buffered by a client.
 
 
 ## Creator library discovery and protected catalogue
@@ -200,8 +218,10 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 - `GET /api/creators/:creatorId/library` (public creator/library discovery only)
 - `GET /api/creators/:creatorId/library/catalogue` (active member or owner only)
 - `GET|HEAD /media/library/:assetId/thumbnail` (active member or owner only)
-- `POST /api/creators/:creatorId/library/:assetId/playback-sessions` (active member or owner only; creates a 10-minute playback session)
-- `GET|HEAD /media/library/:assetId/sessions/:sessionId` (viewer-bound playback session; reauthorizes each request)
+- `POST /api/creators/:creatorId/library/:assetId/playback-sessions` (creates a viewer- and asset-bound playback session)
+- `POST /api/playback-sessions/:sessionId/renew` (rotates an active session after entitlement recheck)
+- `DELETE /api/playback-sessions/:sessionId` (viewer revokes own session)
+- `GET|HEAD /media/library/:assetId/sessions/:sessionId` (reauthorizes every request; idle and absolute expiry enforced)
 - `GET /api/creators/:creatorId/membership` (member-only status)
 - `POST /api/creators/:creatorId/memberships/:memberId/suspend`
 - `POST /api/creators/:creatorId/memberships/:memberId/reinstate`
@@ -210,7 +230,7 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 - `POST /api/view-once/:clipId/claim`
 - `POST /api/view-once/:clipId/complete`
 - `GET|HEAD /media/view-once/:clipId`
-- `GET|HEAD /media/library/:assetId`
+
 
 ## Explicitly not done
 
