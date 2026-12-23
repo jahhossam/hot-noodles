@@ -174,21 +174,22 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
     const lockKey = `delete-post:${user.id}:${postId}`
     if (actionLocks.current.has(lockKey)) return
     actionLocks.current.add(lockKey)
-    updateCachedCommunity(previous => ({ ...previous, posts: (previous.posts || []).filter(post => post.id !== postId) }))
     try {
-      const { data: deleted, error: deleteError } = await supabase.from('posts').delete()
-        .eq('id', postId).eq('owner_id', user.id).select('id').maybeSingle()
-      if (deleteError) throw deleteError
-      if (!deleted) throw new Error('Post not found or you do not own it.')
-    } catch (deleteError) {
-      await reconcileCommunityAfterFailure()
-      throw deleteError
-    }
-    await queryClient.invalidateQueries({ queryKey: communityKeys.all(user.id) })
+      updateCachedCommunity(previous => ({ ...previous, posts: (previous.posts || []).filter(post => post.id !== postId) }))
+      try {
+        const { data: deleted, error: deleteError } = await supabase.from('posts').delete()
+          .eq('id', postId).eq('owner_id', user.id).select('id').maybeSingle()
+        if (deleteError) throw deleteError
+        if (!deleted) throw new Error('Post not found or you do not own it.')
+      } catch (deleteError) {
+        await reconcileCommunityAfterFailure()
+        throw deleteError
+      }
+      await queryClient.invalidateQueries({ queryKey: communityKeys.all(user.id) })
 
-    if (mediaId && !enqueueMediaCleanup(mediaId)) {
-      setError('Post deleted, but this browser could not save the media cleanup retry. The media file was retained safely.')
-    }
+      if (mediaId && !enqueueMediaCleanup(mediaId)) {
+        setError('Post deleted, but this browser could not save the media cleanup retry. The media file was retained safely.')
+      }
     } finally {
       actionLocks.current.delete(lockKey)
     }
