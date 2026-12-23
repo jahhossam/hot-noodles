@@ -48,7 +48,7 @@ async function getSignedMediaUrl(mediaId, userId, forceRefresh = false) {
     // Refresh insertion order so frequently revisited media stays in the small cache.
     signedMediaCache.delete(cacheKey)
     signedMediaCache.set(cacheKey, cached)
-    return cached.url
+    return cached.urls
   } else if (cached) {
     signedMediaCache.delete(cacheKey)
   }
@@ -59,14 +59,15 @@ async function getSignedMediaUrl(mediaId, userId, forceRefresh = false) {
 
   const request = edge('media-url', { media_id: mediaId }).then(result => {
     if (!result?.signed_url) throw new Error('The media link could not be created.')
+    const urls = { full: result.signed_url, thumbnail: result.thumbnail_url || null }
     const lifetime = Math.max(0, (Number(result.expires_in) || 120) * 1000 - MEDIA_EXPIRY_SAFETY_MS)
     if (lifetime > 0) {
-      signedMediaCache.set(cacheKey, { url: result.signed_url, expiresAt: Date.now() + lifetime })
+      signedMediaCache.set(cacheKey, { urls, expiresAt: Date.now() + lifetime })
       while (signedMediaCache.size > MEDIA_CACHE_LIMIT) {
         signedMediaCache.delete(signedMediaCache.keys().next().value)
       }
     }
-    return result.signed_url
+    return urls
   }).finally(() => {
     if (pendingMediaRequests.get(cacheKey) === request) pendingMediaRequests.delete(cacheKey)
   })
@@ -132,7 +133,7 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
     setImageError('')
     setImageLoaded(false)
     getSignedMediaUrl(post.media_id, currentUserId)
-      .then(urls => { if (!cancelled) { setImageUrl(urls.full); setThumbnailUrl(urls.thumbnail || urls.full) } })
+      .then(urls => { if (!cancelled) { setImageUrl(urls.full); setThumbnailUrl(urls.thumbnail || '') } })
       .catch(error => { if (!cancelled) setImageError(error.message || 'Media is unavailable.') })
     return () => { cancelled = true }
   }, [post.id, post.media_id, locked, mediaNearViewport])
@@ -242,7 +243,7 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
           try {
             const refreshedUrls = await getSignedMediaUrl(post.media_id, currentUserId, true)
             setImageUrl(refreshedUrls.full)
-            setThumbnailUrl(refreshedUrls.thumbnail || refreshedUrls.full)
+            setThumbnailUrl(refreshedUrls.thumbnail || '')
           } catch (error) {
             setImageError(error.message || 'Media is unavailable.')
           }
