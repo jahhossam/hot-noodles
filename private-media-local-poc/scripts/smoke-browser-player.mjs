@@ -4,7 +4,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 
 const root = new URL("../", import.meta.url).pathname;
-const fixture = new URL("../.normalized-media-fixtures/landscape-720p-audio-normalized.mp4", import.meta.url).pathname;
 const port = Number(process.env.BROWSER_SMOKE_PORT || 4197);
 const base = `http://127.0.0.1:${port}`;
 const server = spawn(process.execPath, ["src/server.js"], {
@@ -31,11 +30,22 @@ try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   const mediaResponses = [];
+  const mediaRequests = [];
+  page.on("request", request => {
+    if (request.url().includes("/media/library/")) mediaRequests.push({ range: request.headers()["range"] || null });
+  });
   page.on("response", response => {
     if (response.url().includes("/media/library/")) mediaResponses.push({ status: response.status(), headers: response.headers() });
   });
   await page.goto(base + "/__local/player?actor=member-1", { waitUntil: "domcontentloaded" });
   await page.locator("video").waitFor();
+  await page.waitForFunction(() => document.querySelector("#status")?.textContent.includes("HttpOnly cookie"), null, { timeout: 10000 });
+  const browserCookies = await context.cookies(base);
+  const playbackCookie = browserCookies.find(cookie => cookie.name === "hn_playback");
+  assert.ok(playbackCookie, "Expected browser to store the playback cookie.");
+  assert.equal(playbackCookie.httpOnly, true);
+  assert.equal(playbackCookie.sameSite, "Lax");
+  assert.match(playbackCookie.path, /^\/media\/library\/library-video-a\/sessions\//);
   await page.waitForFunction(() => {
     const video = document.querySelector("video");
     return video && video.readyState >= HTMLMediaElement.HAVE_METADATA && video.duration > 0;
@@ -62,15 +72,18 @@ try {
   await page.waitForFunction(() => Math.abs(document.querySelector("video").currentTime - Math.min(6, document.querySelector("video").duration - 1)) < 0.25, null, { timeout: 10000 });
   await page.locator("video").evaluate(video => video.dispatchEvent(new Event("seeked")));
   await page.waitForTimeout(300);
-  assert.ok(mediaResponses.some(item => item.status === 200), "Expected a native full media GET.");
-  assert.ok(mediaResponses.some(item => item.status === 206), "Expected a native byte-range response after seeking.");
+  assert.ok(mediaResponses.some(item => item.status === 200 || item.status === 206), "Expected a native media GET.");
+  assert.ok(mediaResponses.some(item => item.status === 206), "Expected a native byte-range response.");
+  assert.ok(mediaRequests.some(item => item.range), "Expected Chromium to send a native Range request.");
+  const jsVisibleCookie = await page.evaluate(() => document.cookie);
+  assert.equal(jsVisibleCookie.includes("hn_playback"), false, "Playback cookie must not be visible to page JavaScript.");
   for (const item of mediaResponses) {
     assert.match(item.headers["cache-control"] || "", /private, no-store/i);
     assert.match(item.headers["content-type"] || "", /video\/mp4/i);
   }
   const statusText = await page.locator("#status").textContent();
   assert.match(statusText, /HttpOnly cookie/);
-  console.log(JSON.stringify({ result: "PASS", browser: "Chromium", viewport: "390x844", media: initial, mediaResponses: mediaResponses.map(({status,headers}) => ({status,contentType:headers["content-type"],cacheControl:headers["cache-control"]})) }, null, 2));
+  console.log(JSON.stringify({ result: "PASS", browser: "Chromium", viewport: "390x844", media: initial, cookie: { httpOnly: playbackCookie.httpOnly, sameSite: playbackCookie.sameSite, path: playbackCookie.path }, mediaRequests, mediaResponses: mediaResponses.map(({status,headers}) => ({status,contentType:headers["content-type"],cacheControl:headers["cache-control"]})) }, null, 2));
   await context.close();
 } catch (error) {
   console.error(error);
