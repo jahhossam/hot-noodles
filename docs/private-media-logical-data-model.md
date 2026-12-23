@@ -459,7 +459,7 @@ Non-negotiable invariants:
 
 ## 2. Proposed database placement
 
-Use existing exposed `public.profiles` and Supabase Auth for identity. Keep internal media control-plane records in a non-exposed schema (proposed name: `private`) unless a reviewed Data API/RLS design demonstrates a justified need for exposure.
+Use existing exposed `public.profiles` and Supabase Auth for identity. Keep internal media control-plane records in a dedicated non-exposed schema (proposed name: `private_media`), separate from the existing `private` schema because live inspection shows `authenticated` already has USAGE on that existing schema. Do not revoke existing schema grants as part of this feature.
 
 Suggested logical relations below are names, not approved physical table names. Prefixes are illustrative. Avoid making private tables reachable through broad views or default Data API grants. If an API-facing projection is later needed, use a narrowly scoped server API or a reviewed security-invoker view with explicit grants and RLS.
 
