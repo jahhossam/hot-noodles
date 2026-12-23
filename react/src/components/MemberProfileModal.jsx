@@ -820,6 +820,9 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
             </div>
           </div>
           {data.profile.bio && <p className="member-profile-bio">{data.profile.bio}</p>}
+          {data.bioHighlights?.length > 0 && <ul className="member-profile-bio-highlights" aria-label="Profile highlights">
+            {data.bioHighlights.map(item => <li key={item.id}>{item.text}</li>)}
+          </ul>}
           {data.socialLinks?.length > 0 && <nav className="member-profile-social-links" aria-label="Social media links">
             {data.socialLinks.map(link => {
               const href = socialProfileUrl(link.service_key, link.handle)
