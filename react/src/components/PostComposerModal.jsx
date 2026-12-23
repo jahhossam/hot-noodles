@@ -45,23 +45,37 @@ async function getPersonalRoom(userId) {
   return existing.id
 }
 
-async function publishMoment({ userId, file, caption, visibility, threshold }) {
+async function uploadFileWithProgress(url, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open('PUT', url)
+    request.setRequestHeader('Content-Type', file.type)
+    request.upload.addEventListener('progress', event => {
+      if (event.lengthComputable) onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)))
+    })
+    request.addEventListener('load', () => {
+      if (request.status >= 200 && request.status < 300) resolve()
+      else reject(new Error(request.responseText || ('Photo upload failed (HTTP ' + request.status + ').')))
+    })
+    request.addEventListener('error', () => reject(new Error('Network error while uploading the photo. Check your connection and try again.')))
+    request.addEventListener('abort', () => reject(new Error('Photo upload was interrupted.')))
+    request.send(file)
+  })
+}
+async function publishMoment({ userId, file, caption, visibility, threshold, onProgress, onStage }) {
   let prepared = null
   let finalized = null
 
   try {
+    onStage('Preparing secure upload…')
     prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size })
-    const uploadResponse = await fetch(prepared.signed_url, {
-      method: 'PUT',
-      headers: { 'Content-Type': file.type },
-      body: file,
-    })
-    if (!uploadResponse.ok) {
-      const uploadMessage = await uploadResponse.text().catch(() => '')
-      throw new Error(uploadMessage || `Photo upload failed (HTTP ${uploadResponse.status}).`)
-    }
+    onStage('Uploading photo…')
+    await uploadFileWithProgress(prepared.signed_url, file, onProgress)
+    onProgress(100)
 
+    onStage('Finalizing photo…')
     finalized = await edge('media-finalize', { object_key: prepared.object_key, mime_type: file.type })
+    onStage('Publishing your moment…')
     const roomId = await getPersonalRoom(userId)
     const { error } = await supabase.from('posts').insert({
       room_id: roomId,
@@ -111,6 +125,8 @@ export default function PostComposerModal({ userId, onClose }) {
   const [threshold, setThreshold] = useState(10)
   const [fileError, setFileError] = useState('')
   const [previewUrl, setPreviewUrl] = useState('')
+  const [uploadProgress, setUploadProgress] = useState(0)
+  const [uploadStage, setUploadStage] = useState('')
   const dialogRef = useRef(null)
 
   useEffect(() => {
@@ -120,7 +136,11 @@ export default function PostComposerModal({ userId, onClose }) {
     return () => URL.revokeObjectURL(url)
   }, [file])
   const mutation = useMutation({
-    mutationFn: () => publishMoment({ userId, file, caption, visibility, threshold }),
+    mutationFn: () => publishMoment({
+      userId, file, caption, visibility, threshold,
+      onProgress: setUploadProgress,
+      onStage: setUploadStage,
+    }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: communityKeys.all(userId) })
       onClose()
@@ -132,6 +152,8 @@ export default function PostComposerModal({ userId, onClose }) {
   function selectFile(event) {
     const selected = event.target.files?.[0] || null
     setFileError('')
+    setUploadProgress(0)
+    setUploadStage('')
     if (selected && !['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif'].includes(selected.type)) {
       setFile(null)
       setFileError('Choose a JPEG, PNG, WebP, AVIF, or GIF image.')
@@ -159,6 +181,11 @@ export default function PostComposerModal({ userId, onClose }) {
         </label>
         {file && previewUrl && <div className="composer-media-preview"><img src={previewUrl} alt="Selected moment preview" /><div><strong>Ready to publish</strong><span>{file.name}</span></div><button type="button" onClick={() => setFile(null)} disabled={mutation.isPending}>Remove</button></div>}
         {fileError && <p className="composer-error">{fileError}</p>}
+        {mutation.isPending && <div className="composer-upload-status" aria-live="polite">
+          <div className="composer-upload-status-top"><strong>{uploadStage || "Preparing upload…"}</strong><span>{uploadStage === "Uploading photo…" ? uploadProgress + "%" : "Please wait"}</span></div>
+          <div className="composer-upload-track" role="progressbar" aria-label="Photo upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={uploadStage === "Uploading photo…" ? uploadProgress : 0}><span style={{ width: uploadStage === "Uploading photo…" ? uploadProgress + "%" : "100%" }} className={uploadStage === "Uploading photo…" ? "" : "is-indeterminate"} /></div>
+          <small>Your original photo is uploaded without quality reduction. Keep this screen open.</small>
+        </div>}
         <label className="composer-label">CAPTION
           <textarea value={caption} onChange={event => setCaption(event.target.value)} maxLength={1200} rows={4} placeholder="What is happening in this moment?" />
         </label>
