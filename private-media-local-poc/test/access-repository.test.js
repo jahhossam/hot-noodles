@@ -165,3 +165,17 @@ test("a new process-local repository has no prior sessions or memberships", asyn
   assert.equal(await restartedProcess.getPlaybackSession("session-a"), null);
   assert.equal(await restartedProcess.getMembership("member-a", "creator-a"), null);
 });
+
+test("playback session creation atomically requires a current creator membership", async () => {
+  const repository = new InMemoryAccessRepository({ memberships: [membership] });
+  const validSession = session();
+  assert.ok(await repository.createAuthorizedPlaybackSession(validSession, NOW));
+  const denied = session({ id: "session-without-membership", actorId: "member-b" });
+  assert.equal(await repository.createAuthorizedPlaybackSession(denied, NOW), null);
+
+  await repository.transitionMembership({
+    memberId: "member-a", creatorId: "creator-a", status: "revoked", now: NOW,
+  });
+  const afterRevocation = session({ id: "session-after-revoke" });
+  assert.equal(await repository.createAuthorizedPlaybackSession(afterRevocation, NOW), null);
+});
