@@ -203,7 +203,7 @@ This document defines the proposed database grants, RLS behavior, API authorizat
 
 A table is not secure merely because RLS is enabled. A policy does not revoke SQL grants. A private schema name does not by itself prevent SQL access. A signed or opaque URL is not a substitute for entitlement checks.
 
-The proposed design keeps all private-media control-plane relations in a non-exposed `private` schema, with no direct `anon` or ordinary `authenticated` table grants. The React client calls authenticated application APIs. The API and gateway enforce resource-level authorization and use narrowly scoped server-side database/storage access.
+The proposed design keeps all private-media control-plane relations in a dedicated non-exposed `private_media` schema, with no `anon` or ordinary `authenticated` schema USAGE or table grants. Do not place new media relations in the existing `private` schema by default: live inspection shows that `authenticated` already has USAGE there for existing app functionality. Do not revoke that existing schema grant as part of this feature; isolate the new media control plane in `private_media`. The React client calls authenticated application APIs. The API and gateway enforce resource-level authorization and use narrowly scoped server-side database/storage access.
 
 If a later decision requires exposing a safe read projection, expose only that projection, with explicit column/grant review and RLS/security-invoker behavior. Do not expose the underlying object registry, jobs, outbox, grants, moderation evidence or worker state.
 
@@ -328,11 +328,11 @@ This is a privilege design, not executable migration SQL.
 
 ### 5.1 Schema and table grants
 
-For the new `private` control-plane schema:
+For the proposed dedicated `private_media` control-plane schema (separate from the existing `private` schema):
 - Do not grant schema USAGE to `anon`.
-- Do not grant schema USAGE to `authenticated` for private-media relations.
+- Do not grant schema USAGE to `authenticated` on `private_media`.
 - Revoke any default table privileges from `anon` and `authenticated` on every new private-media relation.
-- Do not grant client `TRUNCATE`, `TRIGGER`, `REFERENCES`, `TRUNCATE` or table-level mutation privileges.
+- Do not grant client `TRUNCATE`, `TRIGGER`, `REFERENCES` or unnecessary table-level mutation privileges.
 - Do not add the schema to exposed Data API schemas.
 - Grant only the minimum required operations to dedicated API/worker roles.
 - Do not rely on RLS to constrain `TRUNCATE`, DDL, trigger creation or schema privileges.
