@@ -50,17 +50,16 @@
 - The staged PR #7 update also makes Escape return from a member profile to its originating section, with the same safe fallback as the Back control. Nested modal dialogs retain priority because their shared dialog handler captures Escape first.
 - Browser Back remains available through normal router history.
 
-**Settings entry point — staged in draft PR #7**
-- A dedicated `/settings` route is now staged.
-- Desktop users can reach it from the sidebar; mobile users can reach it from the account menu.
-- The initial page exposes profile identity, Edit profile and Sign out. It is intentionally not presented as a complete preferences centre; appearance, privacy, security and notification settings remain future work.
-- Not yet available in production because PR #7 remains draft and unmerged.
+**Settings and account privacy — staged in draft PR #7**
+- A dedicated `/settings` route is staged, reachable from the desktop sidebar and mobile account menu.
+- The page exposes profile identity, Edit profile and Sign out.
+- A Private account control is staged with backend enforcement: private profiles keep basic identity discoverable, while published posts, galleries, follower/following lists, and aggregate profile boost totals are restricted to the owner and approved followers.
+- New follows to private accounts use pending requests. Owners can accept or decline requests; requesters can cancel. Public accounts retain immediate follow behavior.
+- Supabase RLS, a caller-context feed view, and the signed-media authorization helper enforce the audience boundary. The migration must be applied before the React release.
+- Appearance, accessibility, security and notification preferences remain future work. Notifications are still deferred.
+- Nothing is available in production until PR #7 is reviewed and merged and its database migration is deliberately applied.
 
-**Other navigation gaps**
-- There is no dedicated settings centre or settings route.
-- Profile settings are only launched by the header Edit Profile button.
-- The mobile bottom bar has no profile/settings destination.
-- There is no account menu consolidating profile, edit profile, settings and sign out.
+**Remaining navigation gaps**
 - Swipe navigation is an additional shortcut; it should not be the only discoverable way to change sections.
 - Profile back navigation needs to preserve the source section and browser history consistently across every entry point.
 
