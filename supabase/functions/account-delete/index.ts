@@ -357,6 +357,28 @@ Deno.serve(async (req: Request) => {
     return response({ error: "Could not confirm that all account posts were removed. Retry this request.", retryable: true }, 503);
   }
 
+  // Final reconciliation sweep after post deletion and immediately before
+  // Auth deletion. This catches any late object that completed while the first
+  // Storage pass and relational cleanup were running.
+  try {
+    for (const bucketName of STORAGE_BUCKETS) {
+      const result = await removeOwnedObjects(admin, bucketName, userId, budget);
+      if (result === "budget_reached") {
+        return response({
+          error: "Final Storage reconciliation is continuing. Submit the same confirmation again to continue.",
+          retryable: true,
+          objects_removed_this_request: budget.removed,
+        }, 503);
+      }
+    }
+  } catch (error) {
+    return response({
+      error: error instanceof Error ? error.message : "Final Storage reconciliation failed.",
+      retryable: true,
+      objects_removed_this_request: budget.removed,
+    }, 503);
+  }
+
   const { error: deleteUserError } = await admin.auth.admin.deleteUser(userId);
   if (deleteUserError) {
     // Reconcile an ambiguous Auth response before telling the client to retry.
