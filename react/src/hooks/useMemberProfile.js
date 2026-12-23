@@ -31,7 +31,7 @@ async function loadMemberProfile(viewerId, memberId) {
   let bannerUrl = null
   if (hasPrivateAccess && profile.banner_path) {
     const { data: signedBanner } = await supabase.storage.from('profile-banners')
-      .createSignedUrl(profile.banner_path, 1800)
+      .createSignedUrl(profile.banner_path, 300)
     bannerUrl = signedBanner?.signedUrl || null
   }
   const collectionsQuery = hasPrivateAccess
@@ -117,5 +117,7 @@ export function useMemberProfile(viewerId, memberId) {
     enabled: Boolean(viewerId && memberId),
     retry: (failureCount, error) => error?.code !== 'PGRST116' && error?.message !== 'This profile is unavailable.' && failureCount < 2,
     staleTime: 15_000,
+    // Refresh before the five-minute banner URL expires, including while the profile stays open.
+    refetchInterval: 4 * 60 * 1000,
   })
 }
