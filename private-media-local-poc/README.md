@@ -297,10 +297,6 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 - `GET|HEAD /media/view-once/:clipId`
 
 
-## Explicitly not done
-
-No automated tests, runtime checks, lint, build or server execution have been run. No Supabase project, bucket, table, policy, migration, Edge Function, gateway, worker, queue, paid service or production resource has been created or changed.
-
 
 ## Private Creator Library reports and moderation
 
@@ -340,3 +336,7 @@ Privacy boundaries:
 - Reporters can see only their own status and an optional moderator-written reporter message; internal notes and reviewer identity remain private.
 - Moderators can view reporter identity and evidence references for investigation.
 - This is a synthetic local workflow, not a real trust-and-safety console, legal notice-and-takedown process, appeals process or production moderation system. Production requires real role-based authorization, secure evidence handling, retention controls, abuse/rate controls, auditability and documented escalation/appeal procedures.
+
+## Explicitly not done
+
+No automated tests, runtime checks, lint, build or server execution have been run. No Supabase project, bucket, table, policy, migration, Edge Function, gateway, worker, queue, paid service or production resource has been created or changed.
