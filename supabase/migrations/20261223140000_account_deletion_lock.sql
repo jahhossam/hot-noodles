@@ -17,7 +17,7 @@ volatile
 security definer
 set search_path = ''
 set row_security = off
-as $
+as $$
 declare
   v_profile_id uuid;
 begin
@@ -43,7 +43,7 @@ begin
     where l.user_id = p_user_id
   );
 end;
-$;
+$$;
 
 revoke all on function private.account_can_write(uuid) from public, anon;
 grant usage on schema private to authenticated;
