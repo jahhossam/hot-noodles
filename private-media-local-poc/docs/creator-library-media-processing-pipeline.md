@@ -1,0 +1,213 @@
+# Creator Library media-processing pipeline
+
+**Status:** proposed production design; documentation only.  
+**Scope:** Creator Library video ingestion, inspection, transcoding, thumbnail generation, quarantine and publication hand-off.  
+**Not implemented:** no worker, FFmpeg process, malware scanner, Supabase bucket, queue, schema, gateway or production moderation console is created by this document.
+
+## 1. Goals and non-goals
+
+The pipeline converts an untrusted creator upload into a validated, private, playback-ready asset without exposing the original upload or intermediate files. It must fail closed: a processing error, timeout, unknown codec, missing output or incomplete review never makes media publishable.
+
+It is not a promise that automated scanning can determine copyright ownership, consent, legality or every harmful-content category. Automated checks are technical screening. Human moderation and rights workflows remain separate decisions.
+
+The initial playback direction remains one mobile playback profile delivered through the authenticated media gateway with progressive HTTP Range support. Do not introduce HLS/DASH, public URLs, Telegram hosting or a second storage provider as part of this phase. Revisit segmented delivery only if measured playback results require it.
+
+## 2. Product and media profiles
+
+Keep the product rules separate from the transcoder implementation.
+
+| Rule | View Once | Creator Library |
+|---|---|---|
+| Product purpose | Ephemeral status clip | Member-only creator video |
+| Maximum duration | 10 seconds | Initial mock ceiling 3,600 seconds; production limit requires owner decision |
+| Publication | Owner flow after technical validation; separate status rules | Owner publication only after technical validation and required moderation approval |
+| Playback | One-time viewer claim/completion rules | Current creator membership plus playback session |
+| Download | Never | Off by default; creator-controlled per video |
+| Storage | Dedicated private bucket planned | Separate dedicated private bucket planned |
+
+This document defines the Creator Library processing pipeline. Shared worker primitives may later be reused for View Once, but View Once's expiry, claim, completion, capture and no-download rules must not be merged with membership entitlements.
+
+## 3. Trust boundaries and storage layout
+
+Use private Supabase Storage buckets dedicated to each product. Do not reuse the existing image-only `private-media` bucket. Keep bucket names, object keys, service credentials and provider URLs server-side.
+
+Logical object zones (not public buckets):
+- **Quarantine originals:** immutable upload bytes awaiting inspection.
+- **Private processed outputs:** transcoded playback rendition(s), not directly addressable by clients.
+- **Private thumbnails:** generated poster/thumbnail images.
+- **Rejected/retained evidence:** restricted objects subject to a documented retention and appeal policy; do not retain indefinitely by default.
+
+The API issues a short-lived upload session bound to the authenticated creator, intended product, maximum byte count and expiry. The client uploads only to a server-authorized quarantine destination. Finalization closes the upload session and verifies the actual stored object; client-supplied MIME type, filename, extension, duration, dimensions and checksum are hints, never authoritative.
+
+A server-side storage adapter owns all object operations. The browser never receives a service-role key, permanent object URL, public bucket path or reusable signed URL. The media gateway rechecks current entitlement and asset state for every playback request and every Range request. The worker may access quarantine and output objects through a narrowly scoped server identity; it must not expose that access to the client.
+
+## 4. Processing state machine
+
+Recommended asset lifecycle:
+
+`upload_pending → quarantined → queued → probing → scanning → transcoding → output_verification → awaiting_human_review → approved → publishable → published`
+
+Terminal or holding states:
+- `rejected`: policy or technical rejection; no publication.
+- `quarantined_hold`: suspicious or inconclusive result requiring specialist review.
+- `processing_failed`: retryable infrastructure failure; bounded retries before manual intervention.
+- `removed`: creator or authorized moderator removed the asset; new access denied immediately.
+- `expired`: only applicable to products with expiry, such as View Once.
+
+A Creator Library asset cannot enter `publishable` until every required automated stage passes and the required human moderation decision is approved. The creator's publish action is a separate final transition. A retry must never reset an approval or silently revive a rejected/removed asset.
+
+## 5. Ordered processing stages
+
+### Stage A — upload finalization and quarantine
+
+1. Authenticate the creator and verify ownership of the upload session.
+2. Enforce server-side maximum bytes, upload-session expiry and one-time finalization semantics.
+3. Verify object existence, actual byte count and server-computed SHA-256.
+4. Compare the final object against the upload session's expected size/checksum, but do not trust the client checksum as proof.
+5. Move or atomically promote the object into an immutable quarantine key; record the object version/generation where the provider supports it.
+6. Enqueue a processing job using a durable outbox or equivalent transactional hand-off so a committed asset cannot be stranded between DB state and queue publication.
+
+Never process an object while the client can still mutate it. Do not accept arbitrary remote URLs as upload sources.
+
+### Stage B — container and stream probing
+
+Run a pinned, patched FFprobe build inside an isolated worker. Parse structured output; do not shell-interpolate filenames or metadata.
+
+Validate:
+- recognized container and actual file signature;
+- exactly the allowed number/type of streams (reject unexpected executable, subtitle, attachment or data streams unless explicitly supported);
+- at least one decodable video stream;
+- permitted video/audio codecs, pixel formats, profiles and channel layouts;
+- finite, plausible duration and frame-rate values;
+- width, height, aspect ratio, frame rate and total pixel-rate bounds;
+- rotation/display-matrix metadata and malformed timestamps;
+- absence of truncated or structurally invalid streams.
+
+The initial output target should be MP4 with H.264/AVC video and AAC-LC audio, normalized to a documented mobile-compatible profile, with the MP4 index placed for progressive startup (fast-start). Exact resolution, bitrate, frame-rate, audio and byte-size ceilings must be selected from device/network PoC measurements, not guessed here. Reject or normalize unsupported input according to an explicit policy; never silently publish a partially decoded file.
+
+### Stage C — malware and parser-risk screening
+
+Treat media parsers and uploaded bytes as hostile:
+- run in an ephemeral, non-root, sandboxed worker with no inbound network and no general outbound network;
+- read only the specific quarantine object and write only to that job's output prefix;
+- apply CPU, memory, wall-clock, disk, process-count and output-size limits;
+- use read-only root filesystem, bounded temporary storage and no host mounts;
+- pin container image digests and patch FFmpeg/FFprobe and scanner signatures;
+- do not execute embedded scripts, attachments or metadata;
+- use a malware scanner where operationally justified, while documenting that a clean scan does not prove media is safe or lawful.
+
+A parser crash, scanner timeout, resource-limit breach or ambiguous result moves the job to a held/failed state. It must not pass by default.
+
+### Stage D — transcode and normalize
+
+Transcode to the one approved playback rendition. Normalize orientation, timestamps, codec profile, pixel format, frame rate policy, audio layout and container metadata. Strip unnecessary location/device metadata and arbitrary user metadata from outputs.
+
+Do not upscale low-resolution inputs. Avoid excessive bitrate; cap output dimensions and bitrate according to measured mobile performance. Preserve source bytes in restricted quarantine only as long as policy requires. Store the rendition under a new opaque key; never overwrite the original or a previously approved rendition in place.
+
+For View Once, enforce the 10-second maximum independently at server-side probing and after transcoding. Do not let a client duration declaration bypass actual decoded duration.
+
+### Stage E — output verification
+
+Re-open the produced output with the pinned probe and verify:
+- output exists and is non-empty;
+- actual byte size is within configured output bounds;
+- codec, container, profile, pixel format, dimensions and duration match the target profile;
+- streams decode through a bounded verification pass;
+- timestamps and duration are sane;
+- server-computed SHA-256 is stored;
+- the output key belongs to this asset/job and is not shared with another asset.
+
+Only verified outputs can proceed. Failed outputs are deleted or retained in restricted quarantine under the retention policy; they are never served.
+
+### Stage F — thumbnail/poster generation
+
+Generate a default poster from a decoded frame using the same sandbox and resource limits. Validate the generated image by decoding it again, enforce dimensions/byte limits, strip metadata and store it in a private thumbnail zone.
+
+The creator may choose a representative frame from the processed video. The selection must be a server-validated timestamp/frame reference within the approved duration; the server generates the actual image. Do not accept an arbitrary remote image URL or trust an uploaded thumbnail without running the image through its own validation path. Creator Library catalogue metadata and thumbnails remain protected by current membership/owner authorization; no public preview is introduced.
+
+### Stage G — moderation hand-off
+
+After technical processing, create a moderator review item containing only the minimum necessary metadata and a protected review reference. Authorized reviewers need a secure, audited way to view the actual quarantined/processed media through a time-limited, purpose-bound review session. Do not put a storage URL in queue JSON or logs.
+
+The review system must support at least:
+- approve;
+- reject with a reason category;
+- hold/escalate for rights, consent, safety or legal review;
+- request more information from the creator without exposing reporter identities;
+- immutable decision history with reviewer identity and timestamps;
+- creator notification that does not reveal confidential reporter information;
+- appeal/re-review policy defined before production launch.
+
+A moderator approval is not a guarantee of copyright ownership or legal compliance. High-risk rights claims and formal legal notices require a separate documented workflow.
+
+### Stage H — publication hand-off
+
+After technical verification and required moderation approval, mark the asset `publishable`. The creator explicitly publishes it. Publication atomically records the approved rendition and thumbnail versions, product/creator ownership, duration, processing profile version and moderation decision reference.
+
+The media gateway serves only the approved rendition. Every request, including HEAD and each Range request, rechecks:
+- authenticated viewer;
+- creator-scoped active membership (or creator owner access);
+- asset is currently published and not removed;
+- current moderation/restriction state;
+- playback-session validity and asset binding.
+
+Never serve quarantine originals, intermediate outputs or unapproved thumbnails through the playback route.
+
+## 6. Job, retry and concurrency contract
+
+Each processing job has a stable job ID and idempotency key derived from asset ID, immutable source object version/checksum and pipeline version. A duplicate queue delivery must not create duplicate renditions or duplicate moderation cases.
+
+Use explicit leases/heartbeats and bounded retry classes:
+- transient storage/queue/network failures: retry with backoff and jitter;
+- worker interruption: lease expires; another worker may safely resume from a verified checkpoint;
+- invalid media/policy failure: terminal reject or hold, not retry;
+- repeated infrastructure failure: dead-letter/manual intervention.
+
+Workers must use compare-and-set state transitions so stale jobs cannot overwrite a newer decision, removed asset or newer pipeline version. A reprocess creates a new processing attempt and new immutable output keys. It does not silently replace a published rendition. If reprocessing is required for a published asset, retain the old approved version until the replacement passes the full pipeline and an explicit atomic switch occurs; removal/revocation still blocks access immediately.
+
+## 7. Operational controls and observability
+
+Record structured events for upload finalization, each stage start/finish, worker version, pipeline version, source/output hashes, byte counts, durations, retry count, terminal state and moderator decision reference.
+
+Do not log media bytes, raw storage credentials, signed URLs, access tokens, full filenames, arbitrary metadata, report contents or unnecessary personal data. Use opaque IDs and redact sensitive values.
+
+Operational dashboards should track:
+- queue age and backlog;
+- stage duration and failure rate;
+- worker CPU/memory/disk pressure;
+- transcoding throughput and output/input ratio;
+- rejection/hold rates by stable reason code;
+- retry/dead-letter counts;
+- storage footprint and egress;
+- playback startup, Range correctness, seek latency and rebuffering after publication.
+
+Alert on stuck jobs, unusual failure spikes, queue growth, output-size anomalies, secret leakage and any attempt to serve non-published objects.
+
+## 8. Retention, deletion and privacy
+
+Define retention periods before launch for original uploads, rejected media, temporary files, moderation evidence, thumbnails, renditions and audit events. No indefinite quarantine retention by default.
+
+On creator removal, moderator removal, membership-independent content restriction or legal hold:
+- deny new playback/download/thumbnail requests immediately;
+- revoke active playback sessions and download grants;
+- prevent queued jobs from publishing;
+- cancel or invalidate in-flight workers using an asset generation/version check;
+- schedule object deletion for every original, intermediate, rendition and thumbnail according to legal-hold rules;
+- retain only the minimum decision/audit metadata required by policy.
+
+A deletion worker must be idempotent and reconcile database references against private Storage objects. Never claim that deletion can recall bytes already delivered to a viewer.
+
+## 9. Production acceptance gates
+
+Do not implement or deploy this pipeline until all are true:
+1. Product owner approves Creator Library duration, upload-size, resolution, bitrate and retention limits.
+2. A dedicated isolated environment and cost ceiling are approved; the live Hot-noodles project is not a PoC target.
+3. Device/network PoC selects the playback profile and confirms progressive Range delivery is adequate.
+4. Worker image, FFmpeg/FFprobe versions, scanner strategy and sandbox limits are pinned and reviewed.
+5. State machine, durable queue/outbox, idempotency, cancellation and deletion reconciliation are designed.
+6. Review roles, secure review playback, rights/consent escalation, reporter privacy and appeal policy are defined.
+7. Authorization tests cover every object path and Range request; worker cannot publish after stale approval or removal.
+8. Storage/egress and worker costs are measured and approved.
+9. Backup, incident response, retention and data-deletion procedures are documented.
+
+At the current zero-budget stage, this is a design artifact only. Do not create a paid project, branch, bucket, worker, queue, migration or deployment. Do not run tests until the owner explicitly reopens testing.
