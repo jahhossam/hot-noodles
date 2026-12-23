@@ -230,3 +230,17 @@ PR #4, PR #6 and PR #7 remain separate draft workstreams. This document does not
 ## 10. Next safe step
 
 Prepare a migration dependency and release-order plan for the existing PR #4 and PR #7 drafts, identifying exact file renumbering, the redundant FK removal, deferred badge exclusion and function/frontend prerequisites. Keep it as documentation until the owner separately authorizes code changes or migration preparation.
+
+
+## 11. RLS and grants reconciliation — read-only inspection (2026-12-23)
+
+The current role/grant/RLS findings and proposed per-relation policy matrix are documented in [Private Media — RLS and Authorization Policy Matrix](private-media-rls-authorization-policy-matrix.md). Key live findings:
+
+- All 13 inspected application tables across `public` and `private` have RLS enabled; none currently has FORCE RLS.
+- `public.post_feed` and `public.profile_boost_totals` both have `security_invoker=true`.
+- `authenticated` currently has USAGE on the `private` schema, while `anon` does not. `private.account_boost_totals` has an authenticated SELECT policy using `true`; this existing boost behavior is outside the new private-media scope.
+- Existing `public` application relations retain client-role `TRUNCATE`, `TRIGGER` and/or `REFERENCES` grants. RLS does not constrain TRUNCATE. Review separately; no bulk revocation was performed.
+- Current Storage buckets remain image-only `private-media` (private, 50 MiB) and public `profile-avatars` (5 MiB). No video buckets or private-media policies were created.
+- The existing `private` schema includes security-definer functions with client-role EXECUTE privilege inherited from grants; inspect schema exposure and function privileges before reuse. No function was changed.
+
+This inspection was read-only. Do not interpret the existing photo-media policies as sufficient for View Once claims or Creator Library membership. New private-media relations require explicit least-privilege grants and their own RLS/API/Storage authorization design.
