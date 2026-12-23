@@ -73,6 +73,7 @@ async function removeOwnedObjects(
   bucketName: string,
   userId: string,
   budget: { removed: number },
+  renewLease: () => Promise<void>,
 ): Promise<"complete" | "budget_reached"> {
   async function cleanFolder(path: string): Promise<"complete" | "budget_reached"> {
     if (path !== userId && !path.startsWith(userId + "/")) {
@@ -104,6 +105,7 @@ async function removeOwnedObjects(
             return path + "/" + entry.name;
           });
 
+          await renewLease();
           const { error: removeError } = await admin.storage.from(bucketName).remove(objectPaths);
           if (removeError) throw new Error("Could not remove account Storage objects: " + removeError.message);
           budget.removed += objectPaths.length;
@@ -234,6 +236,14 @@ Deno.serve(async (req: Request) => {
     }, 202);
   }
 
+  const renewLease = async (): Promise<void> => {
+    const { error } = await admin.rpc("renew_account_deletion_attempt", {
+      p_user_id: userId,
+      p_attempt_token: attemptToken,
+    });
+    if (error) throw new Error("Account-deletion processing lease was lost. Retry after the current lease expires.");
+  };
+
   const releaseDeletionLock = async (): Promise<boolean> => {
     const { error: releaseError } = await admin
       .from("account_deletion_locks")
@@ -349,7 +359,7 @@ Deno.serve(async (req: Request) => {
   const budget = { removed: 0 };
   try {
     for (const bucketName of STORAGE_BUCKETS) {
-      const result = await removeOwnedObjects(admin, bucketName, userId, budget);
+      const result = await removeOwnedObjects(admin, bucketName, userId, budget, renewLease);
       if (result === "budget_reached") {
         return response({
           error: "Account media cleanup is continuing. Submit the same confirmation again to continue.",
@@ -415,6 +425,7 @@ Deno.serve(async (req: Request) => {
     }, 503);
   }
 
+  await renewLease();
   const { error: deleteUserError } = await admin.auth.admin.deleteUser(userId);
   if (deleteUserError) {
     // Reconcile an ambiguous Auth response before telling the client to retry.
