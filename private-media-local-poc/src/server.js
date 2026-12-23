@@ -22,6 +22,9 @@ const claims = new Map();
 const uploadSessions = new Map();
 const playbackSessions = new Map();
 const downloadGrants = new Map();
+const accessAudit = [];
+let auditSequence = 0;
+const MAX_AUDIT_EVENTS = 5000;
 const storage = new MemoryStorageAdapter(storageSeed);
 const assetById = new Map(assets.map((asset) => [asset.id, asset]));
 let claimGeneration = 0;
@@ -171,6 +174,54 @@ function getActivePlaybackSession(sessionId, actor, now = new Date()) {
   }
   return session;
 }
+function classifyAccessRequest(method, pathname) {
+  let match;
+  if (method === "GET" && (match = /^\/api\/creators\/([^/]+)\/library\/catalogue$/.exec(pathname))) return { creatorId: decodeURIComponent(match[1]), assetId: null, action: "catalogue_read" };
+  if (method === "GET" && (match = /^\/api\/creators\/([^/]+)\/access-audit$/.exec(pathname))) return { creatorId: decodeURIComponent(match[1]), assetId: null, action: "audit_read" };
+  if (method === "POST" && (match = /^\/api\/assets\/([^/]+)\/download-permission$/.exec(pathname))) return { creatorId: null, assetId: decodeURIComponent(match[1]), action: "download_permission_change" };
+  if (method === "POST" && (match = /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/downloads$/.exec(pathname))) return { creatorId: decodeURIComponent(match[1]), assetId: decodeURIComponent(match[2]), action: "download_authorization_issue" };
+  if (method === "POST" && (match = /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/playback-sessions$/.exec(pathname))) return { creatorId: decodeURIComponent(match[1]), assetId: decodeURIComponent(match[2]), action: "playback_session_create" };
+  if ((method === "GET" || method === "HEAD") && (match = /^\/media\/library\/([^/]+)\/thumbnail$/.exec(pathname))) return { creatorId: null, assetId: decodeURIComponent(match[1]), action: "thumbnail_read" };
+  if ((method === "GET" || method === "HEAD") && (match = /^\/media\/library\/([^/]+)\/downloads\/[^/]+$/.exec(pathname))) return { creatorId: null, assetId: decodeURIComponent(match[1]), action: "download_read" };
+  if ((method === "GET" || method === "HEAD") && (match = /^\/media\/library\/([^/]+)\/sessions\/[^/]+$/.exec(pathname))) return { creatorId: null, assetId: decodeURIComponent(match[1]), action: "playback_read" };
+  if (method === "POST" && (match = /^\/api\/playback-sessions\/([^/]+)\/renew$/.exec(pathname))) return { creatorId: null, assetId: null, action: "playback_session_renew", sessionId: decodeURIComponent(match[1]) };
+  if (method === "DELETE" && (match = /^\/api\/playback-sessions\/([^/]+)$/.exec(pathname))) return { creatorId: null, assetId: null, action: "playback_session_revoke", sessionId: decodeURIComponent(match[1]) };
+  return null;
+}
+
+function accessReasonCode(error) {
+  if (error.status === 401) return "invalid_identity";
+  if (error.status === 403 && /download/i.test(error.message)) return "download_not_permitted";
+  if (error.status === 403) return "membership_or_entitlement_required";
+  if (error.status === 404) return "resource_unavailable_or_not_found";
+  if (error.status === 410) return "authorization_expired_or_revoked";
+  if (error.status === 416) return "invalid_byte_range";
+  if (error.status === 409) return "resource_state_conflict";
+  if (error.status === 400) return "invalid_request";
+  return "request_denied";
+}
+
+function recordAccessAudit(context, request, decision, status, reasonCode) {
+  if (!context || context.action === "audit_read") return;
+  const rawActor = request.headers["x-demo-user"];
+  const asset = context.assetId ? assetById.get(context.assetId) : null;
+  const creatorId = context.creatorId || asset?.ownerId || null;
+  const event = {
+    sequence: ++auditSequence,
+    occurredAt: new Date().toISOString(),
+    creatorId,
+    assetId: context.assetId || null,
+    actorId: typeof rawActor === "string" && identities.has(rawActor) ? rawActor : null,
+    action: context.action,
+    decision,
+    reasonCode,
+    httpStatus: status,
+    method: request.method,
+    rangeRequested: typeof request.headers.range === "string",
+  };
+  accessAudit.push(event);
+  if (accessAudit.length > MAX_AUDIT_EVENTS) accessAudit.splice(0, accessAudit.length - MAX_AUDIT_EVENTS);
+}
 function ensureAssetNotPublished(asset) {
   if (asset.lifecycleState !== "published") {
     throw new HttpError(409, "Media is not published; validation and publishing are separate steps.");
@@ -178,8 +229,10 @@ function ensureAssetNotPublished(asset) {
 }
 
 async function handle(request, response) {
+  let auditContext = null;
   try {
     const url = new URL(request.url, "http://" + HOST + ":" + PORT);
+    auditContext = classifyAccessRequest(request.method, url.pathname);
 
     if (request.method === "GET" && url.pathname === "/health") {
       return sendJson(response, 200, {
@@ -321,10 +374,35 @@ async function handle(request, response) {
       });
     }
 
+    const accessAuditMatch = request.method === "GET"
+      ? /^\/api\/creators\/([^/]+)\/access-audit$/.exec(url.pathname)
+      : null;
+    if (accessAuditMatch) {
+      const actor = resolveDemoActor(request);
+      const creatorId = decodeURIComponent(accessAuditMatch[1]);
+      if (actor !== creatorId) throw new HttpError(404, "Access audit not found.");
+      const requestedLimit = Number(url.searchParams.get("limit") || 50);
+      if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 100) throw new HttpError(400, "limit must be an integer from 1 to 100.");
+      const rawCursor = url.searchParams.get("before");
+      const cursor = rawCursor === null ? Number.POSITIVE_INFINITY : Number(rawCursor);
+      if (!(cursor === Number.POSITIVE_INFINITY || (Number.isSafeInteger(cursor) && cursor > 0))) throw new HttpError(400, "before must be a positive audit cursor.");
+      const matching = accessAudit.filter(event => event.creatorId === creatorId && event.sequence < cursor).sort((a, b) => b.sequence - a.sequence);
+      const page = matching.slice(0, requestedLimit);
+      const hasMore = matching.length > page.length;
+      return sendJson(response, 200, {
+        creatorId,
+        events: page.map(({ sequence, ...event }) => event),
+        nextCursor: hasMore && page.length ? page[page.length - 1].sequence : null,
+        retainedEvents: accessAudit.filter(event => event.creatorId === creatorId).length,
+        retentionLimit: MAX_AUDIT_EVENTS,
+        note: "Local in-memory audit only. It resets on restart and is not a durable security log.",
+      });
+    }
     const catalogueMatch = request.method === "GET" ? /^\/api\/creators\/([^/]+)\/library\/catalogue$/.exec(url.pathname) : null;
     if (catalogueMatch) {
       const actor = resolveDemoActor(request);
       const creatorId = decodeURIComponent(catalogueMatch[1]);
+      auditContext.creatorId = creatorId;
       if (actor !== creatorId && getMembershipState(memberships.get(actor + ":" + creatorId)) !== "active") {
         throw new HttpError(403, "An active membership for this creator is required to view the catalogue.");
       }
@@ -337,6 +415,7 @@ async function handle(request, response) {
         thumbnailUrl: "/media/library/" + item.assetId + "/thumbnail",
         playbackSessionPath: "/api/creators/" + creatorId + "/library/" + item.assetId + "/playback-sessions",
       }));
+      recordAccessAudit(auditContext, request, "allow", 200, "catalogue_access_granted");
       return sendJson(response, 200, { creatorId, items });
     }
 
@@ -346,12 +425,15 @@ async function handle(request, response) {
     if (downloadPermissionMatch) {
       const actor = resolveDemoActor(request);
       const assetId = decodeURIComponent(downloadPermissionMatch[1]);
+      auditContext.creatorId = actor;
+      auditContext.assetId = assetId;
       const asset = assetById.get(assetId);
       if (!asset || asset.ownerId !== actor || asset.product !== "creator_library") throw new HttpError(404, "Creator Library asset not found.");
       if (asset.lifecycleState === "removed") throw new HttpError(409, "Removed media cannot change download permissions.");
       const input = await readJson(request);
       if (!input || typeof input.enabled !== "boolean") throw new HttpError(400, "enabled must be a boolean.");
       asset.downloadsEnabled = input.enabled;
+      recordAccessAudit(auditContext, request, "allow", 200, "download_permission_updated");
       if (!input.enabled) revokeDownloadGrants({ assetId });
       return sendJson(response, 200, { assetId, downloadsEnabled: asset.downloadsEnabled, updatedBy: actor, updatedAt: new Date().toISOString() });
     }
@@ -363,6 +445,8 @@ async function handle(request, response) {
       const actor = resolveDemoActor(request);
       const creatorId = decodeURIComponent(createDownloadGrantMatch[1]);
       const assetId = decodeURIComponent(createDownloadGrantMatch[2]);
+      auditContext.creatorId = creatorId;
+      auditContext.assetId = assetId;
       const asset = assetById.get(assetId);
       const item = creatorLibraryCatalogue.get(assetId);
       if (!asset || !item || item.creatorId !== creatorId || asset.ownerId !== creatorId || asset.product !== "creator_library") {
@@ -372,6 +456,7 @@ async function handle(request, response) {
       ensureAssetNotPublished(asset);
       authorizeCreatorLibrary({ actor, asset, operation: "download", now: FIXED_NOW });
       const grant = createDownloadGrant({ actor, creatorId, assetId });
+      recordAccessAudit(auditContext, request, "allow", 201, "download_authorization_issued");
       return sendJson(response, 201, {
         downloadId: grant.id, assetId, creatorId,
         downloadPath: "/media/library/" + assetId + "/downloads/" + grant.id,
@@ -387,6 +472,8 @@ async function handle(request, response) {
       const actor = resolveDemoActor(request);
       const creatorId = decodeURIComponent(createPlaybackSessionMatch[1]);
       const assetId = decodeURIComponent(createPlaybackSessionMatch[2]);
+      auditContext.creatorId = creatorId;
+      auditContext.assetId = assetId;
       const asset = assetById.get(assetId);
       const catalogueItem = creatorLibraryCatalogue.get(assetId);
       if (!asset || !catalogueItem || catalogueItem.creatorId !== creatorId ||
@@ -397,6 +484,7 @@ async function handle(request, response) {
       ensureAssetNotPublished(asset);
       authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
       const session = createPlaybackSession({ actor, creatorId, assetId });
+      recordAccessAudit(auditContext, request, "allow", 201, "playback_session_created");
       return sendJson(response, 201, {
         sessionId: session.id, assetId, creatorId,
         playbackPath: "/media/library/" + assetId + "/sessions/" + session.id,
@@ -416,6 +504,8 @@ async function handle(request, response) {
       const actor = resolveDemoActor(request);
       const sessionId = decodeURIComponent(renewPlaybackMatch[1]);
       const current = getActivePlaybackSession(sessionId, actor);
+      auditContext.creatorId = current.creatorId;
+      auditContext.assetId = current.assetId;
       const asset = assetById.get(current.assetId);
       if (!asset || asset.ownerId !== current.creatorId || asset.product !== "creator_library") {
         current.state = "revoked";
@@ -427,6 +517,7 @@ async function handle(request, response) {
       current.state = "rotated";
       current.rotatedAt = new Date().toISOString();
       const next = createPlaybackSession({ actor, creatorId: current.creatorId, assetId: current.assetId, absoluteExpiresAt: current.absoluteExpiresAt });
+      recordAccessAudit(auditContext, request, "allow", 200, "playback_session_renewed");
       return sendJson(response, 200, {
         sessionId: next.id, assetId: next.assetId, creatorId: next.creatorId,
         playbackPath: "/media/library/" + next.assetId + "/sessions/" + next.id,
@@ -724,12 +815,16 @@ async function handle(request, response) {
       if (thumbnailMatch) {
         const actor = resolveDemoActor(request);
         const assetId = decodeURIComponent(thumbnailMatch[1]);
+        auditContext.assetId = assetId;
         const asset = assetById.get(assetId);
         const item = creatorLibraryCatalogue.get(assetId);
         if (!asset || !item || asset.product !== "creator_library") throw new HttpError(404, "Media not found.");
         ensureAssetNotPublished(asset);
+        auditContext.creatorId = asset.ownerId;
         authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
-        return sendMedia(request, response, { ...asset, objectKey: item.thumbnailObjectKey, contentType: "application/octet-stream" });
+        sendMedia(request, response, { ...asset, objectKey: item.thumbnailObjectKey, contentType: "application/octet-stream" });
+        recordAccessAudit(auditContext, request, "allow", request.headers.range ? 206 : 200, "thumbnail_access_granted");
+        return;
       }
 
       const downloadMediaMatch = /^\/media\/library\/([^/]+)\/downloads\/([^/]+)$/.exec(url.pathname);
@@ -737,6 +832,7 @@ async function handle(request, response) {
         const actor = resolveDemoActor(request);
         const assetId = decodeURIComponent(downloadMediaMatch[1]);
         const downloadId = decodeURIComponent(downloadMediaMatch[2]);
+        auditContext.assetId = assetId;
         const asset = assetById.get(assetId);
         if (!asset || asset.product !== "creator_library") throw new HttpError(404, "Media not found.");
         const grant = getActiveDownloadGrant(downloadId, actor);
@@ -744,16 +840,20 @@ async function handle(request, response) {
         refreshAssetLifecycle(asset);
         ensureAssetNotPublished(asset);
         if (asset.ownerId !== grant.creatorId) throw new HttpError(403, "Download authorization creator binding is invalid.");
+        auditContext.creatorId = grant.creatorId;
         authorizeCreatorLibrary({ actor, asset, operation: "download", now: FIXED_NOW });
         grant.lastRequestAt = new Date().toISOString();
         grant.requestCount = (grant.requestCount || 0) + 1;
-        return sendMedia(request, response, asset, { attachment: true });
+        sendMedia(request, response, asset, { attachment: true });
+        recordAccessAudit(auditContext, request, "allow", request.headers.range ? 206 : 200, "download_access_granted");
+        return;
       }
       const playbackMediaMatch = /^\/media\/library\/([^/]+)\/sessions\/([^/]+)$/.exec(url.pathname);
       if (playbackMediaMatch) {
         const actor = resolveDemoActor(request);
         const assetId = decodeURIComponent(playbackMediaMatch[1]);
         const sessionId = decodeURIComponent(playbackMediaMatch[2]);
+        auditContext.assetId = assetId;
         const asset = assetById.get(assetId);
         if (!asset || asset.product !== "creator_library") throw new HttpError(404, "Media not found.");
         const session = getActivePlaybackSession(sessionId, actor);
@@ -763,16 +863,23 @@ async function handle(request, response) {
         refreshAssetLifecycle(asset);
         ensureAssetNotPublished(asset);
         if (asset.ownerId !== session.creatorId) throw new HttpError(403, "Playback session creator binding is invalid.");
+        auditContext.creatorId = session.creatorId;
         authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
         const now = new Date();
         session.lastActivityAt = now.toISOString();
         session.expiresAt = new Date(Math.min(now.getTime() + PLAYBACK_SESSION_IDLE_TTL_MS, session.absoluteExpiresAt.getTime()));
-        return sendMedia(request, response, asset);
+        sendMedia(request, response, asset);
+        recordAccessAudit(auditContext, request, "allow", request.headers.range ? 206 : 200, "playback_access_granted");
+        return;
       }
     }
 
     return sendJson(response, 404, { error: "Route not found." });
   } catch (error) {
+    if (auditContext) {
+      const status = error instanceof HttpError ? error.status : 500;
+      recordAccessAudit(auditContext, request, "deny", status, error instanceof HttpError ? accessReasonCode(error) : "internal_error");
+    }
     if (error instanceof HttpError) {
       if (error.status === 416) {
         const pathname = new URL(request.url, "http://" + HOST + ":" + PORT).pathname;
