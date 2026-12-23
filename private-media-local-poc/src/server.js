@@ -340,6 +340,46 @@ async function handle(request, response) {
       return sendJson(response, 200, { creatorId, items });
     }
 
+    const downloadPermissionMatch = request.method === "POST"
+      ? /^\/api\/assets\/([^/]+)\/download-permission$/.exec(url.pathname)
+      : null;
+    if (downloadPermissionMatch) {
+      const actor = resolveDemoActor(request);
+      const assetId = decodeURIComponent(downloadPermissionMatch[1]);
+      const asset = assetById.get(assetId);
+      if (!asset || asset.ownerId !== actor || asset.product !== "creator_library") throw new HttpError(404, "Creator Library asset not found.");
+      if (asset.lifecycleState === "removed") throw new HttpError(409, "Removed media cannot change download permissions.");
+      const input = await readJson(request);
+      if (!input || typeof input.enabled !== "boolean") throw new HttpError(400, "enabled must be a boolean.");
+      asset.downloadsEnabled = input.enabled;
+      if (!input.enabled) revokeDownloadGrants({ assetId });
+      return sendJson(response, 200, { assetId, downloadsEnabled: asset.downloadsEnabled, updatedBy: actor, updatedAt: new Date().toISOString() });
+    }
+
+    const createDownloadGrantMatch = request.method === "POST"
+      ? /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/downloads$/.exec(url.pathname)
+      : null;
+    if (createDownloadGrantMatch) {
+      const actor = resolveDemoActor(request);
+      const creatorId = decodeURIComponent(createDownloadGrantMatch[1]);
+      const assetId = decodeURIComponent(createDownloadGrantMatch[2]);
+      const asset = assetById.get(assetId);
+      const item = creatorLibraryCatalogue.get(assetId);
+      if (!asset || !item || item.creatorId !== creatorId || asset.ownerId !== creatorId || asset.product !== "creator_library") {
+        throw new HttpError(404, "Creator Library video not found.");
+      }
+      refreshAssetLifecycle(asset);
+      ensureAssetNotPublished(asset);
+      authorizeCreatorLibrary({ actor, asset, operation: "download", now: FIXED_NOW });
+      const grant = createDownloadGrant({ actor, creatorId, assetId });
+      return sendJson(response, 201, {
+        downloadId: grant.id, assetId, creatorId,
+        downloadPath: "/media/library/" + assetId + "/downloads/" + grant.id,
+        expiresAt: grant.expiresAt.toISOString(), expiresInSeconds: 300,
+        purpose: "download_only",
+        note: "Short-lived viewer- and asset-bound download authorization; every request rechecks current membership and the creator per-video download setting.",
+      });
+    }
     const createPlaybackSessionMatch = request.method === "POST"
       ? /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/playback-sessions$/.exec(url.pathname)
       : null;
