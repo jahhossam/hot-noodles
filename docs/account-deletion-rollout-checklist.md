@@ -16,6 +16,8 @@ This checklist is a release gate. The account-deletion UI, migrations, and Edge 
 - [ ] Confirm external storage connections and unsupported media stop deletion without silently discarding their metadata.
 - [ ] Confirm provider-specific reauthentication requirements if any non-password login method is added.
 
+- [ ] Confirm JWT verification is explicitly enabled for all five user-facing Edge Functions: `account-delete`, `media-upload-url`, `media-finalize`, `media-cleanup`, and `media-url`.
+
 ## 2. Required rollout order
 
 Do not split this sequence across an exposed release.
