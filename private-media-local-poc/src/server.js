@@ -378,7 +378,7 @@ async function handle(request, response) {
 
 
     const pendingMediaQueueMatch = request.method === "GET"
-      ? /^\\/api\\/moderation\\/creator-library\\/pending$/.exec(url.pathname)
+      ? /^\/api\/moderation\/creator-library\/pending$/.exec(url.pathname)
       : null;
     if (pendingMediaQueueMatch) {
       const actor = resolveDemoActor(request);
@@ -394,7 +394,7 @@ async function handle(request, response) {
     }
 
     const reviewMediaMatch = request.method === "POST"
-      ? /^\\/api\\/moderation\\/creator-library\\/([^/]+)\\/review$/.exec(url.pathname)
+      ? /^\/api\/moderation\/creator-library\/([^/]+)\/review$/.exec(url.pathname)
       : null;
     if (reviewMediaMatch) {
       const actor = resolveDemoActor(request);
