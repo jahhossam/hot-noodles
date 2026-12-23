@@ -15,6 +15,13 @@ export function resolveDemoActor(request) {
   return actor;
 }
 
+export function getMembershipState(membership, now = FIXED_NOW) {
+  if (!membership || membership.status === "revoked") return "revoked";
+  if (membership.status === "suspended") return "suspended";
+  if (membership.expiresAt && membership.expiresAt <= now) return "expired";
+  return "active";
+}
+
 export function authorizeViewOnce({ actor, asset, claims }) {
   if (asset.product !== "view_once") {
     throw new HttpError(404, "Media not found.");
@@ -29,14 +36,16 @@ export function authorizeViewOnce({ actor, asset, claims }) {
   return claim;
 }
 
-export function authorizeCreatorLibrary({ actor, asset, operation }) {
+export function authorizeCreatorLibrary({ actor, asset, operation, now = FIXED_NOW }) {
   if (asset.product !== "creator_library" || asset.removedAt || !asset.publishedAt) {
     throw new HttpError(404, "Media not found.");
   }
-  if (!memberships.has(`${actor}:${asset.ownerId}`)) {
-    throw new HttpError(403, "An active membership for this creator is required.");
+  const membership = memberships.get(`${actor}:${asset.ownerId}`);
+  if (getMembershipState(membership, now) !== "active") {
+    throw new HttpError(403, "An active, unexpired membership for this creator is required.");
   }
   if (operation === "download" && !asset.downloadsEnabled) {
     throw new HttpError(403, "Downloads are disabled for this video.");
   }
+  return membership;
 }
