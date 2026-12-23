@@ -131,17 +131,24 @@ function MemberMoment({ moment, ownerView, onOpenViewer, isPinned = false, onTog
 function ProfileCollectionCard({ collection, ownerView, onOpen, onMove, moveBusy, index, total }) {
   const [coverUrl, setCoverUrl] = useState('')
   const [coverError, setCoverError] = useState(false)
+  const coverRef = useRef(null)
   const cover = collection.coverMoment || collection.moments?.[0] || null
   const unlocked = ownerView || (cover && (cover.visibility === 'public' || Boolean(cover.image_unlocked_at) || Number(cover.boost_total) >= Number(cover.boost_threshold)))
   useEffect(() => {
     let cancelled = false
-    if (!cover?.media_id || !unlocked || coverUrl) return undefined
-    requestSignedMedia(cover.media_id)
-      .then(url => { if (!cancelled) setCoverUrl(url) })
-      .catch(() => { if (!cancelled) setCoverError(true) })
-    return () => { cancelled = true }
+    if (!cover?.media_id || !unlocked || coverUrl || !coverRef.current) return undefined
+    const node = coverRef.current
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return
+      observer.disconnect()
+      requestSignedMedia(cover.media_id)
+        .then(url => { if (!cancelled) setCoverUrl(url) })
+        .catch(() => { if (!cancelled) setCoverError(true) })
+    }, { rootMargin: '240px 0px' })
+    observer.observe(node)
+    return () => { cancelled = true; observer.disconnect() }
   }, [cover?.media_id, unlocked, coverUrl])
-  return <article className="profile-collection-card">
+  return <article ref={coverRef} className="profile-collection-card">
     <button type="button" className="profile-collection-cover" onClick={onOpen} aria-label={`Open collection ${collection.name}`}>
       {coverUrl ? <img src={coverUrl} alt="" loading="lazy" /> : <span>{coverError ? 'Cover unavailable' : collection.name.slice(0, 1).toUpperCase()}</span>}
     </button>
