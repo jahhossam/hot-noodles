@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 
@@ -129,7 +130,7 @@ async function loadCommunityView(user, view, searchTerm = '', page = 0, cachedFo
 export function useCommunityData(user, view, searchTerm = '') {
   const queryClient = useQueryClient()
   const queryKey = communityKeys.view(user?.id || 'anonymous', view, searchTerm)
-  return useInfiniteQuery({
+  const query = useInfiniteQuery({
     queryKey,
     queryFn: ({ pageParam = 0 }) => {
       const cachedFollowingIds = pageParam > 0
@@ -143,5 +144,24 @@ export function useCommunityData(user, view, searchTerm = '') {
     staleTime: 20_000,
     retry: 1,
     retryDelay: attempt => Math.min(1000 * (2 ** attempt), 5000),
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
+
+  const refreshFirstPage = useCallback(async () => {
+    if (!user) return
+    const current = queryClient.getQueryData(queryKey)
+    const cachedFollowingIds = current?.pages?.[0]?.followingIds || []
+    const freshPage = await loadCommunityView(user, view, searchTerm, 0, cachedFollowingIds)
+    queryClient.setQueryData(queryKey, previous => {
+      if (!previous?.pages?.length) return previous
+      return {
+        ...previous,
+        pages: [freshPage, ...previous.pages.slice(1)],
+        pageParams: previous.pageParams,
+      }
+    })
+  }, [queryClient, queryKey, user, view, searchTerm])
+
+  return { ...query, refreshFirstPage }
 }
