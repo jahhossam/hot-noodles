@@ -377,8 +377,10 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
   const expectedPost = { userId, caption, visibility, threshold }
 
   try {
-    // A matching UUID alone is insufficient: confirm the stored payload before
-    // treating an earlier publication as this attempt's successful result.
+    const savedAttempt = readPublishAttempt(userId, file)
+
+    // A matching UUID and text settings are not enough: also confirm the exact
+    // finalized media object before accepting an earlier publication as success.
     const { data: alreadyPublished, error: existingError } = await supabase.from('posts')
       .select('id, owner_id, media_id, caption, visibility, boost_threshold, status')
       .eq('id', publishAttemptId).maybeSingle()
@@ -387,10 +389,28 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
       if (!matchesPublishAttempt(alreadyPublished, expectedPost)) {
         throw new Error('This publishing attempt ID is already attached to a different post. The existing post was left unchanged; start a new attempt for this photo.')
       }
-      return { postId: alreadyPublished.id }
+      if (savedAttempt?.prepared?.bucket && savedAttempt?.prepared?.object_key) {
+        const { data: savedMedia, error: savedMediaError } = await supabase.from('media_objects')
+          .select('id, owner_id, bucket_name, object_key, mime_type, size_bytes, status')
+          .eq('owner_id', userId).eq('bucket_name', savedAttempt.prepared.bucket)
+          .eq('object_key', savedAttempt.prepared.object_key).eq('status', 'ready').maybeSingle()
+        if (savedMediaError) throw savedMediaError
+        const validSavedMedia = savedMedia &&
+          savedMedia.owner_id === userId &&
+          savedMedia.bucket_name === savedAttempt.prepared.bucket &&
+          savedMedia.object_key === savedAttempt.prepared.object_key &&
+          savedMedia.status === 'ready' &&
+          savedMedia.mime_type === file.type &&
+          Number(savedMedia.size_bytes) === file.size
+        if (!validSavedMedia || alreadyPublished.media_id !== savedMedia.id) {
+          throw new Error('A post exists for this attempt, but its media does not match the saved upload. The existing post was left unchanged; this attempt was not marked successful.')
+        }
+        return { postId: alreadyPublished.id }
+      }
+      // Without a persisted prepared-object reference, continue through upload and
+      // finalization so the later lookup can compare the exact media ID.
     }
 
-    const savedAttempt = readPublishAttempt(userId, file)
     if (savedAttempt?.prepared?.bucket && savedAttempt?.prepared?.object_key) {
       prepared = savedAttempt.prepared
       onStage('Recovering uploaded photo…')
