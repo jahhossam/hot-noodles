@@ -365,4 +365,6 @@ A feature is not "done" merely because a button or table exists. It must have:
 
 ## 6. Current planning decision
 
-The next product feature phase is **Phase 6: View Once status architecture and feature**. Official verification/badge administration and the boost-token economy are deferred together until the future Admin Panel and business-systems phase. The main feed remains photo-only; View Once is a separate ephemeral status capability. The private creator video library is Phase 7 and remains distinct from View Once. Final visual polish and release readiness follow later.
+Phase 6 View Once architecture and Phase 7 private creator-library architecture have been documented as separate capabilities. The current infrastructure-planning task is to reconcile staged database changes and their dependencies before any future implementation or release. Official verification/badge administration and the boost-token economy are deferred together until the future Admin Panel and business-systems phase. The main feed remains photo-only; View Once is a separate ephemeral status capability. The private creator video library remains distinct from View Once. Final visual polish and release readiness follow later.
+
+The staged migration dependency and release-order plan is documented in [Staged migration dependency and release order](staged-migration-dependency-and-release-order.md). It is planning only: no migrations are applied, no tests are run, and no PRs are merged by that plan.
