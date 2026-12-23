@@ -19,7 +19,7 @@ Keep the product rules separate from the transcoder implementation.
 | Rule | View Once | Creator Library |
 |---|---|---|
 | Product purpose | Ephemeral status clip | Member-only creator video |
-| Maximum duration | 10 seconds | Initial mock ceiling 3,600 seconds; production limit requires owner decision |
+| Maximum duration | 10 seconds | Provisional PoC profile 900 seconds; local mock's 3,600-second ceiling is only a test guardrail, not product policy |
 | Publication | Owner flow after technical validation; separate status rules | Owner publication only after technical validation and required moderation approval |
 | Playback | One-time viewer claim/completion rules | Current creator membership plus playback session |
 | Download | Never | Off by default; creator-controlled per video |
