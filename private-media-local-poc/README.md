@@ -36,6 +36,8 @@ The mock listens on `http://localhost:4179`.
 |---|---|
 | `owner-1` | Owns the sample View Once clip and creator library |
 | `member-1` | Active synthetic member of creator-1 |
+| `expired-member-1` | Expired membership for creator-1 |
+| `suspended-member-1` | Suspended membership for creator-1 |
 | `non-member-1` | No creator membership |
 | `owner-2` | Different creator; no access to creator-1 library |
 
@@ -73,7 +75,33 @@ Read creator-library media as an active member:
 curl -H 'X-Demo-User: member-1' -H 'Range: bytes=0-99' -i http://localhost:4179/media/library/library-video-a
 ```
 
-The library endpoint supports `?download=1`; the sample asset has downloads disabled.
+The library endpoint supports `?download=1`; the sample asset has downloads disabled. Membership is checked on every media request, including each Range request.
+
+
+## Creator membership lifecycle
+
+Membership is scoped to one creator and is independent of following. Fixtures include active, expired and suspended memberships. Expiry is evaluated against the fixed mock clock; expired and revoked memberships cannot be reinstated. A creator can suspend, reinstate or revoke an existing member relationship. Suspension blocks new playback and download requests immediately; reinstatement restores access only if the membership has not expired or been revoked. Revocation is terminal in this mock.
+
+Check a member's own membership status:
+
+```sh
+curl -H 'X-Demo-User: member-1' http://localhost:4179/api/creators/owner-1/membership
+```
+
+Creator-only suspension and reinstatement:
+
+```sh
+curl -X POST -H 'X-Demo-User: owner-1' http://localhost:4179/api/creators/owner-1/memberships/member-1/suspend
+curl -X POST -H 'X-Demo-User: owner-1' http://localhost:4179/api/creators/owner-1/memberships/member-1/reinstate
+```
+
+Creator-only permanent revocation:
+
+```sh
+curl -X DELETE -H 'X-Demo-User: owner-1' http://localhost:4179/api/creators/owner-1/memberships/member-1
+```
+
+These are mock lifecycle controls, not payment or subscription billing flows. No automatic renewal, payment collection or financial entitlement grant is implemented.
 
 ## Upload lifecycle
 
@@ -140,6 +168,10 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 - `POST /api/assets/:assetId/validate`
 - `POST /api/assets/:assetId/publish`
 - `GET /api/assets/:assetId` (owner-only lifecycle status)
+- `GET /api/creators/:creatorId/membership` (member-only status)
+- `POST /api/creators/:creatorId/memberships/:memberId/suspend`
+- `POST /api/creators/:creatorId/memberships/:memberId/reinstate`
+- `DELETE /api/creators/:creatorId/memberships/:memberId`
 - `DELETE /api/assets/:assetId` (owner-only removal)
 - `POST /api/view-once/:clipId/claim`
 - `POST /api/view-once/:clipId/complete`
