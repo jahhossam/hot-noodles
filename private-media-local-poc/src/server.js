@@ -425,9 +425,9 @@ async function handle(request, response) {
     if (downloadPermissionMatch) {
       const actor = resolveDemoActor(request);
       const assetId = decodeURIComponent(downloadPermissionMatch[1]);
-      auditContext.creatorId = actor;
       auditContext.assetId = assetId;
       const asset = assetById.get(assetId);
+      auditContext.creatorId = asset?.ownerId || actor;
       if (!asset || asset.ownerId !== actor || asset.product !== "creator_library") throw new HttpError(404, "Creator Library asset not found.");
       if (asset.lifecycleState === "removed") throw new HttpError(409, "Removed media cannot change download permissions.");
       const input = await readJson(request);
