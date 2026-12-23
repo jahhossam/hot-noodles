@@ -136,9 +136,9 @@ The eight overlapping React files now have a separate [file-by-file integration 
 2. Reconcile the PR #4 and PR #7 files against the exact current main branch; do not rely on these snapshot filenames if either PR changes.
 3. Exclude the redundant PR #4 profile/Auth FK migration.
 4. Exclude the deferred PR #7 trust-badge migration.
-5. Generate unique migration versions through the installed Supabase CLI workflow; do not hand-edit or invent timestamp prefixes.
+5. The profile accent migration now has a unique Supabase CLI-generated version (`20261223164958_profile_accent_preference.sql`); do not hand-edit or invent timestamp prefixes for any future migrations.
 6. Review each migration's SQL, grants, RLS policies, function ownership/EXECUTE privileges, triggers and Storage policy composition.
-7. Resolve the eight overlapping React files in an integration branch separately from the migration review.
+7. Resolve the eight overlapping React files in an integration branch separately from the migration review; see the [shared React integration map](pr4-pr7-shared-react-integration-map.md).
 8. Testing remains closed until the owner explicitly reopens it.
 9. No hosted migration application, Edge Function deployment, bucket change, PR merge or production release without separate explicit approval.
 
@@ -150,7 +150,7 @@ The eight overlapping React files now have a separate [file-by-file integration 
 - No PR #4/#7 migrations are present in the live migration history.
 - PR #4: redundant profile/Auth FK migration removed; rollout checklist corrected from four migrations to three.
 - PR #7: deferred trust-badge migration and dependent profile query/render/styles removed.
-- One migration-version collision remains: PR #4 upload reservations and PR #7 accent preference currently both use `20261223160000`.
+- The former migration-version collision is resolved: PR #4 upload reservations retain `20261223160000`; PR #7 accent preference now uses the CLI-generated `20261223164958` version.
 - No database writes or schema changes were made during this reconciliation.
 - No tests, builds or runtime checks were run.
 - No Edge Functions deployed; no Storage bucket/policy changes made.
