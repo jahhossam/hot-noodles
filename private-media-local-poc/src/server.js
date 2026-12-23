@@ -331,8 +331,8 @@ async function handle(request, response) {
         playbackPath: "/media/library/" + assetId + "/sessions/" + session.id,
         idleExpiresAt: session.expiresAt.toISOString(),
         absoluteExpiresAt: session.absoluteExpiresAt.toISOString(),
-        idleTtlSeconds: PLAYBACK_SESSION_IDLE_TTL_MS / 1000,
-        absoluteTtlSeconds: PLAYBACK_SESSION_ABSOLUTE_TTL_MS / 1000,
+        idleTtlSeconds: Math.max(0, Math.floor((session.expiresAt.getTime() - Date.now()) / 1000)),
+        absoluteTtlSeconds: Math.max(0, Math.floor((session.absoluteExpiresAt.getTime() - Date.now()) / 1000)),
         purpose: "playback_only",
         note: "Viewer- and asset-bound session. Active requests extend only the idle deadline; entitlement is rechecked every request and the absolute deadline never moves.",
       });
@@ -360,8 +360,8 @@ async function handle(request, response) {
         sessionId: next.id, assetId: next.assetId, creatorId: next.creatorId,
         playbackPath: "/media/library/" + next.assetId + "/sessions/" + next.id,
         idleExpiresAt: next.expiresAt.toISOString(), absoluteExpiresAt: next.absoluteExpiresAt.toISOString(),
-        idleTtlSeconds: PLAYBACK_SESSION_IDLE_TTL_MS / 1000,
-        absoluteTtlSeconds: PLAYBACK_SESSION_ABSOLUTE_TTL_MS / 1000,
+        idleTtlSeconds: Math.max(0, Math.floor((next.expiresAt.getTime() - Date.now()) / 1000)),
+        absoluteTtlSeconds: Math.max(0, Math.floor((next.absoluteExpiresAt.getTime() - Date.now()) / 1000)),
         previousSessionInvalidated: true,
       });
     }
