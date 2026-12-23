@@ -145,22 +145,29 @@ export default function ProfileSettingsModal({ onClose }) {
 
   useEffect(() => {
     let cancelled = false
-    async function loadBannerPreview() {
+    async function loadBannerPreview(showLoading = false) {
       if (!profile?.banner_path) {
         setBannerExistingUrl('')
         setBannerLoading(false)
         return
       }
-      setBannerLoading(true)
+      if (showLoading) setBannerLoading(true)
       const { data, error } = await supabase.storage.from('profile-banners')
-        .createSignedUrl(profile.banner_path, 1800)
+        .createSignedUrl(profile.banner_path, 300)
       if (cancelled) return
       if (error) setBannerError(error.message || 'Could not load your current banner.')
-      else setBannerExistingUrl(data.signedUrl)
+      else {
+        setBannerExistingUrl(data.signedUrl)
+        setBannerError('')
+      }
       setBannerLoading(false)
     }
-    loadBannerPreview()
-    return () => { cancelled = true }
+    loadBannerPreview(true)
+    const refreshId = window.setInterval(() => loadBannerPreview(false), 4 * 60 * 1000)
+    return () => {
+      cancelled = true
+      window.clearInterval(refreshId)
+    }
   }, [profile?.banner_path])
 
   useEffect(() => {
@@ -238,7 +245,7 @@ export default function ProfileSettingsModal({ onClose }) {
             .from('profile-banners')
             .upload(uploadedBannerPath, bannerFile, {
               contentType: bannerFile.type,
-              cacheControl: '1800',
+              cacheControl: '300',
               upsert: false,
             })
           if (bannerUploadError) throw bannerUploadError
