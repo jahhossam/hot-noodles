@@ -6,6 +6,11 @@ on:
       - feature/private-media-versioned-migration
     paths:
       - .github/workflows/generate-private-media-migration.yml
+  pull_request:
+    branches:
+      - feature/private-media-supabase-role-boundary
+    paths:
+      - .github/workflows/generate-private-media-migration.yml
 
 permissions:
   contents: write
