@@ -21,7 +21,7 @@ async function loadFollowingPosts(ids, from, to) {
       .in('owner_id', ownerIds)
       .order('published_at', { ascending: false })
       .order('id', { ascending: false })
-      .range(0, to)
+      .range(0, to + 1)
     if (error) throw error
     return data || []
   }))
