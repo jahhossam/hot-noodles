@@ -8,7 +8,7 @@ const corsHeaders = {
   "Content-Type": "application/json",
 };
 
-const STORAGE_BUCKETS = ["private-media", "profile-avatars"] as const;
+const STORAGE_BUCKETS = ["private-media", "profile-avatars", "profile-banners"] as const;
 const LIST_PAGE_SIZE = 100;
 const REMOVE_BATCH_SIZE = 100;
 const MAX_OBJECTS_PER_REQUEST = 1000;
