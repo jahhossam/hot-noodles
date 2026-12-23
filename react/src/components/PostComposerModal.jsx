@@ -102,6 +102,7 @@ function requestTusOffset(uploadUrl, signal) {
       }
     })
     request.addEventListener('error', () => reject(new Error('Network connection interrupted while checking upload progress.')))
+    request.addEventListener('abort', () => reject(new DOMException('Upload cancelled.', 'AbortError')))
     request.send()
   })
 }
