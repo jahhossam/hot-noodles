@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useCommunityData } from './hooks/useCommunityData'
 import { useCommunityActions } from './hooks/useCommunityActions'
+import { useMediaCleanupQueue } from './hooks/useMediaCleanupQueue'
 import { useCommunityRealtime } from './hooks/useCommunityRealtime'
 import { useAuth } from './contexts/AuthContext'
 import { supabase } from './lib/supabase'
@@ -17,6 +18,7 @@ import ProfileSettingsModal from './components/ProfileSettingsModal'
 export default function App() {
   const { user, profile, authReady, recoveryMode, clearRecoveryMode, signOut } = useAuth()
   useCommunityRealtime(user)
+  const { enqueueMediaCleanup } = useMediaCleanupQueue(user?.id)
   const location = useLocation()
   const navigate = useNavigate()
   const routeParts = location.pathname.split('/').filter(Boolean)
@@ -81,7 +83,7 @@ export default function App() {
   const [composerOpen, setComposerOpen] = useState(false)
   const [profileSettingsOpen, setProfileSettingsOpen] = useState(false)
   const [error, setError] = useState('')
-  const { toggleLike, toggleSave, boostPost, toggleFollow, editCaption, editBoostTarget, deletePost, updateCommentCount } = useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError })
+  const { toggleLike, toggleSave, boostPost, toggleFollow, editCaption, editBoostTarget, deletePost, updateCommentCount } = useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError, enqueueMediaCleanup })
 
   useEffect(() => {
     if (!VIEWS.some(item => item.id === routeView) && !(routeView === 'profile' && profileRouteId)) {
