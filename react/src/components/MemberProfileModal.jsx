@@ -821,7 +821,8 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
         {actionError && <p className="member-profile-message error-text">{actionError}</p>}
         {data.hasPrivateAccess ? <>
         <nav className="member-profile-tabs" aria-label="Profile sections">
-          <button type="button" className={activeSection === 'posts' ? 'is-active' : ''} aria-current={activeSection === 'posts' ? 'page' : undefined} onClick={() => setActiveSection('posts')}>Posts</button>
+          <button type="button" className={activeSection === 'posts' ? 'is-active' : ''} aria-current={activeSection === 'posts' ? 'page' : undefined} onClick={() => { setSelectedCollectionId(''); setActiveSection('posts') }}>Posts</button>
+          <button type="button" className={activeSection === 'collections' ? 'is-active' : ''} aria-current={activeSection === 'collections' ? 'page' : undefined} onClick={() => setActiveSection('collections')}>Collections</button>
           <button type="button" className={activeSection === 'about' ? 'is-active' : ''} aria-current={activeSection === 'about' ? 'page' : undefined} onClick={() => setActiveSection('about')}>About</button>
         </nav>
         {activeSection === 'posts' ? <>
@@ -855,6 +856,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
             <button type="button" className="button button-light" onClick={() => runBulkVisibility('public')} disabled={!selectedMomentIds.length || bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending}>Make public</button>
             <button type="button" className="button button-light" onClick={() => runBulkVisibility('locked')} disabled={!selectedMomentIds.length || bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending}>Make locked</button>
             <button type="button" className="button button-light" onClick={runBulkUnfeature} disabled={!selectedMomentIds.some(id => data.featuredPostIds?.includes(id)) || bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending}>Remove from showcase</button>
+            {collections.length > 0 && <label className="profile-collection-bulk-add"><span>Add selected to</span><select value={selectedCollectionId} onChange={event => setSelectedCollectionId(event.target.value)} aria-label="Choose a collection"><option value="">Choose collection…</option>{collections.map(collection => <option key={collection.id} value={collection.id}>{collection.name}</option>)}</select><button type="button" className="button button-light" onClick={addSelectedMomentsToCollection} disabled={!selectedCollectionId || !selectedMomentIds.length || addCollectionPostsMutation.isPending}>{addCollectionPostsMutation.isPending ? 'Adding…' : 'Add selected'}</button></label>}
           </div>
           {(bulkVisibilityMutation.isPending || bulkUnfeatureMutation.isPending) && <small role="status">Updating selected moments…</small>}
           <small>Bulk actions affect selected published posts only. Removing from showcase never deletes a post.</small>
@@ -887,7 +889,58 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
         </div>
         {momentsError && <p className="member-profile-message error-text">{momentsError}</p>}
         {hasMoreMoments && <button type="button" className="button button-light member-load-more" onClick={loadMoreMoments} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more moments'}</button>}
-        </> : <section className="member-profile-about" aria-label="About this member">
+        </> : activeSection === 'collections' ? <section className="member-collections-section" aria-label="Profile collections">
+          <div className="member-collections-heading">
+            <div><span className="eyebrow">CURATED GALLERIES</span><h3>{selectedCollection ? selectedCollection.name : 'Collections'}</h3></div>
+            {memberId === viewerId && !selectedCollection && <button type="button" className="button button-primary" onClick={() => { setCollectionFormOpen(value => !value); setCollectionError('') }}>{collectionFormOpen ? 'Close' : '+ New collection'}</button>}
+          </div>
+          {memberId === viewerId && collectionFormOpen && !selectedCollection && <form className="profile-collection-form" onSubmit={event => { event.preventDefault(); createCollectionMutation.mutate({ name: collectionName, description: collectionDescription }) }}>
+            <label>Collection name<input value={collectionName} onChange={event => setCollectionName(event.target.value)} maxLength={40} placeholder="e.g. Travel, Portraits, Behind the scenes" required /></label>
+            <label>Description <span>(optional)</span><textarea value={collectionDescription} onChange={event => setCollectionDescription(event.target.value)} maxLength={160} rows={2} placeholder="A short note about this collection" /></label>
+            <small>{collectionName.trim().length}/40 · {collectionDescription.length}/160</small>
+            {collectionError && <p className="member-profile-message error-text" role="alert">{collectionError}</p>}
+            <div><button type="button" className="button button-light" onClick={() => { setCollectionFormOpen(false); setCollectionName(''); setCollectionDescription('') }}>Cancel</button><button type="submit" className="button button-primary" disabled={!collectionName.trim() || createCollectionMutation.isPending}>{createCollectionMutation.isPending ? 'Creating…' : 'Create collection'}</button></div>
+          </form>}
+          {selectedCollection ? <>
+            <div className="profile-collection-detail-heading">
+              <button type="button" className="button button-light" onClick={() => { setSelectedCollectionId(''); setEditingCollectionId(''); setCollectionError('') }}>← All collections</button>
+              <span>{selectedCollection.moments.length} / 50 moments</span>
+            </div>
+            {editingCollectionId === selectedCollection.id
+              ? <form className="profile-collection-form" onSubmit={event => { event.preventDefault(); updateCollectionMutation.mutate({ id: selectedCollection.id, name: collectionName, description: collectionDescription }) }}>
+                  <label>Collection name<input value={collectionName} onChange={event => setCollectionName(event.target.value)} maxLength={40} required /></label>
+                  <label>Description <span>(optional)</span><textarea value={collectionDescription} onChange={event => setCollectionDescription(event.target.value)} maxLength={160} rows={2} /></label>
+                  {collectionError && <p className="member-profile-message error-text" role="alert">{collectionError}</p>}
+                  <div><button type="button" className="button button-light" onClick={() => setEditingCollectionId('')}>Cancel</button><button type="submit" className="button button-primary" disabled={updateCollectionMutation.isPending}>{updateCollectionMutation.isPending ? 'Saving…' : 'Save collection'}</button></div>
+                </form>
+              : <div className="profile-collection-detail-actions">
+                  {selectedCollection.description && <p>{selectedCollection.description}</p>}
+                  {memberId === viewerId && <>
+                    <button type="button" className="button button-light" onClick={() => { setCollectionName(selectedCollection.name); setCollectionDescription(selectedCollection.description || ''); setEditingCollectionId(selectedCollection.id); setCollectionError('') }}>Edit details</button>
+                    <button type="button" className="button button-light is-danger" onClick={() => { if (window.confirm(`Delete “${selectedCollection.name}”? Its posts will remain in your gallery.`)) deleteCollectionMutation.mutate(selectedCollection.id) }} disabled={deleteCollectionMutation.isPending}>Delete collection</button>
+                  </>}
+                </div>}
+            {collectionError && editingCollectionId !== selectedCollection.id && <p className="member-profile-message error-text" role="alert">{collectionError}</p>}
+            <div className="member-moments profile-collection-moments">
+              {selectedCollection.moments.length ? selectedCollection.moments.map((moment, index) => <div className="profile-collection-moment" key={moment.id}>
+                <MemberMoment moment={moment} ownerView={memberId === viewerId} isPinned={Boolean(data.featuredPostIds?.includes(moment.id))} onTogglePin={toggleFeaturedPost} pinBusy={pinMutation.isPending} onToggleVisibility={toggleMomentVisibility} visibilityBusy={visibilityMutation.isPending} onSaveDetails={saveMomentDetails} detailsBusy={detailsMutation.isPending} onDeleteMoment={deleteMoment} deleteBusy={deleteMomentMutation.isPending} onOpenViewer={openMomentViewer} />
+                {memberId === viewerId && <div className="profile-collection-moment-actions">
+                  <button type="button" onClick={() => setCollectionCoverMutation.mutate({ collectionId: selectedCollection.id, postId: moment.id })} disabled={setCollectionCoverMutation.isPending || selectedCollection.cover_post_id === moment.id}>{selectedCollection.cover_post_id === moment.id ? '✓ Cover image' : 'Set as cover'}</button>
+                  <button type="button" onClick={() => moveCollectionPost(moment.id, -1)} disabled={reorderCollectionPostsMutation.isPending || index === 0}>↑</button>
+                  <button type="button" onClick={() => moveCollectionPost(moment.id, 1)} disabled={reorderCollectionPostsMutation.isPending || index === selectedCollection.moments.length - 1}>↓</button>
+                  <button type="button" className="is-danger" onClick={() => removeCollectionPostMutation.mutate({ collectionId: selectedCollection.id, postId: moment.id })} disabled={removeCollectionPostMutation.isPending}>Remove</button>
+                </div>}
+              </div>) : <p className="member-profile-message">This collection is empty. Select moments in Posts and add them here.</p>}
+            </div>
+          </> : <>
+            {collections.length
+              ? <div className="profile-collections-grid">
+                  {collections.map((collection, index) => <ProfileCollectionCard key={collection.id} collection={collection} ownerView={memberId === viewerId} onOpen={() => setSelectedCollectionId(collection.id)} onMove={direction => moveCollection(collection.id, direction)} moveBusy={reorderCollectionsMutation.isPending} index={index} total={collections.length} />)}
+                </div>
+              : <p className="member-profile-message">{memberId === viewerId ? 'Create your first collection to organise your published moments.' : 'No collections have been added yet.'}</p>}
+          </>}
+          {collectionError && !selectedCollection && <p className="member-profile-message error-text" role="alert">{collectionError}</p>}
+        </section> : <section className="member-profile-about" aria-label="About this member">
           <div><span>Display name</span><strong>{data.profile.display_name || 'Not provided'}</strong></div>
           <div><span>Username</span><strong>{data.profile.username ? `@${data.profile.username}` : 'Not set'}</strong></div>
           <div><span>About</span><strong className="member-profile-about-bio">{data.profile.bio || 'This member has not added a bio yet.'}</strong></div>
