@@ -72,6 +72,9 @@ export default function ProfileSettingsModal({ onClose }) {
   const [displayName, setDisplayName] = useState(profile?.display_name || '')
   const [username, setUsername] = useState(profile?.username || '')
   const [bio, setBio] = useState(profile?.bio || '')
+  const [bioHighlights, setBioHighlights] = useState([])
+  const [bioHighlightsLoading, setBioHighlightsLoading] = useState(true)
+  const [bioHighlightsError, setBioHighlightsError] = useState('')
   const [websiteUrl, setWebsiteUrl] = useState(profile?.website_url || '')
   const [socialLinks, setSocialLinks] = useState([])
   const [socialLinksLoading, setSocialLinksLoading] = useState(true)
@@ -108,6 +111,24 @@ export default function ProfileSettingsModal({ onClose }) {
       setSocialLinksLoading(false)
     }
     loadSocialLinks()
+    return () => { cancelled = true }
+  }, [user.id])
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadBioHighlights() {
+      setBioHighlightsLoading(true)
+      setBioHighlightsError('')
+      const { data, error } = await supabase.from('profile_bio_highlights')
+        .select('text,position')
+        .eq('profile_id', user.id)
+        .order('position', { ascending: true })
+      if (cancelled) return
+      if (error) setBioHighlightsError(error.message || 'Could not load your bio highlights.')
+      else setBioHighlights((data || []).map(item => item.text))
+      setBioHighlightsLoading(false)
+    }
+    loadBioHighlights()
     return () => { cancelled = true }
   }, [user.id])
 
@@ -180,6 +201,10 @@ export default function ProfileSettingsModal({ onClose }) {
           p_links: socialLinks.map((link, index) => ({ service_key: link.service_key, handle: link.handle, position: index + 1 })),
         })
         if (socialLinksSaveError) throw socialLinksSaveError
+        const { error: highlightsSaveError } = await supabase.rpc('replace_profile_bio_highlights', {
+          p_highlights: bioHighlights.map(text => ({ text })),
+        })
+        if (highlightsSaveError) throw highlightsSaveError
         if ((avatarFile || removeAvatar) && oldAvatarPath && oldAvatarPath !== uploadedPath) {
           await supabase.storage.from('profile-avatars').remove([oldAvatarPath])
         }
@@ -268,6 +293,22 @@ export default function ProfileSettingsModal({ onClose }) {
           <textarea value={bio} onChange={event => setBio(event.target.value)} maxLength={240} rows={4} placeholder="A little about yourself…" />
           <small>{bio.length}/240 characters.</small>
         </label>
+        <section className="profile-bio-highlights-editor" aria-labelledby="profile-bio-highlights-title">
+          <div className="profile-social-editor-heading"><div><strong id="profile-bio-highlights-title">BIO HIGHLIGHTS</strong><small>Short details that stand out on your profile. Visitors see them in the order shown.</small></div><span>{bioHighlights.length}/3</span></div>
+          {bioHighlightsLoading ? <p className="profile-social-editor-note">Loading highlights…</p> : <>
+            {bioHighlights.map((item, index) => <div className="profile-bio-highlight-row" key={index}>
+              <input value={item} maxLength={60} aria-label={`Bio highlight ${index + 1}`} onChange={event => setBioHighlights(items => items.map((value, itemIndex) => itemIndex === index ? event.target.value : value))} placeholder="A short detail about you" />
+              <div>
+                <button type="button" onClick={() => setBioHighlights(items => { const next = [...items]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next })} disabled={index === 0} aria-label={`Move highlight ${index + 1} earlier`}>↑</button>
+                <button type="button" onClick={() => setBioHighlights(items => { const next = [...items]; [next[index + 1], next[index]] = [next[index], next[index + 1]]; return next })} disabled={index === bioHighlights.length - 1} aria-label={`Move highlight ${index + 1} later`}>↓</button>
+                <button type="button" onClick={() => setBioHighlights(items => items.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove highlight ${index + 1}`}>×</button>
+              </div>
+            </div>)}
+            {bioHighlights.length < 3 && <button type="button" className="profile-bio-highlight-add" onClick={() => setBioHighlights(items => [...items, ''])}>+ Add highlight</button>}
+            {bioHighlightsError && <p className="profile-social-editor-error" role="alert">{bioHighlightsError}</p>}
+            <small className="profile-social-editor-note">Each highlight can contain up to 60 characters. Maximum three.</small>
+          </>}
+        </section>
         <label className="composer-label">WEBSITE
           <input type="url" value={websiteUrl} onChange={event => setWebsiteUrl(event.target.value)} maxLength={200} placeholder="example.com" autoComplete="url" />
           <small>Add your website or public portfolio. It will be visible on your profile.</small>
@@ -297,8 +338,8 @@ export default function ProfileSettingsModal({ onClose }) {
           </>}
         </section>
         {mutation.isError && <p className="composer-error">{mutation.error.message || 'Could not save your profile.'}</p>}
-        <button className="button button-primary composer-submit" type="submit" disabled={mutation.isPending || socialLinksLoading || Boolean(socialLinksError)}>
-          {mutation.isPending ? 'Saving profile…' : socialLinksLoading ? 'Loading social links…' : 'Save profile'}
+        <button className="button button-primary composer-submit" type="submit" disabled={mutation.isPending || socialLinksLoading || Boolean(socialLinksError) || bioHighlightsLoading || Boolean(bioHighlightsError)}>
+          {mutation.isPending ? 'Saving profile…' : socialLinksLoading || bioHighlightsLoading ? 'Loading profile details…' : 'Save profile'}
         </button>
       </form>
     </section>
