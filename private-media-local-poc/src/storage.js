@@ -76,7 +76,7 @@ export class FileFixtureStorageAdapter {
     this.#directory = directory ? resolve(directory) : null;
     this.#files = new Map(Object.entries(objects));
     for (const filename of this.#files.values()) {
-      if (basename(filename) !== filename) {
+      if (filename === "." || filename === ".." || basename(filename) !== filename) {
         throw new Error("Fixture storage mappings must use fixed filenames, not paths.");
       }
     }
