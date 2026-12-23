@@ -10,10 +10,10 @@ This roadmap is an implementation inventory, not a claim that every existing fea
 
 - Build a credible, polished social product with interaction quality and feature depth inspired by leading social platforms, while retaining a distinct Hot-noodles identity.
 - Prioritize complete UX, navigation, interactions, product rules, and backend capability before the final visual/theme overhaul.
-- Keep the product focused on individual profiles and individual posts; support multi-photo posts and a separately controlled view-once video format.
+- Keep the product focused on individual profiles and individual posts; support multi-photo photo posts and a separate ephemeral View Once status feature.
 - Do not add groups, shared/multi-account rooms, group spaces, or chatrooms.
-- Expand the media scope in a controlled sequence: multi-photo posts first, then a separately engineered view-once video format. Ordinary persistent video posts are not in scope.
-- View-once video must not become a conventional stored video library or reusable feed asset. Its delivery, one-time access, expiry, and capture limitations require a security design before implementation.
+- The main feed remains photo-only. Photo posts may contain up to seven images. Video is permitted only inside the separate View Once status feature; video posts must never enter the ordinary feed.
+- View Once is a 12-hour status feature, not a video-feed format. Each status cube can contain up to six short clips, each no longer than 10 seconds and each expiring 12 hours after its own publication. Each viewer can watch each clip only once. Its delivery, one-time access, expiry, replies, boosts and capture limitations require a security design before implementation.
 - Do not activate staged migrations, deploy staged Edge Functions, merge draft PRs, or change production data without explicit authorization.
 - Do not begin testing until explicitly reopened.
 
@@ -35,7 +35,7 @@ The repository already contains a documented React UI rebuild (`react/UI_REBUILD
 | Discover | People list and search for people/caption matches | Exists; weak as a discovery destination |
 | Member profile | Identity, bio, follow action, stats and paginated photo gallery | Exists; basic |
 | Own profile editing | Avatar, display name, username and bio | Exists; basic |
-| Photo composer | Image upload, caption, public/locked access and boost target | Exists; currently one image per post |
+| Photo composer | Image upload, caption, public/locked access and boost target | Exists; currently one image per post |\n| View Once status | Not present | New feature; planned separately from the photo feed |
 | Post management | Caption edit, locked-post target edit and delete | Exists |
 | Photo viewer | Full-screen image viewing and download | Exists; download policy needs public/locked enforcement |
 | Comments | Read, add and owner-delete comments | Exists; current query returns the earliest 100 and does not page older/newer history |
@@ -195,9 +195,9 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Keep comment and reaction writes idempotent and resilient to rapid interaction.
 
 #### 2B. Multi-photo post format
-- Extend a post to support one to three ordered images while preserving every existing single-image post.
+- Extend a post to support one to seven ordered images while preserving every existing single-image post.
 - Store media as child records associated with a post, with stable ordering and per-item metadata; do not overload one image URL field.
-- Composer must support selecting, previewing, reordering and removing up to three images before publishing.
+- Composer must support selecting, previewing, reordering and removing up to seven images before publishing.
 - Feed cards and the full-screen viewer must render a swipeable horizontal slideshow with smooth, accessible transitions and position indicators.
 - Define upload failure, partial retry, deletion, locked/public access, thumbnail generation and media cleanup behavior for every image in a post.
 - Keep existing single-image records readable during a staged migration and backward-compatible rollout.
@@ -263,22 +263,22 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Add administrative economy controls, limits and fraud monitoring.
 - Never treat a client-side balance as authoritative.
 
-### Phase 8 — Ephemeral video architecture and view-once posts
-- Treat this as a major media-platform expansion, not an ordinary upload-field addition.
-- Define the per-viewer availability contract: a video remains available until that viewer completes playback, or until the viewer scrolls past the video and then advances approximately two to three subsequent feed posts. Returning before crossing that feed-distance threshold keeps it available; after the threshold it is unavailable to that viewer.
-- Track playback completion and feed-distance expiry separately and enforce both server-side per viewer. Merely rendering, buffering, preloading, or briefly passing the video must not consume it.
-- Define edge cases before implementation: interrupted playback, app close/reopen, network loss, rapid scrolling, feed refresh/reordering, multiple devices and concurrent playback claims. The scroll-away rule must be deterministic and resistant to accidental expiry.
-- Enforce one-time access server-side with an atomic per-viewer claim/lease so parallel requests cannot obtain multiple valid playback grants.
-- Do not persist a reusable video asset in normal post storage. Evaluate a transient relay/in-memory delivery design first; if reliable delivery requires short-lived encrypted staging, explicitly document its TTL, deletion guarantees, cache controls, backup exclusions and operational trade-offs.
-- Use short-lived, viewer-bound playback authorisation; never expose a permanent public video URL.
-- Prevent prefetching from consuming a view. Define when the one-time claim is committed and how playback tokens expire.
-- Set strict duration, file-size, codec, resolution, bitrate and upload-rate limits after device/network profiling; transcode or reject unsupported media safely.
-- Prevent video bytes, signed URLs or sensitive playback tokens from entering analytics, logs, crash reports or CDN caches.
-- Define feed presentation, autoplay policy, muted preview, explicit playback start, loading/error states and data-usage controls. To reduce load, lazy-load only near-viewport video, avoid preloading several feed items, pause offscreen playback, use mobile-appropriate encoding/bitrates and expire media promptly. View-once is primarily a retention/replay control; it does not reduce the first-play transfer size by itself.
-- Provide creator-side expiry/status visibility without retaining the video itself.
-- Add abuse reporting and a moderation strategy that does not require permanent video retention by default.
-- Document the platform limitation: browser/PWA clients cannot guarantee screenshot or screen-recording prevention. Native Android secure-window controls may reduce capture, but cannot prevent external cameras or all capture paths. Do not market this as absolute protection.
-- Build and validate this feature only after a dedicated threat model, storage/delivery decision, privacy review and rollout plan are approved.
+### Phase 8 — View Once status feature (separate from the photo feed)
+- Keep the ordinary Home/Following/Discover/Saved post feeds strictly photo-only. Do not add video posts, video cards or video autoplay to those feeds.
+- Introduce a distinct **View Once** status capability, presented as a vertical stack/rail of small floating cubes along the left edge above the feed. The cube rail is an overlay, not part of the feed layout, and has its own independent vertical scroll and selection/navigation state; scrolling the rail must not scroll the feed and vice versa.
+- Each owner's cube uses that owner's profile picture as its persistent cube thumbnail. Use an animated, living glow outline rather than a static border colour. Respect reduced-motion preferences and avoid obscuring feed controls.
+- A cube represents one owner's active View Once status collection and can contain up to six clips captured/uploaded at different times. Each clip is at most 10 seconds. Each clip has its own 12-hour expiry clock starting at its publication time; adding a new clip must not reset the expiry of older clips.
+- The creator may select a representative video frame/cover for each clip inside the viewer/management experience, while the rail cube itself continues to show the owner's profile picture.
+- When a viewer opens a cube, show its available clips in a dedicated immersive full-screen status viewer, with clear progress, owner identity, clip navigation and exit behavior. Do not route these clips into the ordinary photo feed.
+- Enforce one successful view per viewer per clip. A clip becomes unavailable to that viewer after they complete watching it. Merely rendering, preloading or buffering must not consume the view. Define interruption, replay, app-close, network-loss, multiple-device and concurrent-claim behavior before implementation.
+- When a viewer has watched all currently available clips in a cube, remove that cube from that viewer's active rail with a short pop/shatter-away animation. Expired clips disappear for everyone; a cube remains while it has at least one unexpired clip the viewer has not consumed. The owner can still see their own status-management state until expiry.
+- Allow viewers to reply to a status using the approved reply/conversation system. Define whether replies are private owner-directed messages or another supported interaction before implementation; do not accidentally create group chat or chatrooms.
+- Add boost interaction in the status viewer: a double-tap anywhere on the visible status surface starts boost input, and continued intentional tapping/holding gesture input may register repeated boosts until the finger is released. Show immediate tap-position feedback. Preserve an accessible explicit boost alternative and use the same server-authoritative, queued/batched, idempotent accounting rules as Phase 3. Prevent accidental boosts from ordinary swipes, replies or navigation.
+- Do not provide a download action for View Once clips. Apply best-effort platform capture restrictions, but clearly disclose that browser/PWA clients cannot guarantee screenshot or screen-recording prevention. Native Android secure-window controls may reduce capture in a native wrapper but cannot prevent external cameras or every capture path.
+- Do not persist a reusable video asset in normal post storage. Evaluate transient relay/in-memory delivery first; if reliable playback requires temporary encrypted staging, document TTL, deletion guarantees, cache controls, backup exclusions and operational trade-offs. Use short-lived viewer-bound authorisation; never expose a permanent public video URL.
+- Prevent video bytes, signed URLs and playback tokens from entering analytics, logs, crash reports or shared caches. Define moderation/reporting and abuse handling without assuming permanent video retention.
+- Set strict upload, duration, file-size, codec, resolution and bitrate limits after device/network profiling. Compress/transcode for mobile delivery, lazy-load only the selected/near-to-play clip, avoid preloading the entire six-clip collection, pause playback when hidden and expire media promptly. View-once is a retention/replay rule, not a first-play bandwidth optimisation.
+- Build only after a dedicated threat model, media-delivery/storage decision, privacy review, interaction specification and rollout plan are approved.
 
 ### Phase 9 — Final visual and motion design system
 - Revisit brand identity, typography, color, spacing, radii, shadows and iconography.
@@ -306,7 +306,7 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 5. Prefer reusable capabilities over isolated page-specific hacks.
 6. Do not build a client-only algorithm that cannot scale.
 7. Keep notifications and final visual polish in their deferred phases.
-8. Do not introduce groups, shared rooms or chatrooms. Video is permitted only as the separately engineered ephemeral view-once format in Phase 8; ordinary persistent video posts remain out of scope.
+8. Do not introduce groups, shared rooms or chatrooms. Keep all ordinary feeds photo-only; video is permitted only in the separate 12-hour View Once status feature.
 
 ## 5. Definition of done
 
@@ -322,4 +322,4 @@ A feature is not "done" merely because a button or table exists. It must have:
 
 ## 6. Current planning decision
 
-The next implementation work is **Phase 1: Navigation and core UX completeness**, beginning with a complete screen-by-screen journey map. The final UI/theme overhaul remains later, after feature and UX completeness.
+The next implementation work is **Phase 1: Navigation and core UX completeness**, beginning with a complete screen-by-screen journey map. The main feed remains photo-only; the separate View Once status feature is planned for Phase 8. The final UI/theme overhaul remains later, after feature and UX completeness.
