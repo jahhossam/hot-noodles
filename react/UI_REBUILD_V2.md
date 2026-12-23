@@ -261,3 +261,5 @@ Create the shared design-token layer and foundational CSS without changing featu
 - The browser suite also verifies cross-page follow and bookmark persistence/removal, unavailable-profile recovery, outside-click notification dismissal, and horizontal overflow at the narrow mobile viewport across the main routes.
 
 - Fixed a cross-view cache collision in unsave: removing an item from Saved now filters only the Saved query cache while updating the saved-state indicator across views; the original Home/Following/Discover post remains intact.
+
+- Missing-member responses now bypass automatic transient-error retries and immediately present the profile recovery state, while other profile load failures retain limited retry behavior.
