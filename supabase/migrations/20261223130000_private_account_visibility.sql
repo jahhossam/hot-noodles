@@ -173,6 +173,9 @@ as $function$
   );
 $function$;
 
+revoke all on function private.can_read_media_object(uuid) from public;
+grant execute on function private.can_read_media_object(uuid) to anon, authenticated;
+
 -- Request to follow a private account. Public accounts continue using the follows table.
 create or replace function public.request_follow(p_target_id uuid)
 returns text
