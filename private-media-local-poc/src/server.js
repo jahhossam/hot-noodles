@@ -481,7 +481,7 @@ async function handle(request, response) {
         asset.removedAt = new Date(FIXED_NOW);
         asset.lifecycleState = "removed";
         revokeAssetClaims(asset.id);
-        revokePlaybackSessions({ assetId: asset.id });
+        await revokePlaybackSessions({ assetId: asset.id });
         revokeDownloadGrants({ assetId: asset.id });
         return sendJson(response, 200, {
           assetId: asset.id,
@@ -502,7 +502,7 @@ async function handle(request, response) {
       let viewerMembership = null;
       try {
         const actor = resolveActor(request);
-        const membership = memberships.get(actor + ":" + creatorId);
+        const membership = await accessRepository.getMembership(actor, creatorId);
         viewerMembership = actor === creatorId ? "owner" : membership ? getMembershipState(membership) : "none";
       } catch (error) {
         if (!(error instanceof HttpError) || error.status !== 401) throw error;
@@ -694,7 +694,7 @@ async function handle(request, response) {
           asset.moderationStatus = "removed";
           asset.removedAt = new Date(FIXED_NOW);
           revokeAssetClaims(asset.id);
-          revokePlaybackSessions({ assetId: asset.id });
+          await revokePlaybackSessions({ assetId: asset.id });
           revokeDownloadGrants({ assetId: asset.id });
         }
       }
@@ -740,7 +740,7 @@ async function handle(request, response) {
       const actor = resolveActor(request);
       const creatorId = decodeURIComponent(catalogueMatch[1]);
       auditContext.creatorId = creatorId;
-      if (actor !== creatorId && getMembershipState(memberships.get(actor + ":" + creatorId)) !== "active") {
+      if (actor !== creatorId && getMembershipState(await accessRepository.getMembership(actor, creatorId)) !== "active") {
         throw new HttpError(403, "An active membership for this creator is required to view the catalogue.");
       }
       const creator = creatorProfiles.get(creatorId);
@@ -819,7 +819,7 @@ async function handle(request, response) {
       }
       refreshAssetLifecycle(asset);
       ensureAssetNotPublished(asset);
-      authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
+      await authorizeCreatorLibraryFromRepository({ actor, asset, operation: "playback", now: FIXED_NOW });
       const { session, cookie: playbackCookie } = await createPlaybackSession({ actor, creatorId, assetId });
       recordAccessAudit(auditContext, request, "allow", 201, "playback_session_created");
       return sendJson(response, 201, {
@@ -856,7 +856,7 @@ async function handle(request, response) {
       }
       refreshAssetLifecycle(asset);
       ensureAssetNotPublished(asset);
-      authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
+      await authorizeCreatorLibraryFromRepository({ actor, asset, operation: "playback", now: FIXED_NOW });
       const next = buildPlaybackSession({ actor, creatorId: current.creatorId, assetId: current.assetId, absoluteExpiresAt: current.absoluteExpiresAt });
       const nextCookie = issuePlaybackCookie(next);
       const rotation = await accessRepository.rotatePlaybackSession({ previousSessionId: sessionId, actorId: actor, replacement: next, now: new Date().toISOString() });
@@ -895,7 +895,7 @@ async function handle(request, response) {
       if (match) {
         const actor = resolveActor(request);
         const creatorId = decodeURIComponent(match[1]);
-        const membership = memberships.get(actor + ":" + creatorId);
+        const membership = await accessRepository.getMembership(actor, creatorId);
         if (!membership) throw new HttpError(404, "Membership not found.");
         return sendJson(response, 200, {
           creatorId,
@@ -1195,7 +1195,7 @@ async function handle(request, response) {
         if (!asset || !item || asset.product !== "creator_library") throw new HttpError(404, "Media not found.");
         ensureAssetNotPublished(asset);
         auditContext.creatorId = asset.ownerId;
-        authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
+        await authorizeCreatorLibraryFromRepository({ actor, asset, operation: "playback", now: FIXED_NOW });
         await sendMedia(request, response, { ...asset, id: asset.id + "-thumbnail", objectKey: item.thumbnailObjectKey, contentType: "application/octet-stream" }, { storage });
         recordAccessAudit(auditContext, request, "allow", request.headers.range ? 206 : 200, "thumbnail_access_granted");
         return;
@@ -1215,7 +1215,7 @@ async function handle(request, response) {
         ensureAssetNotPublished(asset);
         if (asset.ownerId !== grant.creatorId) throw new HttpError(403, "Download authorization creator binding is invalid.");
         auditContext.creatorId = grant.creatorId;
-        authorizeCreatorLibrary({ actor, asset, operation: "download", now: FIXED_NOW });
+        await authorizeCreatorLibraryFromRepository({ actor, asset, operation: "download", now: FIXED_NOW });
         grant.lastRequestAt = new Date().toISOString();
         grant.requestCount = (grant.requestCount || 0) + 1;
         await sendMedia(request, response, asset, { storage, attachment: true });
@@ -1238,8 +1238,7 @@ async function handle(request, response) {
         ensureAssetNotPublished(asset);
         if (asset.ownerId !== session.creatorId) throw new HttpError(403, "Playback session creator binding is invalid.");
         auditContext.creatorId = session.creatorId;
-        authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
-        // Session validation and idle-expiry advancement were performed atomically by the repository.
+        // The repository atomically checked current creator membership and advanced idle expiry.
         await sendMedia(request, response, asset, { storage });
         recordAccessAudit(auditContext, request, "allow", request.headers.range ? 206 : 200, "playback_access_granted");
         return;
