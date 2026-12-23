@@ -557,3 +557,13 @@
 .hn-theme-preview-system i { background: linear-gradient(90deg,#fff 0 50%,#292e2b 50%); border-color: #a8a8a0; }
 .hn-theme-preview-system i:first-child { background: linear-gradient(90deg,#f15b45 0 50%,#f15b45 50%); }
 @media (max-width: 380px) { .hn-theme-options { gap: 6px; } .hn-theme-options button { padding: 8px 4px; } }
+
+
+/* Member accent palette selector */
+.hn-accent-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; }
+.hn-accent-options button { display: grid; justify-items: center; align-content: start; gap: 8px; min-width: 0; border: 1px solid var(--hn-border); border-radius: 12px; padding: 10px 5px; background: var(--hn-surface); color: var(--hn-text-secondary); font-size: 10px; font-weight: 700; }
+.hn-accent-options button.is-selected { border-color: var(--hn-brand-hover); background: var(--hn-brand-soft); color: var(--hn-brand-hover); box-shadow: 0 0 0 1px var(--hn-brand-hover) inset; }
+.hn-accent-options button:focus-visible { outline: 3px solid var(--hn-focus); outline-offset: 2px; }
+.hn-accent-options button:disabled { opacity: .6; cursor: wait; }
+.hn-accent-swatch { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--swatch); color: #fff; font-size: 15px; box-shadow: 0 1px 3px #0002; }
+@media (max-width: 390px) { .hn-accent-options { gap: 5px; } .hn-accent-options button { padding-inline: 2px; font-size: 9px; } .hn-accent-swatch { width: 26px; height: 26px; } }
