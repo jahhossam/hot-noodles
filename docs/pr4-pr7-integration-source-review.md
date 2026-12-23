@@ -84,6 +84,18 @@ If an invocation runs beyond the lease, a retry can claim a new token while the 
 - Private-profile content reads are consistently gated in the new profile collections, featured posts, social links, bio highlights and banner read policies; the existing comments/likes policies also evaluate the posts RLS boundary.
 - Media cleanup uses an owner-bound claim, a deleting state, a lease token and an Edge Function check of the private-media bucket and owner prefix before Storage removal.
 
+## Remediation staged on the integration branch (not yet validated)
+
+The following source corrections have now been staged on `integration/pr4-pr7-reconciled`:
+
+- Added `private.account_can_write(v_user_id)` checks to all 18 user-invoked write RPCs introduced by the PR #7 privacy/profile feature migrations: follow requests, featured posts, bulk profile actions, collections, social links and bio highlights. The helper is created in the subsequent account-deletion-lock migration, so the migration order must be preserved and the entire migration sequence must be applied before exposing the new UI.
+- Added explicit function ACLs for `private.can_read_media_object`, `private.initialize_post_image_unlock` and `private.boost_post_impl`; the existing `private.can_view_profile` helper already has explicit ACLs.
+- Made `public.profile_boost_totals` explicitly `security_invoker=true` and added an anonymous SELECT grant plus a `can_view_profile` RLS policy on `private.account_boost_totals`, so anonymous readers can only see totals for profiles that are public to them.
+- Added `profile-banners` to the account-deletion Storage cleanup inventory.
+- Added service-role RPC `renew_account_deletion_attempt` and renewal/fencing calls before Storage removal batches, post-deletion batches and Auth deletion.
+
+These are source-level corrections only. No migration was applied and no Edge Function was deployed. Static source inspection confirmed the expected 18 profile RPC lock checks and the presence of the ACL, view, bucket and lease-renewal changes. SQL execution, builds, tests and runtime behavior remain unverified. In particular, validate the forward reference from the earlier private-account migration to `private.account_can_write` when validating the complete ordered migration set.
+
 ## Required sequence before integration PR or release
 
 1. Fix all SECURITY DEFINER write RPCs so the account-deletion lock is enforced transactionally.
