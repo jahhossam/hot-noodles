@@ -154,8 +154,9 @@ function buildPlaybackSession({ actor, creatorId, assetId, now = new Date(), abs
 async function createPlaybackSession(options) {
   const session = buildPlaybackSession(options);
   const cookie = issuePlaybackCookie(session);
-  await accessRepository.createPlaybackSession(session);
-  return { session, cookie };
+  const created = await accessRepository.createAuthorizedPlaybackSession(session, new Date().toISOString());
+  if (!created) throw new HttpError(403, "An active, unexpired membership for this creator is required.");
+  return { session: created, cookie };
 }
 
 const PLAYBACK_COOKIE_NAME = "hn_playback";
