@@ -464,3 +464,32 @@
 @media (max-width: 380px) {
   .action-button { font-size: 10px; }
 }
+
+
+/* Lightweight feed freshness prompt; does not displace the current scroll position. */
+.hn-freshness-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 11px 14px;
+  border: 1px solid var(--hn-border);
+  border-radius: 14px;
+  background: var(--hn-surface);
+  color: var(--hn-text-secondary);
+  font-size: 11px;
+}
+.hn-freshness-notice button {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: var(--hn-radius-pill);
+  padding: 8px 12px;
+  background: var(--hn-brand-soft);
+  color: var(--hn-brand-hover);
+  font: 700 11px/1 var(--hn-font-body);
+}
+.hn-freshness-notice button:hover { filter: brightness(.97); }
+@media (max-width: 420px) {
+  .hn-freshness-notice { align-items: flex-start; flex-direction: column; }
+}
