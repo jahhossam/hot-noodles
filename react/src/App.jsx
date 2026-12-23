@@ -37,7 +37,7 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [search])
 
-  const { data: communityData, isLoading: loading, error: queryError, refetch: loadView, fetchNextPage, hasNextPage, isFetchingNextPage } = useCommunityData(user, view, debouncedSearch)
+  const { data: communityData, isLoading: loading, error: queryError, refetch: loadView, fetchNextPage, hasNextPage, isFetchingNextPage } = useCommunityData(isSettingsRoute ? null : user, view, debouncedSearch)
   const pages = communityData?.pages || []
   const posts = pages.flatMap(page => page.posts || [])
   const people = pages.flatMap(page => page.people || [])
@@ -53,7 +53,7 @@ export default function App() {
     if (!profileRouteId) return undefined
 
     function handleProfileEscape(event) {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || document.querySelector('[role="dialog"], .notification-panel')) return
       event.preventDefault()
       navigate(location.state?.from || `/${view}`, { replace: true })
     }
