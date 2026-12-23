@@ -2,7 +2,7 @@ name: Private media local mock tests
 
 on:
   pull_request:
-    branches: [main, feature/private-media-local-mock, feature/private-media-access-repository-contract, feature/private-media-repository-integration]
+    branches: [main, feature/private-media-local-mock, feature/private-media-access-repository-contract, feature/private-media-repository-integration, feature/private-media-postgres-repository-adapter, test/private-media-real-postgres]
     paths:
       - "private-media-local-poc/**"
       - ".github/workflows/private-media-local-poc.yml"
@@ -18,6 +18,22 @@ permissions:
 jobs:
   local-mock:
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: private_media_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d private_media_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/private_media_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,6 +49,12 @@ jobs:
           fi
       - name: Run local authorization and HTTP tests
         run: node --test
+        working-directory: private-media-local-poc
+      - name: Install pinned PostgreSQL test driver
+        run: npm install --no-save pg@8.16.3
+        working-directory: private-media-local-poc
+      - name: Run adapter against real PostgreSQL 17
+        run: node --test test/postgres-real.integration.test.js
         working-directory: private-media-local-poc
       - name: Generate and normalize synthetic MP4 fixtures
         run: |
