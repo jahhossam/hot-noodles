@@ -246,16 +246,28 @@ The latest failure-path review identified and corrected a lock-release reporting
 
 The function intentionally retains the lock after partial destructive progress (for example, some Storage objects removed or posts partly deleted). This is required to prevent new writes while the user retries cleanup. The handler is designed to resume idempotently: it re-lists Storage from offset zero, deletes remaining owned posts in bounded batches, performs final Storage reconciliation, then retries Auth deletion.
 
-### Remaining concurrency gate: upload-token issuance versus deletion lock
+### Serialized upload reservation protocol (staged 2026-12-23)
 
-Static review identified a narrow race that must be closed before production activation:
+The previous independent lock-check/token-creation sequence has been replaced in the draft branch by a three-phase reservation protocol.
 
-1. A media-upload-url request checks that no deletion lock exists.
-2. A deletion request creates the lock immediately after that check.
-3. The upload-url request may still create a signed upload token after the lock timestamp was recorded.
+Migration: `supabase/migrations/20261223160000_media_upload_reservations.sql`.
 
-The 26-hour drain and final Storage sweep mitigate late uploads, but the current code does not atomically serialize token issuance against lock creation. A post-creation lock recheck alone would still leave a small race between that check and returning the token.
+1. **Reserve:** `media-upload-url` calls `public.reserve_account_media_upload`. The function takes `SELECT ... FOR UPDATE` on the user's `profiles` row, checks for a deletion lock, and creates a short five-minute reservation. This is a crash lease only; it does not authorize returning a token.
+2. **Create token:** The Edge Function asks Supabase Storage to create the signed upload token. The token remains server-side and is not returned to the client yet.
+3. **Confirm:** The Edge Function calls `public.confirm_account_media_upload`. This function takes the same profile-row lock, rejects if deletion has already started, and extends the reservation expiry to 26 hours from confirmation. Only after confirmation succeeds does the Edge Function return the signed token to the client.
 
-Before activation, replace the independent check/insert sequence with a database-serialized upload reservation protocol: reserve an upload while holding a per-account database row lock; create the signed token only after reservation succeeds; create the deletion lock under the same row lock; and make deletion wait for all pre-lock reservations to expire. Preserve a conservative expiry window for already-issued tokens from before the protocol is deployed. Do not treat the current 26-hour wait as a proof that this race is impossible.
+Deletion start now calls `public.begin_account_deletion`, which takes the same profile-row lock before inserting the durable deletion lock. It returns a server-calculated `drain_until` deadline equal to the later of:
+- 26 hours after the original deletion-lock timestamp, covering legacy tokens issued before this protocol is deployed; and
+- the latest unexpired confirmed upload reservation.
 
-This is a known release blocker, not a production incident. It was found by static review; no tests were run and no production state was changed.
+This creates a serializable decision at the per-account row lock:
+- If upload confirmation obtains the lock first, the confirmed expiry is committed and deletion waits.
+- If deletion obtains the lock first, confirmation sees the deletion lock and fails; the Edge Function does not return the token.
+- If the Edge Function crashes before confirmation, its five-minute reservation expires and does not create a long deletion delay.
+
+The RPCs are in the exposed `public` schema only because the Edge Function calls them through Supabase RPC. Execute is revoked from `PUBLIC`, `anon`, and `authenticated`, and granted only to `service_role`. Reservation rows live in the non-exposed `private` schema with direct access revoked from client roles. All three functions use SECURITY DEFINER with an empty search path and row security disabled for their controlled internal operations. The Edge Functions derive `p_user_id` only from the user validated by Auth Admin; the browser never supplies it.
+
+The account-deletion handler no longer inserts the lock directly. Both upload reservation/confirmation and deletion start serialize on the same profile row. The deletion handler uses the returned server deadline rather than independently calculating a deadline from its local clock.
+
+**Important verification still required:** This is a staged static implementation, not a proven production guarantee until concurrency integration tests demonstrate both interleavings, function crash behavior, RPC privilege boundaries, and the complete upload/deletion drain. The user's testing deferral remains in force. Do not apply the migration, deploy the functions, merge the PR, or enable the UI.
+
