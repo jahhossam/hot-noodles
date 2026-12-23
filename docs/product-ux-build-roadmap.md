@@ -370,3 +370,5 @@ Phase 6 View Once architecture and Phase 7 private creator-library architecture 
 The staged migration dependency and release-order plan is documented in [Staged migration dependency and release order](staged-migration-dependency-and-release-order.md). It is planning only: no migrations are applied, no tests are run, and no PRs are merged by that plan.
 
 The proposed private-media control-plane and gateway request/response contracts are documented in [Private media control-plane and gateway API contracts](private-media-control-plane-and-gateway-api-contracts.md). These are logical interfaces only; they do not select the final gateway host or media transport and do not authorize a proof of concept, implementation or production changes.
+
+The private-media hosting and infrastructure options, published pricing snapshot, provisional deployment topology and Uganda pilot region-selection gates are documented in [Private media hosting and infrastructure options](private-media-hosting-and-infrastructure-options.md). This is a comparison only; no provider, region, paid plan or proof of concept has been selected or provisioned.
