@@ -117,7 +117,7 @@ To avoid racing the final Storage sweep:
 - `account-delete` keeps the account frozen for 26 hours from the first lock timestamp before it begins permanent cleanup. It returns HTTP 202 with a retry delay during this drain period. The 26-hour interval covers the documented two-hour token validity plus the 24-hour TUS session window.
 - After the drain period, the function performs the existing bounded Storage cleanup, removes owned posts, and deletes the Auth user. Transient failures leave the account locked so the same deletion can be retried. Unsupported/shared media is detected before Storage removal and releases the lock for support intervention.
 
-This is intentionally conservative and means permanent deletion is not immediate: the account is locked first, then cleanup can be completed after the upload-drain window. The future UI must explain this delay and provide a way to resume deletion after the user signs in again.
+This is intentionally conservative and means permanent deletion is not immediate: the account is locked first, then cleanup can be completed after the upload-drain window. The staged React settings panel explains this delay and provides a password re-verification and retry flow after the safety period.
 
 No migration has been applied, no Edge Function deployed, no PR merged, and no tests run.
 
