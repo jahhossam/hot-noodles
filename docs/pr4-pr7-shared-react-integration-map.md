@@ -69,7 +69,10 @@ PR #4 retains `20261223160000_media_upload_reservations.sql`. PR #7 now uses `20
 
 - PR #4 and PR #7 remain open, draft and unmerged.
 - PR #6 remains open, draft and unmerged.
-- Integration branch: `integration/pr4-pr7-reconciled`, current HEAD `209b5ed0ea086afc19c964581f8dc34c57943276`; primary PR4/PR7 integration merge `523ef0da218e3d9de70d93a3697147629c1d7f29`. The latest PR4 checklist-only correction is included and linked as a second parent. It is a draft branch only; no integration PR has been opened.
+- Integration branch: `integration/pr4-pr7-reconciled`, current HEAD `49e12ef64727f7c36c545a27c193a63abebea6b7`; primary PR4/PR7 integration merge `523ef0da218e3d9de70d93a3697147629c1d7f29`. The latest PR4 checklist-only correction is included and linked as a second parent. It is a draft branch only; no integration PR has been opened.
 - The migration version collision is resolved using the CLI-generated PR #7 filename.
 - Automated CI caveat: PR #4/#7 updates triggered existing GitHub Actions automatically. PR #4 build and navigation E2E succeeded; PR #7 build succeeded and navigation E2E failed. No manual tests were started, and the failure is not being investigated until testing is reopened.
 - No Edge Function deployments, migrations or production changes were performed.
+
+
+Source-review findings and staged remediation are tracked in [PR #4 / PR #7 integration source review](pr4-pr7-integration-source-review.md). The integration branch remains untested and must not be merged or deployed yet.
