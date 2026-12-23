@@ -624,8 +624,8 @@ async function handle(request, response) {
     if (error instanceof HttpError) {
       if (error.status === 416) {
         const pathname = new URL(request.url, "http://" + HOST + ":" + PORT).pathname;
-        const assetId = matchPath(pathname, /^\/media\/(?:view-once|library)\/([^/]+)$/);
-        const asset = assetId ? assetById.get(assetId) : null;
+        const mediaPath = /^\\/media\\/(?:view-once\\/([^/]+)|library\\/([^/]+)(?:\\/sessions\\/[^/]+)?)$/.exec(pathname);
+        const assetId = mediaPath ? (mediaPath[1] || mediaPath[2]) : null;
         const metadata = asset ? storage.getMetadata(asset.objectKey) : null;
         if (metadata) {
           response.writeHead(416, { "Content-Range": "bytes */" + metadata.size, "Cache-Control": "no-store" });
