@@ -37,7 +37,7 @@ export class SupabaseStorageAdapter {
   }
 
   async uploadFile(key, bytes, contentType = "application/octet-stream") {
-    const response = await this.#fetch(this.#url(key, ""), {
+    const response = await this.#fetch(this.#url(key, false), {
       method: "POST",
       headers: this.#headers({ "Content-Type": contentType, "x-upsert": "false" }),
       body: bytes,
