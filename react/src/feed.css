@@ -524,3 +524,35 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 620px;
 }
+
+
+/* Progressive media: retain the low-bandwidth preview until the original decodes. */
+.post-media { position: relative; }
+.post-image-thumbnail {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  max-height: min(78vh, 760px);
+  object-fit: contain;
+  opacity: 0;
+  filter: blur(0);
+  transition: opacity 140ms ease-out;
+}
+.post-image-thumbnail.is-loaded { opacity: 1; }
+.post-image-expandable {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.post-image-expandable.is-loaded { opacity: 1; }
+@media (max-width: 700px) {
+  .post-image-thumbnail { max-height: 72vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .post-image-thumbnail { transition: none; }
+}
