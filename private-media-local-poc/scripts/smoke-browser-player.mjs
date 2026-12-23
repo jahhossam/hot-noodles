@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright";
+
+const root = new URL("../", import.meta.url).pathname;
+const fixture = new URL("../.normalized-media-fixtures/landscape-720p-audio-normalized.mp4", import.meta.url).pathname;
+const port = Number(process.env.BROWSER_SMOKE_PORT || 4197);
+const base = `http://127.0.0.1:${port}`;
+const server = spawn(process.execPath, ["src/server.js"], {
+  cwd: root,
+  env: { ...process.env, PORT: String(port), MEDIA_FIXTURE_DIR: new URL("../.normalized-media-fixtures", import.meta.url).pathname },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+let serverOutput = "";
+server.stdout.on("data", chunk => { serverOutput += chunk.toString(); });
+server.stderr.on("data", chunk => { serverOutput += chunk.toString(); });
+let browser;
+try {
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (server.exitCode !== null) throw new Error(`Local server exited early: ${serverOutput}`);
+    try {
+      const response = await fetch(base + "/health");
+      if (response.ok) { ready = true; break; }
+    } catch {}
+    await delay(100);
+  }
+  assert.equal(ready, true, `Local server did not become ready: ${serverOutput}`);
+  browser = await chromium.launch({ headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  const mediaResponses = [];
+  page.on("response", response => {
+    if (response.url().includes("/media/library/")) mediaResponses.push({ status: response.status(), headers: response.headers() });
+  });
+  await page.goto(base + "/__local/player?actor=member-1", { waitUntil: "domcontentloaded" });
+  await page.locator("video").waitFor();
+  await page.waitForFunction(() => {
+    const video = document.querySelector("video");
+    return video && video.readyState >= HTMLMediaElement.HAVE_METADATA && video.duration > 0;
+  }, null, { timeout: 15000 });
+  const initial = await page.locator("video").evaluate(video => ({
+    duration: video.duration,
+    width: video.videoWidth,
+    height: video.videoHeight,
+    source: video.currentSrc,
+    controls: video.controls,
+    playsInline: video.playsInline,
+  }));
+  assert.equal(initial.width, 1280);
+  assert.equal(initial.height, 720);
+  assert.equal(initial.controls, true);
+  assert.equal(initial.playsInline, true);
+  assert.match(initial.source, /\/media\/library\/library-video-a\/sessions\//);
+  await page.locator("video").evaluate(async video => {
+    video.muted = true;
+    await video.play();
+  });
+  await page.waitForFunction(() => document.querySelector("video").currentTime > 0.25, null, { timeout: 10000 });
+  await page.locator("video").evaluate(video => { video.pause(); video.currentTime = Math.min(6, video.duration - 1); });
+  await page.waitForFunction(() => Math.abs(document.querySelector("video").currentTime - Math.min(6, document.querySelector("video").duration - 1)) < 0.25, null, { timeout: 10000 });
+  await page.locator("video").evaluate(video => video.dispatchEvent(new Event("seeked")));
+  await page.waitForTimeout(300);
+  assert.ok(mediaResponses.some(item => item.status === 200), "Expected a native full media GET.");
+  assert.ok(mediaResponses.some(item => item.status === 206), "Expected a native byte-range response after seeking.");
+  for (const item of mediaResponses) {
+    assert.match(item.headers["cache-control"] || "", /private, no-store/i);
+    assert.match(item.headers["content-type"] || "", /video\/mp4/i);
+  }
+  const statusText = await page.locator("#status").textContent();
+  assert.match(statusText, /HttpOnly cookie/);
+  console.log(JSON.stringify({ result: "PASS", browser: "Chromium", viewport: "390x844", media: initial, mediaResponses: mediaResponses.map(({status,headers}) => ({status,contentType:headers["content-type"],cacheControl:headers["cache-control"]})) }, null, 2));
+  await context.close();
+} catch (error) {
+  console.error(error);
+  console.error(serverOutput);
+  process.exitCode = 1;
+} finally {
+  if (browser) await browser.close();
+  server.kill("SIGTERM");
+  await Promise.race([new Promise(resolve => server.once("exit", resolve)), delay(2000)]);
+}
