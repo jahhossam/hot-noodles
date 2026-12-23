@@ -13,6 +13,8 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
   const [confirmPassword, setConfirmPassword] = useState('')
   const [passwordFeedback, setPasswordFeedback] = useState('')
   const [passwordError, setPasswordError] = useState('')
+  const [feedDensity, setFeedDensity] = useState(() => { try { return localStorage.getItem('hn-feed-density') === 'compact' ? 'compact' : 'comfortable' } catch { return 'comfortable' } })
+  const [confirmDownloads, setConfirmDownloads] = useState(() => { try { return localStorage.getItem('hn-confirm-downloads') === 'true' } catch { return false } })
   const privacyReady = typeof profile?.is_private === 'boolean'
   const themeReady = ['system', 'light', 'dark'].includes(profile?.theme_preference)
   const accentReady = ['red', 'violet', 'blue', 'emerald', 'amber'].includes(profile?.accent_preference)
@@ -197,6 +199,22 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
       </div>
       {!accessibilityReady && <p className="hn-settings-note">Accessibility preferences will appear after the accessibility database migration is installed.</p>}
       {accessibilityMutation.isError && <p className="hn-settings-error">{accessibilityMutation.error.message || 'Could not save accessibility preferences.'}</p>}
+    </section>
+    <section className="hn-settings-section" aria-labelledby="hn-settings-feed-media-title">
+      <div className="hn-settings-section-heading"><div><h2 id="hn-settings-feed-media-title">Feed &amp; media</h2><p>Adjust how posts are presented and how photo downloads are handled on this device.</p></div></div>
+      <div className="hn-settings-control-block">
+        <div className="hn-privacy-copy"><strong>Feed spacing</strong><small>Choose a roomier reading layout or fit more posts on screen.</small></div>
+        <div className="hn-accessibility-options" role="group" aria-label="Feed spacing">
+          <button type="button" className={feedDensity === "comfortable" ? "is-selected" : ""} aria-pressed={feedDensity === "comfortable"} onClick={() => { setFeedDensity("comfortable"); try { localStorage.setItem("hn-feed-density", "comfortable") } catch {} document.documentElement.dataset.feedDensity = "comfortable" }}>Comfortable</button>
+          <button type="button" className={feedDensity === "compact" ? "is-selected" : ""} aria-pressed={feedDensity === "compact"} onClick={() => { setFeedDensity("compact"); try { localStorage.setItem("hn-feed-density", "compact") } catch {} document.documentElement.dataset.feedDensity = "compact" }}>Compact</button>
+        </div>
+      </div>
+      <label className="hn-privacy-control hn-settings-control-block">
+        <span className="hn-privacy-copy"><strong>Confirm before downloading</strong><small>Ask before saving a photo from the full-screen viewer.</small></span>
+        <input type="checkbox" checked={confirmDownloads} onChange={event => { const value = event.target.checked; setConfirmDownloads(value); try { localStorage.setItem("hn-confirm-downloads", String(value)) } catch {} }} />
+        <span className="hn-privacy-switch" aria-hidden="true" />
+      </label>
+      <p className="hn-settings-note">These preferences are stored on this device. They do not change who can view your posts or override a creator’s media permissions.</p>
     </section>
     <section className="hn-settings-section" aria-labelledby="hn-settings-privacy-title">
       <div className="hn-settings-section-heading">
