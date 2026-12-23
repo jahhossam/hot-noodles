@@ -44,6 +44,9 @@ begin
   if v_user_id is null then
     raise exception 'Authentication required' using errcode = '42501';
   end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
+  end if;
   if p_links is null or jsonb_typeof(p_links) <> 'array' then
     raise exception 'Social links must be submitted as a list';
   end if;
