@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useCommunityData } from './hooks/useCommunityData'
 import { useCommunityActions } from './hooks/useCommunityActions'
@@ -73,11 +73,11 @@ export default function App() {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false })
   }, [fetchNextPage, hasNextPage, isFetchingNextPage])
   const pages = communityData?.pages || []
-  const posts = Array.from(new Map(pages.flatMap(page => page.posts || []).map(post => [post.id, post])).values())
-  const people = Array.from(new Map(pages.flatMap(page => page.people || []).map(person => [person.id, person])).values())
-  const likedIds = new Set(pages.flatMap(page => page.likedIds || []))
-  const savedIds = new Set(pages.flatMap(page => page.savedIds || []))
-  const followingIds = new Set(pages.flatMap(page => page.followingIds || []))
+  const posts = useMemo(() => Array.from(new Map(pages.flatMap(page => page.posts || []).map(post => [post.id, post])).values()), [pages])
+  const people = useMemo(() => Array.from(new Map(pages.flatMap(page => page.people || []).map(person => [person.id, person])).values()), [pages])
+  const likedIds = useMemo(() => new Set(pages.flatMap(page => page.likedIds || [])), [pages])
+  const savedIds = useMemo(() => new Set(pages.flatMap(page => page.savedIds || [])), [pages])
+  const followingIds = useMemo(() => new Set(pages.flatMap(page => page.followingIds || [])), [pages])
   const [composerOpen, setComposerOpen] = useState(false)
   const [profileSettingsOpen, setProfileSettingsOpen] = useState(false)
   const [error, setError] = useState('')
