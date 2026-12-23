@@ -200,22 +200,15 @@ A live read-only source inspection confirms the current production functions are
 This is expected because the deletion-lock migration has not been applied. **Do not apply the lock migration or deploy account-delete by itself.** When activation is eventually approved, apply the three required reviewed migrations in dependency order: `20261223092500_media_cleanup.sql`, `20261223140000_account_deletion_lock.sql`, then `20261223160000_media_upload_reservations.sql` (after its migration version is made unique against PR #7). The live Auth-to-profile cascade FK is already present and is not a migration step. Then deploy and verify `media-cleanup`, `media-url`, the lock-aware `media-upload-url` and `media-finalize`, and finally `account-delete`, all with `verify_jwt = true`. Release the React frontend only after these backend components are active. This avoids a window where the frontend calls an unavailable cleanup function or service-role media finalization bypasses the new database write lock.
 
 
-### Auth-to-profile cascade prerequisite (staged 2026-12-23)
+### Auth-to-profile cascade prerequisite (already satisfied in live schema)
 
-A read-only live query found **0 orphan profiles** at review time. The existing staged migration, `20261223130000_profiles_auth_user_cascade.sql`, is the single Auth-to-profile cascade migration in the draft PR.
+A read-only live query on 2026-12-23 confirmed the validated `profiles_id_fkey` constraint:
 
-The migration:
-- Rechecks for orphan profile rows at migration time and raises an exception if any exist.
-- Does not delete or rewrite orphan data.
-- The live FK is already validated; do not add a duplicate constraint.
-- Uses the Auth user's primary key, consistent with current Supabase guidance.
+`FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE`.
 
-This is required because the live schema previously had no Auth-to-profile foreign key. Without it, deleting the Auth user would not guarantee deletion of the application profile and the records that cascade from it. The existing `posts.media_id ON DELETE RESTRICT` is preserved; the Edge Function explicitly deletes the account's posts before deleting the Auth user.
+No new migration is required. The redundant staged `20261223130000_profiles_auth_user_cascade.sql` has been removed from this draft branch. The Edge Function still explicitly deletes the account's posts before deleting the Auth user to preserve the existing `posts.media_id ON DELETE RESTRICT` relationship.
 
-The orphan count is only a point-in-time read-only observation. The migration repeats the guard at execution time, so it fails closed if the database changes before activation.
-
-Supabase's current guidance recommends referencing `auth.users` from the application profile table with `ON DELETE CASCADE`; Postgres cascade semantics then remove dependent rows. See the Supabase User Management and Cascade Deletes documentation.
-
+Reconfirm the existing FK immediately before activation. Do not add a second constraint with the same columns and cascade behavior.
 
 ### Final RLS and privileged-write-path review (2026-12-23)
 
@@ -231,7 +224,7 @@ This was a metadata/function-definition inspection only. No policies or function
 
 ### Migration sequence correction
 
-The PR already contained `20261223130000_profiles_auth_user_cascade.sql`. A redundant second copy was briefly added during checklist preparation, then removed. The rollout checklist now uses the existing migration once, followed by `20261223140000_account_deletion_lock.sql`. The draft PR therefore has one Auth-to-profile cascade migration, not two.
+The redundant `20261223130000_profiles_auth_user_cascade.sql` has been removed from this draft branch. The rollout checklist now relies on the existing validated live FK and contains no Auth-to-profile FK migration.
 
 
 ### Recovery-path review update (2026-12-23)
@@ -304,7 +297,7 @@ The complete PR review identified an additional race in the original write guard
 
 The audit also confirmed that the live public schema currently has 12 application tables, all included in the restrictive write-policy loop for INSERT, UPDATE, and DELETE (where those operations are otherwise granted). The only user-invoked SECURITY DEFINER write path identified in the live schema is the boost implementation, which is explicitly guarded. Trigger-based writes are reached through their parent writes or Auth lifecycle.
 
-The repository config now explicitly enables JWT verification for all five user-facing Edge Functions. The rollout checklist and media-cleanup runbook now include all four staged migrations and require the cleanup function to be active before the React cleanup queue is released.
+The repository config now explicitly enables JWT verification for all five user-facing Edge Functions. The rollout checklist and media-cleanup runbook now include the three required staged migrations (the redundant profile/Auth FK migration has been removed) and require the cleanup function to be active before the React cleanup queue is released.
 
 These are static source and read-only schema findings only. No migrations were applied, no functions deployed, and no tests run.
 
