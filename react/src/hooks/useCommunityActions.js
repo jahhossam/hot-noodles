@@ -152,10 +152,20 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
       throw deleteError
     }
     await queryClient.invalidateQueries({ queryKey: communityKeys.all(user.id) })
-    // Keep media records and Storage objects after post deletion. A count-then-delete
-    // sequence can race with another post attaching the same media, and deleting the
-    // Storage object before the RESTRICT foreign key check could break that post.
-    // A coordinated server-side cleanup flow can reclaim unreferenced media later.
+
+    if (mediaId) {
+      const { data: cleanup, error: cleanupError } = await supabase.functions.invoke('media-cleanup', {
+        body: { media_id: mediaId },
+      })
+      if (cleanupError) {
+        setError('Post deleted, but media cleanup did not finish. The media was left in place safely.')
+      } else if (cleanup?.reason === 'unsupported_provider') {
+        setError('Post deleted. This media provider needs its own cleanup integration; its file was retained.')
+      } else if (cleanup?.error) {
+        setError('Post deleted, but media cleanup did not finish. The media was left in place safely.')
+      }
+      // A still_referenced result is expected when another post shares this media.
+    }
   }
 
   const updateCommentCount = useCallback((postId, count) => {
