@@ -134,7 +134,7 @@ export class PostgresAccessRepository {
     return this.#transaction(async client => {
       if (session.actorId !== session.creatorId) {
         const membership = await client.query(
-          `SELECT status, expires_at FROM private_media.creator_memberships
+          `SELECT status, started_at, expires_at FROM private_media.creator_memberships
            WHERE member_id = $1 AND creator_id = $2 FOR SHARE`,
           [session.actorId, session.creatorId],
         );
@@ -187,7 +187,7 @@ export class PostgresAccessRepository {
 
       if (actorId !== creatorId) {
         const membership = await client.query(
-          `SELECT status, expires_at FROM private_media.creator_memberships
+          `SELECT status, started_at, expires_at FROM private_media.creator_memberships
            WHERE member_id = $1 AND creator_id = $2 FOR SHARE`,
           [actorId, creatorId],
         );
@@ -235,7 +235,7 @@ export class PostgresAccessRepository {
 
       if (actorId !== creatorId) {
         const membership = await client.query(
-          `SELECT status, expires_at FROM private_media.creator_memberships
+          `SELECT status, started_at, expires_at FROM private_media.creator_memberships
            WHERE member_id = $1 AND creator_id = $2 FOR SHARE`,
           [actorId, creatorId],
         );
