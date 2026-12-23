@@ -60,6 +60,10 @@ as $function$
 $function$;
 
 revoke all on function private.can_view_profile(uuid) from public;
+-- The existing boost implementation is SECURITY DEFINER; close its legacy
+-- PUBLIC/anon execute path before granting anon schema USAGE.
+revoke all on function private.boost_post_impl(uuid, text) from public, anon;
+grant execute on function private.boost_post_impl(uuid, text) to authenticated;
 grant usage on schema private to anon, authenticated;
 grant execute on function private.can_view_profile(uuid) to anon, authenticated;
 
