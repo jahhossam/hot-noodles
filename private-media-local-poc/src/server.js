@@ -4,6 +4,7 @@ import { createSupabaseAuthVerifier, readSupabaseBearerToken } from "./supabase-
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { assets, FIXED_NOW, identities, memberships, storageSeed, creatorProfiles, creatorLibraryCatalogue } from "./fixtures.js";
 import { FileFixtureStorageAdapter, MemoryStorageAdapter } from "./storage.js";
+import { createInMemoryAccessRepository } from "./access-repository.js";
 import {
   HttpError,
   resolveDemoActor,
@@ -29,7 +30,6 @@ const PLAYBACK_SESSION_IDLE_TTL_MS = 10 * 60 * 1000;
 const PLAYBACK_SESSION_ABSOLUTE_TTL_MS = 60 * 60 * 1000;
 const claims = new Map();
 const uploadSessions = new Map();
-const playbackSessions = new Map();
 const downloadGrants = new Map();
 const accessAudit = [];
 const reports = new Map();
@@ -42,6 +42,7 @@ const storage = new FileFixtureStorageAdapter(memoryStorage, {
   objects: { "fixture/creator-library/library-video-a": "landscape-720p-audio-normalized.mp4" },
 });
 const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+const accessRepository = createInMemoryAccessRepository({ memberships: [...memberships.values()] });
 let claimGeneration = 0;
 
 function sendJson(response, status, payload, extraHeaders = {}) {
@@ -140,25 +141,21 @@ function revokeAssetClaims(assetId) {
   }
 }
 
-function revokePlaybackSessions({ actorId = null, creatorId = null, assetId = null } = {}) {
-  for (const session of playbackSessions.values()) {
-    if ((actorId === null || session.actorId === actorId) &&
-        (creatorId === null || session.creatorId === creatorId) &&
-        (assetId === null || session.assetId === assetId)) {
-      session.state = "revoked";
-      session.revokedAt = new Date().toISOString();
-    }
-  }
+async function revokePlaybackSessions({ actorId = null, creatorId = null, assetId = null } = {}) {
+  return accessRepository.revokePlaybackSessions({ actorId, creatorId, assetId, now: new Date().toISOString() });
 }
-
-function createPlaybackSession({ actor, creatorId, assetId, now = new Date(), absoluteExpiresAt: inheritedAbsoluteExpiry = null }) {
-  const sessionId = randomUUID();
-  const absoluteExpiresAt = inheritedAbsoluteExpiry ? new Date(inheritedAbsoluteExpiry) : new Date(now.getTime() + PLAYBACK_SESSION_ABSOLUTE_TTL_MS);
-  const expiresAt = new Date(Math.min(now.getTime() + PLAYBACK_SESSION_IDLE_TTL_MS, absoluteExpiresAt.getTime()));
-  const session = { id: sessionId, actorId: actor, creatorId, assetId, createdAt: now.toISOString(),
-    lastActivityAt: now.toISOString(), expiresAt, absoluteExpiresAt, state: "active", purpose: "playback" };
-  playbackSessions.set(sessionId, session);
-  return session;
+function buildPlaybackSession({ actor, creatorId, assetId, now = new Date(), absoluteExpiresAt: inherited = null }) {
+  const absolute = inherited ? new Date(inherited) : new Date(now.getTime() + PLAYBACK_SESSION_ABSOLUTE_TTL_MS);
+  const expiry = new Date(Math.min(now.getTime() + PLAYBACK_SESSION_IDLE_TTL_MS, absolute.getTime()));
+  return { id: randomUUID(), actorId: actor, creatorId, assetId, createdAt: now.toISOString(),
+    lastActivityAt: now.toISOString(), expiresAt: expiry.toISOString(), absoluteExpiresAt: absolute.toISOString(),
+    state: "active", purpose: "playback" };
+}
+async function createPlaybackSession(options) {
+  const session = buildPlaybackSession(options);
+  const cookie = issuePlaybackCookie(session);
+  await accessRepository.createPlaybackSession(session);
+  return { session, cookie };
 }
 
 const PLAYBACK_COOKIE_NAME = "hn_playback";
@@ -175,7 +172,7 @@ function issuePlaybackCookie(session) {
   const token = randomBytes(32).toString("base64url");
   session.cookieHash = hashPlaybackToken(token);
   // The browser cookie may live for the absolute session lifetime; the server still enforces the shorter idle timeout on every request.
-  const maxAge = Math.max(0, Math.floor((session.absoluteExpiresAt.getTime() - Date.now()) / 1000));
+  const maxAge = Math.max(0, Math.floor((new Date(session.absoluteExpiresAt).getTime() - Date.now()) / 1000));
   return {
     token,
     header: PLAYBACK_COOKIE_NAME + "=" + token + "; Path=" + playbackCookiePath(session) +
@@ -201,14 +198,14 @@ function readPlaybackCookie(request) {
   return null;
 }
 
-function getCookiePlaybackSession(request, sessionId, assetId) {
-  const session = playbackSessions.get(sessionId);
+async function getCookiePlaybackSession(request, sessionId, assetId) {
+  const session = await accessRepository.getPlaybackSession(sessionId);
   if (!session || session.assetId !== assetId) throw new HttpError(404, "Playback session not found.");
   const token = readPlaybackCookie(request);
-  if (!token || !session.cookieHash || hashPlaybackToken(token) !== session.cookieHash) {
-    throw new HttpError(401, "A valid browser playback session cookie is required.");
-  }
-  const active = getActivePlaybackSession(sessionId, session.actorId);
+  if (!token || !session.cookieHash || hashPlaybackToken(token) !== session.cookieHash) throw new HttpError(401, "A valid browser playback session cookie is required.");
+  const now = new Date();
+  const active = await accessRepository.touchPlaybackSession({ sessionId, actorId: session.actorId, now: now.toISOString(), idleTtlMs: PLAYBACK_SESSION_IDLE_TTL_MS });
+  if (!active) throw new HttpError(410, "Playback session expired or revoked.");
   request.authenticatedActor = active.actorId;
   return active;
 }
@@ -236,15 +233,23 @@ function revokeDownloadGrants({ actorId = null, creatorId = null, assetId = null
     }
   }
 }
-function getActivePlaybackSession(sessionId, actor, now = new Date()) {
-  const session = playbackSessions.get(sessionId);
+async function getActivePlaybackSession(sessionId, actor, now = new Date()) {
+  const session = await accessRepository.getPlaybackSession(sessionId);
   if (!session || session.actorId !== actor) throw new HttpError(404, "Playback session not found.");
   if (session.state !== "active") throw new HttpError(410, "Playback session is no longer active.");
-  if (session.expiresAt <= now || session.absoluteExpiresAt <= now) {
-    session.state = "expired"; session.expiredAt = now.toISOString();
+  if (new Date(session.expiresAt) <= now || new Date(session.absoluteExpiresAt) <= now) {
+    await accessRepository.touchPlaybackSession({ sessionId, actorId: actor, now: now.toISOString(), idleTtlMs: PLAYBACK_SESSION_IDLE_TTL_MS });
     throw new HttpError(410, "Playback session expired; create a new session after reauthorization.");
   }
   return session;
+}
+async function authorizeCreatorLibraryFromRepository({ actor, asset, operation, now = FIXED_NOW }) {
+  if (asset.product !== "creator_library" || asset.removedAt || !asset.publishedAt) throw new HttpError(404, "Media not found.");
+  if (operation === "download" && !asset.downloadsEnabled) throw new HttpError(403, "Downloads are disabled for this video.");
+  if (actor === asset.ownerId) return null;
+  const membership = await accessRepository.getMembership(actor, asset.ownerId);
+  if (getMembershipState(membership, now) !== "active") throw new HttpError(403, "An active, unexpired membership for this creator is required.");
+  return membership;
 }
 function classifyAccessRequest(method, pathname) {
   let match;
@@ -786,7 +791,7 @@ async function handle(request, response) {
       }
       refreshAssetLifecycle(asset);
       ensureAssetNotPublished(asset);
-      authorizeCreatorLibrary({ actor, asset, operation: "download", now: FIXED_NOW });
+      await authorizeCreatorLibraryFromRepository({ actor, asset, operation: "download", now: FIXED_NOW });
       const grant = createDownloadGrant({ actor, creatorId, assetId });
       recordAccessAudit(auditContext, request, "allow", 201, "download_authorization_issued");
       return sendJson(response, 201, {
@@ -815,16 +820,15 @@ async function handle(request, response) {
       refreshAssetLifecycle(asset);
       ensureAssetNotPublished(asset);
       authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
-      const session = createPlaybackSession({ actor, creatorId, assetId });
-      const playbackCookie = issuePlaybackCookie(session);
+      const { session, cookie: playbackCookie } = await createPlaybackSession({ actor, creatorId, assetId });
       recordAccessAudit(auditContext, request, "allow", 201, "playback_session_created");
       return sendJson(response, 201, {
         sessionId: session.id, assetId, creatorId,
         playbackPath: "/media/library/" + assetId + "/sessions/" + session.id,
-        idleExpiresAt: session.expiresAt.toISOString(),
-        absoluteExpiresAt: session.absoluteExpiresAt.toISOString(),
-        idleTtlSeconds: Math.max(0, Math.floor((session.expiresAt.getTime() - Date.now()) / 1000)),
-        absoluteTtlSeconds: Math.max(0, Math.floor((session.absoluteExpiresAt.getTime() - Date.now()) / 1000)),
+        idleExpiresAt: session.expiresAt,
+        absoluteExpiresAt: session.absoluteExpiresAt,
+        idleTtlSeconds: Math.max(0, Math.floor((new Date(session.expiresAt).getTime() - Date.now()) / 1000)),
+        absoluteTtlSeconds: Math.max(0, Math.floor((new Date(session.absoluteExpiresAt).getTime() - Date.now()) / 1000)),
         purpose: "playback_only",
         browserAuth: "HttpOnly path-scoped cookie",
         note: "The browser sends the HttpOnly cookie automatically for native media GET, HEAD and Range requests. The raw token is never returned in JSON.",
@@ -836,34 +840,34 @@ async function handle(request, response) {
       : null;
     if (renewPlaybackMatch) {
       const sessionId = decodeURIComponent(renewPlaybackMatch[1]);
-      const knownSession = playbackSessions.get(sessionId);
+      const knownSession = await accessRepository.getPlaybackSession(sessionId);
       if (knownSession) {
         auditContext.creatorId = knownSession.creatorId;
         auditContext.assetId = knownSession.assetId;
       }
       const actor = resolveActor(request);
-      const current = getActivePlaybackSession(sessionId, actor);
+      const current = await getActivePlaybackSession(sessionId, actor);
       auditContext.creatorId = current.creatorId;
       auditContext.assetId = current.assetId;
       const asset = assetById.get(current.assetId);
       if (!asset || asset.ownerId !== current.creatorId || asset.product !== "creator_library") {
-        current.state = "revoked";
+        await accessRepository.revokePlaybackSession({ sessionId, actorId: actor, now: new Date().toISOString() });
         throw new HttpError(404, "Creator Library video not found.");
       }
       refreshAssetLifecycle(asset);
       ensureAssetNotPublished(asset);
       authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
-      current.state = "rotated";
-      current.rotatedAt = new Date().toISOString();
-      const next = createPlaybackSession({ actor, creatorId: current.creatorId, assetId: current.assetId, absoluteExpiresAt: current.absoluteExpiresAt });
+      const next = buildPlaybackSession({ actor, creatorId: current.creatorId, assetId: current.assetId, absoluteExpiresAt: current.absoluteExpiresAt });
       const nextCookie = issuePlaybackCookie(next);
+      const rotation = await accessRepository.rotatePlaybackSession({ previousSessionId: sessionId, actorId: actor, replacement: next, now: new Date().toISOString() });
+      if (!rotation) throw new HttpError(409, "Playback session was already renewed, expired or revoked.");
       recordAccessAudit(auditContext, request, "allow", 200, "playback_session_renewed");
       return sendJson(response, 200, {
         sessionId: next.id, assetId: next.assetId, creatorId: next.creatorId,
         playbackPath: "/media/library/" + next.assetId + "/sessions/" + next.id,
-        idleExpiresAt: next.expiresAt.toISOString(), absoluteExpiresAt: next.absoluteExpiresAt.toISOString(),
-        idleTtlSeconds: Math.max(0, Math.floor((next.expiresAt.getTime() - Date.now()) / 1000)),
-        absoluteTtlSeconds: Math.max(0, Math.floor((next.absoluteExpiresAt.getTime() - Date.now()) / 1000)),
+        idleExpiresAt: next.expiresAt, absoluteExpiresAt: next.absoluteExpiresAt,
+        idleTtlSeconds: Math.max(0, Math.floor((new Date(next.expiresAt).getTime() - Date.now()) / 1000)),
+        absoluteTtlSeconds: Math.max(0, Math.floor((new Date(next.absoluteExpiresAt).getTime() - Date.now()) / 1000)),
         previousSessionInvalidated: true,
         browserAuth: "rotated HttpOnly path-scoped cookie",
       }, { "Set-Cookie": [clearPlaybackCookie(current), nextCookie.header] });
@@ -874,15 +878,14 @@ async function handle(request, response) {
       : null;
     if (revokePlaybackMatch) {
       const sessionId = decodeURIComponent(revokePlaybackMatch[1]);
-      const knownSession = playbackSessions.get(sessionId);
+      const knownSession = await accessRepository.getPlaybackSession(sessionId);
       if (knownSession) {
         auditContext.creatorId = knownSession.creatorId;
         auditContext.assetId = knownSession.assetId;
       }
       const actor = resolveActor(request);
-      const session = playbackSessions.get(sessionId);
-      if (!session || session.actorId !== actor) throw new HttpError(404, "Playback session not found.");
-      if (session.state === "active") { session.state = "revoked"; session.revokedAt = new Date().toISOString(); }
+      const session = await accessRepository.revokePlaybackSession({ sessionId, actorId: actor, now: new Date().toISOString() });
+      if (!session) throw new HttpError(404, "Playback session not found.");
       recordAccessAudit(auditContext, request, "allow", 200, "playback_session_revoked");
       return sendJson(response, 200, { sessionId, state: session.state, revokedAt: session.revokedAt || null },
         { "Set-Cookie": clearPlaybackCookie(session) });
@@ -919,11 +922,12 @@ async function handle(request, response) {
           throw new HttpError(409, "Expired or revoked membership cannot be reinstated.");
         }
         if (action === "suspend") {
+          await accessRepository.transitionMembership({ memberId, creatorId, status: "suspended", now: new Date(FIXED_NOW).toISOString() });
           membership.status = "suspended";
           membership.suspendedAt = new Date(FIXED_NOW);
-          revokePlaybackSessions({ actorId: memberId, creatorId });
           revokeDownloadGrants({ actorId: memberId, creatorId });
         } else {
+          await accessRepository.transitionMembership({ memberId, creatorId, status: "active", now: new Date(FIXED_NOW).toISOString() });
           membership.status = "active";
           membership.suspendedAt = null;
         }
@@ -943,9 +947,9 @@ async function handle(request, response) {
         if (actor !== creatorId) throw new HttpError(404, "Creator membership not found.");
         const membership = memberships.get(memberId + ":" + creatorId);
         if (!membership) throw new HttpError(404, "Membership not found.");
+        await accessRepository.transitionMembership({ memberId, creatorId, status: "revoked", now: new Date(FIXED_NOW).toISOString() });
         membership.status = "revoked";
         membership.revokedAt = new Date(FIXED_NOW);
-        revokePlaybackSessions({ actorId: memberId, creatorId });
         revokeDownloadGrants({ actorId: memberId, creatorId });
         membership.suspendedAt = null;
         return sendJson(response, 200, { creatorId, memberId, status: "revoked", revokedAt: membership.revokedAt });
@@ -1225,7 +1229,7 @@ async function handle(request, response) {
         auditContext.assetId = assetId;
         const asset = assetById.get(assetId);
         if (!asset || asset.product !== "creator_library") throw new HttpError(404, "Media not found.");
-        const session = getCookiePlaybackSession(request, sessionId, assetId);
+        const session = await getCookiePlaybackSession(request, sessionId, assetId);
         const actor = session.actorId;
         if (session.assetId !== assetId || session.purpose !== "playback") {
           throw new HttpError(403, "Playback session is not bound to this video.");
@@ -1235,9 +1239,7 @@ async function handle(request, response) {
         if (asset.ownerId !== session.creatorId) throw new HttpError(403, "Playback session creator binding is invalid.");
         auditContext.creatorId = session.creatorId;
         authorizeCreatorLibrary({ actor, asset, operation: "playback", now: FIXED_NOW });
-        const now = new Date();
-        session.lastActivityAt = now.toISOString();
-        session.expiresAt = new Date(Math.min(now.getTime() + PLAYBACK_SESSION_IDLE_TTL_MS, session.absoluteExpiresAt.getTime()));
+        // Session validation and idle-expiry advancement were performed atomically by the repository.
         await sendMedia(request, response, asset, { storage });
         recordAccessAudit(auditContext, request, "allow", request.headers.range ? 206 : 200, "playback_access_granted");
         return;
