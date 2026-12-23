@@ -69,8 +69,11 @@ try {
   });
   await page.waitForFunction(() => document.querySelector("video").currentTime > 0.25, null, { timeout: 10000 });
   await page.locator("video").evaluate(video => { video.pause(); video.currentTime = Math.min(6, video.duration - 1); });
-  await page.waitForFunction(() => Math.abs(document.querySelector("video").currentTime - Math.min(6, document.querySelector("video").duration - 1)) < 0.25, null, { timeout: 10000 });
-  await page.locator("video").evaluate(video => video.dispatchEvent(new Event("seeked")));
+  await page.waitForFunction(() => {
+    const video = document.querySelector("video");
+    const target = Math.min(6, video.duration - 1);
+    return !video.seeking && Math.abs(video.currentTime - target) < 0.25;
+  }, null, { timeout: 10000 });
   await page.waitForTimeout(300);
   assert.ok(mediaResponses.some(item => item.status === 200 || item.status === 206), "Expected a native media GET.");
   assert.ok(mediaResponses.some(item => item.status === 206), "Expected a native byte-range response.");
