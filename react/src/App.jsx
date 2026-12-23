@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useCommunityData } from './hooks/useCommunityData'
 import { useCommunityActions } from './hooks/useCommunityActions'
+import { useMediaCleanupQueue } from './hooks/useMediaCleanupQueue'
 import { useCommunityRealtime } from './hooks/useCommunityRealtime'
 import { useAuth } from './contexts/AuthContext'
-import { supabase } from './lib/supabase'
 import AuthPage from './pages/AuthPage'
 import PasswordRecoveryPage from './pages/PasswordRecoveryPage'
 import { AppHeader, SidebarNavigation, MobileNavigation, CommunitySectionHeader, ErrorBanner, VIEWS } from './components/AppNavigation'
@@ -13,10 +13,12 @@ import CommunityFeedPage from './pages/CommunityFeedPage'
 import MemberProfileModal from './components/MemberProfileModal'
 import PostComposerModal from './components/PostComposerModal'
 import ProfileSettingsModal from './components/ProfileSettingsModal'
+import SettingsPage from './pages/SettingsPage'
 
 export default function App() {
   const { user, profile, authReady, recoveryMode, clearRecoveryMode, signOut } = useAuth()
   useCommunityRealtime(user)
+  const { enqueueMediaCleanup } = useMediaCleanupQueue(user?.id)
   const location = useLocation()
   const navigate = useNavigate()
   const routeParts = location.pathname.split('/').filter(Boolean)
@@ -24,31 +26,91 @@ export default function App() {
   const profileRouteId = routeView === 'profile' ? routeParts[1] : null
   const profileOriginPath = profileRouteId ? location.state?.from || '/feed' : null
   const originView = profileOriginPath ? profileOriginPath.split('/').filter(Boolean)[0] : routeView
+  const isSettingsRoute = routeView === 'settings'
   const view = VIEWS.some(item => item.id === originView) ? originView : 'feed'
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const touchStart = useRef(null)
   const [swipeDirection, setSwipeDirection] = useState('')
+  const [freshnessNotice, setFreshnessNotice] = useState(false)
+  const lastFreshnessCheck = useRef(0)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250)
     return () => window.clearTimeout(timer)
   }, [search])
 
-  const { data: communityData, isLoading: loading, error: queryError, refetch: loadView, fetchNextPage, hasNextPage, isFetchingNextPage } = useCommunityData(user, view, debouncedSearch)
+  const {
+    data: communityData,
+    isLoading: loading,
+    error: queryError,
+    refreshFirstPage,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+  } = useCommunityData(isSettingsRoute ? null : user, view, debouncedSearch)
+
+  const handleLoadMore = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage()
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError])
+
+  const handleRefreshCommunity = useCallback(async () => {
+    if (isSettingsRoute) return
+    try {
+      await refreshFirstPage()
+      setFreshnessNotice(false)
+      lastFreshnessCheck.current = Date.now()
+    } catch (refreshError) {
+      setError(refreshError.message || 'Could not refresh the latest posts.')
+    }
+  }, [refreshFirstPage, isSettingsRoute])
+
+  useEffect(() => {
+    if (!user || isSettingsRoute) return undefined
+    function handleVisibilityChange() {
+      if (document.visibilityState !== 'visible') return
+      if (Date.now() - lastFreshnessCheck.current < 60_000) return
+      lastFreshnessCheck.current = Date.now()
+      const main = document.querySelector('.hn-main-content')
+      const nearTop = window.scrollY < 2 && (!main || main.scrollTop < 2)
+      if (nearTop) void handleRefreshCommunity()
+      else setFreshnessNotice(true)
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }, [user, isSettingsRoute, handleRefreshCommunity])
+
+  const handleRetryLoadMore = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false })
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage])
+
   const pages = communityData?.pages || []
-  const posts = pages.flatMap(page => page.posts || [])
-  const people = pages.flatMap(page => page.people || [])
-  const likedIds = new Set(pages.flatMap(page => page.likedIds || []))
-  const savedIds = new Set(pages.flatMap(page => page.savedIds || []))
-  const followingIds = new Set(pages.flatMap(page => page.followingIds || []))
+  const posts = useMemo(() => Array.from(new Map(pages.flatMap(page => page.posts || []).map(post => [post.id, post])).values()), [pages])
+  const people = useMemo(() => Array.from(new Map(pages.flatMap(page => page.people || []).map(person => [person.id, person])).values()), [pages])
+  const likedIds = useMemo(() => new Set(pages.flatMap(page => page.likedIds || [])), [pages])
+  const savedIds = useMemo(() => new Set(pages.flatMap(page => page.savedIds || [])), [pages])
+  const followingIds = useMemo(() => new Set(pages.flatMap(page => page.followingIds || [])), [pages])
   const [composerOpen, setComposerOpen] = useState(false)
   const [profileSettingsOpen, setProfileSettingsOpen] = useState(false)
   const [error, setError] = useState('')
-  const { toggleLike, toggleSave, boostPost, toggleFollow, editCaption, editBoostTarget, deletePost, updateCommentCount } = useCommunityActions({ user, view, likedIds, savedIds, followingIds, setError })
+  const { toggleLike, toggleSave, boostPost, toggleFollow, editCaption, editBoostTarget, deletePost, updateCommentCount } = useCommunityActions({
+    user, view, likedIds, savedIds, followingIds, setError, enqueueMediaCleanup,
+  })
 
   useEffect(() => {
-    if (!VIEWS.some(item => item.id === routeView) && !(routeView === 'profile' && profileRouteId)) {
+    if (!profileRouteId) return undefined
+    function handleProfileEscape(event) {
+      if (event.key !== 'Escape' || document.querySelector('[role="dialog"], .notification-panel')) return
+      event.preventDefault()
+      navigate(location.state?.from || `/${view}`, { replace: true })
+    }
+    document.addEventListener('keydown', handleProfileEscape)
+    return () => document.removeEventListener('keydown', handleProfileEscape)
+  }, [profileRouteId, location.state, view, navigate])
+
+  useEffect(() => {
+    if (!VIEWS.some(item => item.id === routeView) && routeView !== 'settings' && !(routeView === 'profile' && profileRouteId)) {
       navigate('/feed', { replace: true })
     }
   }, [routeView, profileRouteId, navigate])
@@ -86,7 +148,7 @@ export default function App() {
     if (!swipeDirection) return
     const timer = window.setTimeout(() => setSwipeDirection(''), 220)
     return () => window.clearTimeout(timer)
-  }, [view])
+  }, [view, swipeDirection])
 
   useEffect(() => {
     if (queryError) setError(queryError.message || 'Could not load this section.')
@@ -98,14 +160,14 @@ export default function App() {
     if (location.pathname !== path) navigate(path)
   }
 
-  function handleOpenProfile(id) {
+  const handleOpenProfile = useCallback((id) => {
     const profilePath = `/profile/${id}`
     if (location.pathname === profilePath) return
     const from = location.pathname.startsWith('/profile/')
       ? location.state?.from || '/feed'
       : location.pathname
     navigate(profilePath, { state: { from } })
-  }
+  }, [location.pathname, location.state, navigate])
 
   async function handleSignOut() {
     try {
@@ -127,18 +189,25 @@ export default function App() {
   const displayName = profile?.display_name || profile?.username || 'Member'
 
   return <div className="hn-app-shell">
-    <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onNavigateHome={() => handleNavigate('feed')} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={handleOpenProfile} />
+    <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onNavigateHome={() => handleNavigate('feed')} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={handleOpenProfile} onOpenSettings={() => handleNavigate('settings')} />
     <div className="hn-app-frame">
-      <SidebarNavigation profile={profile} displayName={displayName} view={view} onNavigate={handleNavigate} onOpenProfile={() => handleOpenProfile(user.id)} />
+      <SidebarNavigation profile={profile} displayName={displayName} view={isSettingsRoute ? 'settings' : view} onNavigate={handleNavigate} onOpenProfile={() => handleOpenProfile(user.id)} />
       <main className={`hn-main-content hn-swipe-page hn-swipe-${swipeDirection}`} onTouchStart={handlePageTouchStart} onTouchEnd={handlePageTouchEnd} onTouchCancel={() => { touchStart.current = null }}>
-        {profileRouteId ? <MemberProfileModal memberId={profileRouteId} viewerId={user.id} onClose={() => navigate(location.state?.from || `/${view}`, { replace: true })} /> : <>
-        <CommunitySectionHeader view={view} loading={loading} onRefresh={() => loadView()} />
-        <ErrorBanner message={error} onDismiss={() => setError('')} />
-        {view === 'discover' ? <DiscoverPage people={people} posts={posts} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} onOpenProfile={handleOpenProfile} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={() => fetchNextPage()} /> : <CommunityFeedPage view={view} posts={posts} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onOpenProfile={handleOpenProfile} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={() => fetchNextPage()} />}
-        {loading && <p className="loading-note">Loading {VIEWS.find(item => item.id === view)?.label.toLowerCase()}…</p>}
-        </>}
+        {profileRouteId
+          ? <MemberProfileModal memberId={profileRouteId} viewerId={user.id} onOpenProfile={handleOpenProfile} onClose={() => navigate(location.state?.from || `/${view}`, { replace: true })} />
+          : isSettingsRoute
+            ? <SettingsPage profile={profile} displayName={displayName} onEditProfile={() => setProfileSettingsOpen(true)} onSignOut={handleSignOut} />
+            : <>
+                {freshnessNotice && <div className="hn-freshness-notice"><span>New activity may be available.</span><button type="button" onClick={handleRefreshCommunity}>Refresh feed</button></div>}
+                <CommunitySectionHeader view={view} loading={loading} onRefresh={handleRefreshCommunity} />
+                <ErrorBanner message={error} onDismiss={() => setError('')} />
+                {view === 'discover'
+                  ? <DiscoverPage people={people} posts={posts} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} onOpenProfile={handleOpenProfile} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} loadMoreError={isFetchNextPageError} onLoadMore={handleLoadMore} onRetryLoadMore={handleRetryLoadMore} />
+                  : <CommunityFeedPage view={view} posts={posts} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onOpenProfile={handleOpenProfile} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} onLoadMore={handleLoadMore} onRetryLoadMore={handleRetryLoadMore} />}
+                {loading && <p className="loading-note">Loading {VIEWS.find(item => item.id === view)?.label.toLowerCase()}…</p>}
+              </>}
       </main>
-      <MobileNavigation view={view} onNavigate={handleNavigate} onCreatePost={() => setComposerOpen(true)} />
+      <MobileNavigation view={isSettingsRoute ? 'settings' : view} onNavigate={handleNavigate} onCreatePost={() => setComposerOpen(true)} />
     </div>
     {composerOpen && <PostComposerModal userId={user.id} onClose={() => setComposerOpen(false)} />}
     {profileSettingsOpen && <ProfileSettingsModal onClose={() => setProfileSettingsOpen(false)} />}

@@ -1,14 +1,52 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { usePostComments, useAddPostComment, useDeletePostComment } from '../hooks/usePostComments'
 import PhotoViewer from './PhotoViewer'
 import PostManagementDialog from './PostManagementDialog'
 
-export function Avatar({ url, name = 'Member', large = false }) {
-  return <div className={large ? 'avatar avatar-large' : 'avatar'}>
-    {url ? <img src={url} alt="" /> : (name.trim().slice(0, 1).toUpperCase() || 'H')}
-  </div>
+function getAvatarDeliveryUrl(url, size) {
+  if (!url) return ''
+  try {
+    const parsed = new URL(url)
+    const marker = '/storage/v1/object/public/profile-avatars/'
+    const position = parsed.pathname.indexOf(marker)
+    // Only transform known public profile-avatar objects. External and signed
+    // URLs are left untouched so their existing access signatures remain valid.
+    if (position < 0) return url
+    const objectPath = parsed.pathname.slice(position + marker.length)
+    if (!objectPath) return url
+    parsed.pathname = parsed.pathname.slice(0, position) +
+      '/storage/v1/render/image/public/profile-avatars/' + objectPath
+    parsed.search = ''
+    parsed.searchParams.set('width', String(size))
+    parsed.searchParams.set('height', String(size))
+    parsed.searchParams.set('resize', 'cover')
+    parsed.searchParams.set('quality', '72')
+    return parsed.toString()
+  } catch {
+    return url
+  }
 }
+
+export const Avatar = memo(function Avatar({ url, name = 'Member', large = false }) {
+  const [useOriginal, setUseOriginal] = useState(false)
+  useEffect(() => setUseOriginal(false), [url])
+  const size = large ? 192 : 96
+  const optimizedUrl = useOriginal ? url : getAvatarDeliveryUrl(url, size)
+  return <div className={large ? 'avatar avatar-large' : 'avatar'}>
+    {url ? <img
+      src={optimizedUrl}
+      alt=""
+      width={size}
+      height={size}
+      loading="lazy"
+      decoding="async"
+      onError={() => {
+        if (!useOriginal && optimizedUrl !== url) setUseOriginal(true)
+      }}
+    /> : (name.trim().slice(0, 1).toUpperCase() || 'H')}
+  </div>
+})
 
 async function edge(name, body) {
   const { data: { session } } = await supabase.auth.getSession()
@@ -27,10 +65,76 @@ async function edge(name, body) {
   return payload
 }
 
+// Signed media links last 120 seconds at the edge function. Keep them in memory
+// for slightly less than that, and share in-flight requests between post cards.
+const signedMediaCache = new Map()
+const pendingMediaRequests = new Map()
+const MEDIA_CACHE_LIMIT = 200
+const MEDIA_EXPIRY_SAFETY_MS = 15_000
 
-export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile, onEditCaption, onEditBoostTarget, onDeletePost }) {
+function invalidateSignedMediaUrl(mediaId, userId) {
+  signedMediaCache.delete(`${userId}:${mediaId}`)
+}
+
+async function getSignedMediaUrl(mediaId, userId, forceRefresh = false) {
+  const cacheKey = `${userId}:${mediaId}`
+  const cached = signedMediaCache.get(cacheKey)
+
+  if (forceRefresh) {
+    signedMediaCache.delete(cacheKey)
+  } else if (cached && cached.expiresAt > Date.now()) {
+    // Refresh insertion order so frequently revisited media stays in the small cache.
+    signedMediaCache.delete(cacheKey)
+    signedMediaCache.set(cacheKey, cached)
+    return cached.urls
+  } else if (cached) {
+    signedMediaCache.delete(cacheKey)
+  }
+
+  if (!forceRefresh && pendingMediaRequests.has(cacheKey)) {
+    return pendingMediaRequests.get(cacheKey)
+  }
+
+  const request = edge('media-url', { media_id: mediaId }).then(result => {
+    if (!result?.signed_url) throw new Error('The media link could not be created.')
+    const urls = { full: result.signed_url, thumbnail: result.thumbnail_url || null }
+    const lifetime = Math.max(0, (Number(result.expires_in) || 120) * 1000 - MEDIA_EXPIRY_SAFETY_MS)
+    if (lifetime > 0) {
+      signedMediaCache.set(cacheKey, { urls, expiresAt: Date.now() + lifetime })
+      while (signedMediaCache.size > MEDIA_CACHE_LIMIT) {
+        signedMediaCache.delete(signedMediaCache.keys().next().value)
+      }
+    }
+    return urls
+  }).finally(() => {
+    if (pendingMediaRequests.get(cacheKey) === request) pendingMediaRequests.delete(cacheKey)
+  })
+
+  pendingMediaRequests.set(cacheKey, request)
+  return request
+}
+
+
+const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, saved, onToggleLike, onToggleSave, onBoost, onCommentCountChange, onOpenProfile, onEditCaption, onEditBoostTarget, onDeletePost }) {
+  const cardRef = useRef(null)
+  const [mediaNearViewport, setMediaNearViewport] = useState(false)
   const [imageUrl, setImageUrl] = useState('')
+  const [thumbnailUrl, setThumbnailUrl] = useState('')
   const [imageError, setImageError] = useState('')
+  const [thumbnailLoaded, setThumbnailLoaded] = useState(false)
+  const [imageLoaded, setImageLoaded] = useState(false)
+  const mediaRetryRef = useRef(0)
+  useEffect(() => {
+    setThumbnailLoaded(false)
+  }, [thumbnailUrl])
+  useEffect(() => {
+    mediaRetryRef.current = 0
+    setImageUrl('')
+    setThumbnailUrl('')
+    setImageError('')
+    setThumbnailLoaded(false)
+    setImageLoaded(false)
+  }, [post.media_id])
   const [busyActions, setBusyActions] = useState({})
   const setActionBusy = (key, value) => setBusyActions(current => ({ ...current, [key]: value }))
   const isBusy = key => Boolean(busyActions[key])
@@ -48,22 +152,41 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
   const locked = post.visibility === 'locked' && !unlocked
 
   useEffect(() => {
+    const node = cardRef.current
+    if (!node || locked || !post.media_id || mediaNearViewport) return undefined
+    if (!('IntersectionObserver' in window)) {
+      setMediaNearViewport(true)
+      return undefined
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setMediaNearViewport(true)
+        observer.disconnect()
+      }
+    }, { rootMargin: '700px 0px' })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [post.id, post.media_id, locked, mediaNearViewport])
+
+  useEffect(() => {
     let cancelled = false
-    if (locked || !post.media_id) return undefined
-    edge('media-url', { media_id: post.media_id })
-      .then(result => { if (!cancelled) setImageUrl(result.signed_url) })
+    if (locked || !post.media_id || !mediaNearViewport) return undefined
+    setImageError('')
+    setImageLoaded(false)
+    getSignedMediaUrl(post.media_id, currentUserId)
+      .then(urls => { if (!cancelled) { setImageUrl(urls.full); setThumbnailUrl(urls.thumbnail || '') } })
       .catch(error => { if (!cancelled) setImageError(error.message || 'Media is unavailable.') })
     return () => { cancelled = true }
-  }, [post.id, post.media_id, locked])
+  }, [post.id, post.media_id, locked, mediaNearViewport])
 
   const commentsQuery = usePostComments(post.id, commentsOpen)
-  const comments = commentsQuery.data || []
+  const comments = commentsQuery.data?.items || []
   const commentsLoading = commentsQuery.isLoading
   const addComment = useAddPostComment(post.id, currentUserId)
   const removeComment = useDeletePostComment(post.id, currentUserId)
 
   useEffect(() => {
-    if (commentsQuery.data) onCommentCountChange(post.id, commentsQuery.data.length)
+    if (commentsQuery.data) onCommentCountChange(post.id, commentsQuery.data.totalCount)
   }, [commentsQuery.data, post.id])
 
   function openManagementDialog(mode) {
@@ -116,7 +239,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
 
   const progress = unlocked ? 100 : Math.min(100, Math.round((total / target) * 100))
 
-  return <article className="post-card">
+  return <article ref={cardRef} className="post-card">
     <header className="post-header">
       <button type="button" className="post-profile-trigger" onClick={() => onOpenProfile?.(post.owner_id)} aria-label={`Open ${ownerName}'s profile`}>
         <Avatar url={post.avatar_url} name={ownerName} />
@@ -143,8 +266,30 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
         <strong>Something special is waiting</strong>
         <span>{total.toLocaleString()} of {target.toLocaleString()} boosts</span>
         <span className="locked-hint">Help unlock this moment for everyone</span>
-      </div> : imageUrl ? <img className="post-image post-image-expandable" src={imageUrl} alt="Open shared moment" role="button" tabIndex={0} onError={() => { setImageError('This image could not be loaded.'); setImageUrl('') }} onClick={() => setViewerOpen(true)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewerOpen(true) } }} /> :
-        <div className={imageError ? 'media-message media-error' : 'media-message'}>{imageError || <><span className="media-spinner" />Loading moment…</>}</div>}
+      </div> : <>
+        {!thumbnailLoaded && !imageLoaded && <div className={imageError ? 'media-message media-error' : 'media-message post-media-placeholder'}>{imageError || <><span className="media-spinner" />Loading moment…</>}</div>}
+        {thumbnailUrl && <img className={thumbnailLoaded ? "post-image post-image-thumbnail is-loaded" : "post-image post-image-thumbnail"} src={thumbnailUrl} alt="" aria-hidden="true" loading="lazy" decoding="async" onLoad={() => setThumbnailLoaded(true)} onError={() => { setThumbnailUrl(''); if (!imageUrl) setImageError('This image could not be loaded.') }} />}
+        {imageUrl && <img className={imageLoaded ? 'post-image post-image-expandable is-loaded' : 'post-image post-image-expandable'} src={imageUrl} alt="Open shared moment" loading="lazy" decoding="async" role="button" tabIndex={0} onLoad={() => setImageLoaded(true)} onError={async () => {
+          setImageLoaded(false)
+          if (mediaRetryRef.current > 0) {
+            setImageError('This image could not be loaded.')
+            setImageUrl('')
+            if (!thumbnailLoaded) setThumbnailUrl('')
+            return
+          }
+          mediaRetryRef.current += 1
+          invalidateSignedMediaUrl(post.media_id, currentUserId)
+          setImageUrl('')
+          setImageError('')
+          try {
+            const refreshedUrls = await getSignedMediaUrl(post.media_id, currentUserId, true)
+            setImageUrl(refreshedUrls.full)
+            setThumbnailUrl(refreshedUrls.thumbnail || '')
+          } catch (error) {
+            setImageError(error.message || 'Media is unavailable.')
+          }
+        }} onClick={() => setViewerOpen(true)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewerOpen(true) } }} />}
+      </>}
     </div>
     {post.caption && <p className="post-caption">{post.caption}</p>}
     {viewerOpen && imageUrl && <PhotoViewer imageUrl={imageUrl} mediaId={post.media_id} postId={post.id} caption={post.caption} onClose={() => setViewerOpen(false)} />}
@@ -181,6 +326,7 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
         {commentsLoading && <p className="comment-status">Loading comments…</p>}
         {commentsQuery.isError && <p className="comment-status">{commentsQuery.error.message || 'Could not load comments.'}</p>}
         {!commentsLoading && !commentsQuery.isError && comments.length === 0 && <p className="comment-status">No comments yet. Start the conversation.</p>}
+        {commentsQuery.data?.totalCount > comments.length && <p className="comment-status">Showing the latest {comments.length} of {commentsQuery.data.totalCount.toLocaleString()} comments.</p>}
         {comments.map(comment => {
           const name = comment.profile.display_name || comment.profile.username || 'Member'
           return <div className="comment-row" key={comment.id}>
@@ -197,7 +343,22 @@ export function PostCard({ post, currentUserId, liked, saved, onToggleLike, onTo
       {commentStatus && <p className="comment-status">{commentStatus}</p>}
     </section>}
   </article>
-}
+}, (previous, next) =>
+  previous.post === next.post &&
+  previous.currentUserId === next.currentUserId &&
+  previous.liked === next.liked &&
+  previous.saved === next.saved &&
+  previous.onToggleLike === next.onToggleLike &&
+  previous.onToggleSave === next.onToggleSave &&
+  previous.onBoost === next.onBoost &&
+  previous.onCommentCountChange === next.onCommentCountChange &&
+  previous.onOpenProfile === next.onOpenProfile &&
+  previous.onEditCaption === next.onEditCaption &&
+  previous.onEditBoostTarget === next.onEditBoostTarget &&
+  previous.onDeletePost === next.onDeletePost
+)
+
+export const PostCard = PostCardComponent
 
 export function EmptyState({ title, children }) {
   return <div className="empty-state">

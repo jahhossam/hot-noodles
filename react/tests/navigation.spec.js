@@ -128,6 +128,27 @@ async function mockBackend(page) {
   })
 }
 
+
+async function expectMemberProfileVisible(page, expectedName = 'Maya', requireFollowButton = true) {
+  const diagnostics = []
+  page.on('pageerror', error => diagnostics.push('pageerror: ' + error.message))
+  page.on('console', message => {
+    if (message.type() === 'error') diagnostics.push('console: ' + message.text())
+  })
+  page.on('requestfailed', request => diagnostics.push('requestfailed: ' + request.method() + ' ' + request.url() + ' — ' + (request.failure()?.errorText || 'unknown')))
+  page.on('response', response => {
+    if (response.url().includes('/rest/v1/') && response.status() >= 400) diagnostics.push('API ' + response.status() + ': ' + response.url())
+  })
+  try {
+    await expect(page.locator('.member-profile-page')).toBeVisible()
+    await expect(page.locator('.member-profile-identity')).toContainText(expectedName)
+    if (requireFollowButton) await expect(page.locator('.member-follow-button')).toBeVisible()
+  } catch (error) {
+    const body = await page.locator('body').innerText().catch(() => '[body unavailable]')
+    throw new Error(['Member profile did not render.', 'URL: ' + page.url(), 'Diagnostics: ' + (diagnostics.join(' | ') || 'none captured'), 'Body: ' + body.slice(0, 2500), 'Original: ' + error.message].join('\\n'))
+  }
+}
+
 async function signIn(page) {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Your moments, your people.' })).toBeVisible()
@@ -220,7 +241,7 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
   await expect(page.getByText('A sample community moment')).toBeVisible()
   await page.getByRole('button', { name: "Open Maya's profile" }).first().click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
-  await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
+  await expectMemberProfileVisible(page)
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/discover')
 
@@ -232,7 +253,7 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
   await expect(page.getByRole('button', { name: "Open Maya's profile" })).toBeVisible()
   await page.getByRole('button', { name: "Open Maya's profile" }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
-  await expect(page.locator('.member-follow-button')).toHaveText('Following')
+  await expect(page.locator('.member-follow-button')).toHaveText('Following · Unfollow')
   await page.locator('.member-follow-button').click()
   await expect(page.locator('.member-follow-button')).toHaveText('Follow')
   await page.getByRole('button', { name: 'Back to community' }).click()
@@ -271,7 +292,7 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
 
   await page.getByRole('button', { name: "Open Test User's profile" }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + USER_ID)
-  await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
+  await expectMemberProfileVisible(page, 'Test User', false)
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
 
@@ -326,7 +347,7 @@ test('direct routes and unknown routes recover without leaving a blank page', as
   await expect(page.getByRole('heading', { name: 'Your feed' })).toBeVisible()
 
   await page.goto('/#/profile/' + MEMBER_ID)
-  await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
+  await expectMemberProfileVisible(page)
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
 
@@ -374,9 +395,9 @@ test('mobile: bottom navigation, safe swipe paging, profile return, and viewport
 
   await page.getByRole('button', { name: "Open Maya's profile" }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
-  await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
+  await expectMemberProfileVisible(page)
   await expectNoHorizontalOverflow(page)
-  await dispatchSwipe(page, '.member-profile-dialog-header', 'left')
+  await dispatchSwipe(page, '.member-profile-page', 'left')
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
