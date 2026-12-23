@@ -174,6 +174,12 @@ Specify one tap = one accepted boost unit, tap eligibility, token/free contribut
 ### Phase 4 actions
 Expand profile capability after core navigation and interaction paths are consistent.
 
+### Planned profile additions
+- **Gallery collections:** profile owners can create named collections from their existing published photo posts, choose a cover, order collections/posts, and manage membership. Collections are a profile-gallery organization feature only; they do not create shared spaces, groups or chatrooms.
+- **Icon-only social links:** owners can attach supported TikTok, WhatsApp, Telegram, Instagram and other approved service links. The public profile renders only recognizable app icons as functional tap targets—no visible service name, handle or URL text. Icons need accessible names for assistive technology, validated destinations, app/deep-link handling with safe web fallback, and privacy-aware visibility.
+- **Private creator video library:** a distinct profile section titled **Download my private videos** displays thumbnails first and fetches the selected long video only when opened. Playback/download access is restricted to the creator and currently entitled exclusive members, not all followers. A creator-controlled download permission is enforced server-side. Telegram private-channel storage is the requested option to evaluate, not an approved architecture: keep bot credentials and Telegram file references server-side, validate long-video streaming/seek/file-size limits, and use a protected delivery gateway. Membership entitlements, billing lifecycle, revocation, privacy, moderation and storage/deletion rules must be specified before implementation.
+- The private video library is persistent media and must remain separate from the ephemeral View Once status system. Neither feature may put video cards or autoplay into ordinary photo feeds.
+
 ## 8. Composer and post management journey
 
 ### Current path
