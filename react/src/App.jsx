@@ -134,14 +134,14 @@ export default function App() {
     if (location.pathname !== path) navigate(path)
   }
 
-  function handleOpenProfile(id) {
+  const handleOpenProfile = useCallback((id) => {
     const profilePath = `/profile/${id}`
     if (location.pathname === profilePath) return
     const from = location.pathname.startsWith('/profile/')
       ? location.state?.from || '/feed'
       : location.pathname
     navigate(profilePath, { state: { from } })
-  }
+  }, [location.pathname, location.state, navigate])
 
   async function handleSignOut() {
     try {
