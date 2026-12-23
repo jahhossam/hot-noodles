@@ -238,7 +238,13 @@ begin
     ) or exists (
       select 1 from public.media_objects mo
       where mo.owner_id = p_user_id
-        and mo.storage_provider is distinct from 'supabase'
+        and (
+          mo.storage_provider is distinct from 'supabase'
+          or mo.bucket_name is distinct from 'private-media'
+          or mo.object_key is null
+          or left(mo.object_key, length(p_user_id::text) + 1) <> p_user_id::text || '/'
+          or position('..' in mo.object_key) > 0
+        )
     ) then
       raise exception 'Account uses an external media storage provider that cannot currently be deleted automatically'
         using errcode = '0A000';
