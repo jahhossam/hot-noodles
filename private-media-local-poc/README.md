@@ -282,7 +282,9 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 - `GET /api/creators/:creatorId/access-audit` (creator-owner only; paginated access decisions)
 - `POST /api/creators/:creatorId/library/:assetId/reports` (signed-in user; private report submission)
 - `GET /api/reports/:reportId` (reporter-only status)
-- `GET /api/moderation/creator-library/pending` (moderator-only pre-publication queue)\n- `POST /api/moderation/creator-library/:assetId/review` (moderator-only approval/rejection)\n- `GET /api/moderation/reports` (moderator-only queue)
+- `GET /api/moderation/creator-library/pending` (moderator-only pre-publication queue)
+- `POST /api/moderation/creator-library/:assetId/review` (moderator-only approval/rejection)
+- `GET /api/moderation/reports` (moderator-only queue)
 - `GET /api/moderation/reports/:reportId` (moderator-only detail)
 - `POST /api/moderation/reports/:reportId/review` (moderator-only review)
 - `GET|HEAD /media/library/:assetId/thumbnail` (active member or owner only)
@@ -320,15 +322,15 @@ curl -H 'X-Demo-User: moderator-1' http://localhost:4179/api/moderation/creator-
 
 Approve an item:
 ```sh
-curl -X POST -H 'X-Demo-User: moderator-1' -H 'Content-Type: application/json' \\
-  -d '{"decision":"approved","note":"Reviewed in the local mock."}' \\
+curl -X POST -H 'X-Demo-User: moderator-1' -H 'Content-Type: application/json' \
+  -d '{"decision":"approved","note":"Reviewed in the local mock."}' \
   http://localhost:4179/api/moderation/creator-library/<asset-id>/review
 ```
 
 Reject an item:
 ```sh
-curl -X POST -H 'X-Demo-User: moderator-1' -H 'Content-Type: application/json' \\
-  -d '{"decision":"rejected","note":"Requires further review."}' \\
+curl -X POST -H 'X-Demo-User: moderator-1' -H 'Content-Type: application/json' \
+  -d '{"decision":"rejected","note":"Requires further review."}' \
   http://localhost:4179/api/moderation/creator-library/<asset-id>/review
 ```
 
