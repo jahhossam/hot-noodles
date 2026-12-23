@@ -111,7 +111,7 @@
 .hn-icon-button:focus-visible,
 .hn-create-button:focus-visible,
 .hn-brand:focus-visible,
-.hn-account-button:focus-visible,
+.hn-account-button:focus-visible,\n.hn-mobile-account-trigger:focus-visible,
 .hn-nav-item:focus-visible,
 .hn-mobile-nav-item:focus-visible,
 .hn-mobile-create:focus-visible {
@@ -142,6 +142,66 @@
 
 .hn-account-button:hover { background: var(--hn-surface-subtle); }
 .hn-account-button .avatar { width: 34px; height: 34px; flex-basis: 34px; }
+
+.hn-mobile-account-menu { display: none; position: relative; }
+.hn-mobile-account-trigger {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  padding: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+.hn-mobile-account-trigger .avatar { width: 32px; height: 32px; }
+.hn-mobile-account-trigger:hover { background: var(--hn-surface-subtle); }
+.hn-mobile-account-trigger:focus-visible {
+  outline: 3px solid rgb(241 91 69 / 30%);
+  outline-offset: 2px;
+}
+.hn-account-menu-panel {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 9px);
+  right: 0;
+  width: min(232px, calc(100vw - 24px));
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--hn-border);
+  border-radius: 16px;
+  padding: 8px;
+  background: var(--hn-surface);
+  box-shadow: var(--hn-shadow-lg);
+}
+.hn-account-menu-identity {
+  display: grid;
+  gap: 3px;
+  padding: 9px 10px 11px;
+  border-bottom: 1px solid var(--hn-border);
+  margin-bottom: 3px;
+}
+.hn-account-menu-identity strong { color: var(--hn-text-primary); font-size: 13px; }
+.hn-account-menu-identity span { color: var(--hn-text-muted); font-size: 11px; }
+.hn-account-menu-panel > button {
+  width: 100%;
+  min-height: 42px;
+  border: 0;
+  border-radius: 10px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--hn-text-primary);
+  font: 600 13px/1.2 var(--hn-font-body);
+  text-align: left;
+  cursor: pointer;
+}
+.hn-account-menu-panel > button:hover { background: var(--hn-surface-subtle); }
+.hn-account-menu-panel > button.is-danger { color: #c43d36; }
+.hn-account-menu-panel > button:focus-visible {
+  outline: 2px solid rgb(241 91 69 / 45%);
+  outline-offset: -2px;
+}
 
 .hn-app-frame {
   width: min(100% - 48px, 1180px);
