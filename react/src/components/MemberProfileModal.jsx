@@ -89,6 +89,16 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
     },
     staleTime: 10_000,
   })
+  const likesCountQuery = useQuery({
+    queryKey: ['profile-viewer-like-count', activePostId],
+    enabled: Boolean(activePostId),
+    queryFn: async () => {
+      const { count, error: countError } = await supabase.from('likes').select('id', { count: 'exact', head: true }).eq('post_id', activePostId)
+      if (countError) throw countError
+      return count || 0
+    },
+    staleTime: 10_000,
+  })
   const likeMutation = useMutation({
     mutationFn: async () => {
       if (!activePostId) return
@@ -362,7 +372,7 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
       {selectedMoment && <PhotoViewer imageUrl={selectedMoment.imageUrl} mediaId={selectedMoment.moment.media_id} postId={selectedMoment.moment.id} caption={selectedMoment.moment.caption} currentIndex={moments.findIndex(item => item.id === selectedMoment.moment.id)} totalCount={moments.length} onPrevious={() => moveMomentViewer(-1)} onNext={() => moveMomentViewer(1)} navigationDisabled={viewerLoading} navigationError={viewerError} onClose={() => { setSelectedMoment(null); setViewerError(''); setViewerActionMessage('') }} footer={<div className="photo-viewer-social">
           <div className="photo-viewer-actions">
             <button type="button" className={likedQuery.data ? 'is-liked' : ''} onClick={() => likeMutation.mutate()} disabled={likedQuery.isLoading || likeMutation.isPending} aria-pressed={Boolean(likedQuery.data)}>♥ {likedQuery.data ? 'Liked' : 'Like'}</button>
-            <span>{Number(selectedMoment.moment.like_count || 0).toLocaleString()} likes</span>
+            <span>{Number(likesCountQuery.data || 0).toLocaleString()} likes</span>
             <button type="button" onClick={() => boostMutation.mutate()} disabled={boostMutation.isPending}>⚡ {boostMutation.isPending ? 'Boosting…' : 'Boost'}</button>
             <span>{Number(selectedMoment.moment.boost_total || 0).toLocaleString()} boosts</span>
           </div>
