@@ -192,7 +192,7 @@ test("playback is session-bound, supports Range, and suspension revokes future d
   assert.equal(renewed.response.status, 200);
   assert.equal(renewed.data.previousSessionInvalidated, true);
   const renewalCookies = renewed.response.headers.getSetCookie();
-  const renewedCookie = renewalCookies.find(value => value.startsWith("hn_playback="));
+  const renewedCookie = renewalCookies.find(value => value.startsWith("hn_playback=") && !value.startsWith("hn_playback=;"));
   assert.ok(renewedCookie);
   assert.ok(renewalCookies.some(value => value.includes("Max-Age=0") && value.includes("Path=" + path)));
   const oldSession = await request(path, { cookie });
