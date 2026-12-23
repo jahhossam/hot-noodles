@@ -18,8 +18,8 @@ create index if not exists profile_social_links_profile_order
   on public.profile_social_links(profile_id, position);
 
 alter table public.profile_social_links enable row level security;
+revoke all on table public.profile_social_links from anon, authenticated;
 grant select on public.profile_social_links to anon, authenticated;
-revoke insert, update, delete on public.profile_social_links from anon, authenticated;
 
 drop policy if exists "Profile social links follow profile visibility" on public.profile_social_links;
 create policy "Profile social links follow profile visibility"
