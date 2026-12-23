@@ -27,6 +27,33 @@ Keep the product rules separate from the transcoder implementation.
 
 This document defines the Creator Library processing pipeline. Shared worker primitives may later be reused for View Once, but View Once's expiry, claim, completion, capture and no-download rules must not be merged with membership entitlements.
 
+### Provisional Creator Library PoC media profile
+
+To avoid leaving the first technical experiment blocked on arbitrary values, use this **temporary PoC profile** for synthetic/sample media only. It is not a permanent product policy and must be reviewed against actual creator use before production.
+
+| Parameter | Provisional PoC limit |
+|---|---:|
+| Maximum source duration | 900 seconds (15 minutes) |
+| Maximum uploaded source size | 300 MiB |
+| Maximum accepted source dimensions | 1920 × 1080 (portrait or landscape) |
+| Maximum source frame rate | 60 fps |
+| Output video | MP4, H.264/AVC, 8-bit yuv420p, maximum 1280 × 720 landscape or 720 × 1280 portrait |
+| Output frame rate | 30 fps constant |
+| Target video bitrate | 1.8 Mbps, capped at 2.2 Mbps |
+| Output audio | AAC-LC, mono/stereo, 96 kbps target |
+| Output container | MP4 with fast-start metadata |
+| Maximum verified output size | 220 MiB |
+
+Rules:
+- Preserve aspect ratio and orientation; never upscale. Fit within the maximum output canvas and pad only if the chosen player profile requires fixed dimensions.
+- Reject unsupported codecs, excessive dimensions/frame rate, multiple unexpected streams and files exceeding either source limit. Do not silently accept a client-declared duration.
+- Normalize variable-frame-rate input to the fixed output frame rate. Strip location/device metadata.
+- The output-size ceiling is a hard verification gate; if the transcode exceeds it, retry once with a documented lower bitrate profile, then fail closed.
+- These settings are intended to establish a first mobile playback baseline, not promise smooth playback on every Ugandan network or device. Measure startup, seeking and rebuffering on real devices before changing the profile.
+- View Once remains separately capped at 10 seconds and must not inherit the Creator Library limits or entitlement model.
+
+
+
 ## 3. Trust boundaries and storage layout
 
 Use private Supabase Storage buckets dedicated to each product. Do not reuse the existing image-only `private-media` bucket. Keep bucket names, object keys, service credentials and provider URLs server-side.
