@@ -58,7 +58,7 @@ The lock-aware media functions must be live before the account-deletion endpoint
 
 ## 4. Failure handling and rollback
 
-- If any of the four migrations fails, stop. Do not deploy any deletion functions or expose the UI.
+- If any of the three required migrations fails, stop. Do not deploy any deletion functions or expose the UI.
 - If either media-function deployment fails, do not deploy `account-delete` and do not release the UI.
 - If `account-delete` deployment or verification fails, keep the UI unreleased.
 - Never manually remove a deletion lock to make an account usable without first reconciling any partial Storage/database cleanup.
