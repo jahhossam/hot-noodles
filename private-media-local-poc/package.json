@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test",
-    "fixtures:media": "bash scripts/generate-media-fixtures.sh"
+    "fixtures:media": "bash scripts/generate-media-fixtures.sh",
+    "fixtures:normalize": "bash scripts/normalize-media-fixtures.sh"
   }
 }
