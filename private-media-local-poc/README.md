@@ -127,7 +127,7 @@ Non-members, expired members and suspended members are denied the catalogue and 
 
 ## Creator membership lifecycle
 
-Membership is scoped to one creator and is independent of following. Fixtures include active, expired and suspended memberships. Expiry is evaluated against the fixed mock clock; expired and revoked memberships cannot be reinstated. A creator can suspend, reinstate or revoke an existing member relationship. Suspension blocks new playback and download requests immediately; reinstatement restores access only if the membership has not expired or been revoked. Revocation is terminal in this mock.
+Membership is scoped to one creator and is independent of following. Fixtures include active, expired and suspended memberships. Expiry is evaluated against the fixed mock clock; expired and revoked memberships cannot be reinstated. A creator can suspend, reinstate or revoke an existing member relationship. Suspension blocks new playback and download requests immediately and invalidates the member's existing playback sessions; reinstatement restores entitlement only if the membership has not expired or been revoked, and requires a fresh playback session. Revocation is terminal and invalidates existing playback sessions.
 
 Check a member's own membership status:
 
