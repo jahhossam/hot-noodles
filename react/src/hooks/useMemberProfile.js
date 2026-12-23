@@ -29,6 +29,40 @@ async function loadMemberProfile(viewerId, memberId) {
   }
   const isFollowing = ownProfile || Boolean(follow.data)
   const hasPrivateAccess = ownProfile || !profile.is_private || isFollowing
+  const collectionsQuery = hasPrivateAccess
+    ? await supabase.from('profile_collections')
+      .select('id,profile_id,name,description,cover_post_id,position,created_at')
+      .eq('profile_id', memberId).order('position', { ascending: true })
+    : { data: [], error: null }
+  if (collectionsQuery.error) throw collectionsQuery.error
+  const collectionRows = collectionsQuery.data || []
+  let collections = []
+  if (collectionRows.length) {
+    const { data: collectionLinks, error: collectionLinksError } = await supabase
+      .from('profile_collection_posts')
+      .select('collection_id,post_id,position')
+      .in('collection_id', collectionRows.map(collection => collection.id))
+      .order('position', { ascending: true })
+    if (collectionLinksError) throw collectionLinksError
+    const postIds = [...new Set((collectionLinks || []).map(link => link.post_id))]
+    let collectionMoments = []
+    if (postIds.length) {
+      const { data: posts, error: postsError } = await supabase.from('post_feed')
+        .select('id,media_id,caption,visibility,boost_total,boost_threshold,image_unlocked_at,published_at,created_at,owner_boosts_received')
+        .in('id', postIds)
+      if (postsError) throw postsError
+      collectionMoments = posts || []
+    }
+    const postsById = new Map(collectionMoments.map(moment => [moment.id, moment]))
+    collections = collectionRows.map(collection => ({
+      ...collection,
+      moments: (collectionLinks || [])
+        .filter(link => link.collection_id === collection.id)
+        .sort((a, b) => a.position - b.position)
+        .map(link => postsById.get(link.post_id) ? { ...postsById.get(link.post_id), collection_position: link.position } : null)
+        .filter(Boolean),
+    }))
+  }
   const featuredRows = hasPrivateAccess ? featuredResult.data || [] : []
   let featuredMoments = []
   if (featuredRows.length) {
