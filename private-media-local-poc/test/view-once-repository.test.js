@@ -51,7 +51,9 @@ test("only the owner can publish or remove clips", async () => {
   const repository = await fixture();
   assert.equal(await repository.removeClip({ ownerId: "attacker", clipId: "clip-a", now: T0 }), null);
   assert.equal((await repository.listRail({ viewerId: "viewer-a", now: T0 }))[0].availableClipCount, 1);
-  assert.equal(await repository.removeClip({ ownerId: "owner-a", clipId: "clip-a", now: T0 }), null === undefined ? null : (await repository.removeClip({ ownerId: "owner-a", clipId: "clip-a", now: T0 })));
+  const removed = await repository.removeClip({ ownerId: "owner-a", clipId: "clip-a", now: T0 });
+  assert.equal(removed.state, "removed");
+  assert.equal(await repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "blocked", now: T0 }), null);
 });
 
 test("claim is exclusive across devices and completion consumes exactly once", async () => {
