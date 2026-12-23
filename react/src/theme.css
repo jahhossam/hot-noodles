@@ -178,8 +178,9 @@
 
 
 /* Accessibility preferences: account-level settings, synchronized across devices. */
-:root[data-text-size="large"] { font-size: 112.5%; }
-:root[data-text-size="largest"] { font-size: 125%; }
+:root { --hn-font-scale: 1; }
+:root[data-text-size="large"] { --hn-font-scale: 1.125; }
+:root[data-text-size="largest"] { --hn-font-scale: 1.25; }
 
 :root[data-contrast="high"] {
   --hn-text-primary: #080a08;
