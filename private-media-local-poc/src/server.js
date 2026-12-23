@@ -29,7 +29,6 @@ function sendMedia(request, response, asset) {
   const start = range?.start ?? 0;
   const end = range?.end ?? asset.bytes.length - 1;
   const body = asset.bytes.subarray(start, end + 1);
-
   const headers = {
     "Content-Type": asset.contentType,
     "Content-Length": String(body.length),
@@ -38,17 +37,9 @@ function sendMedia(request, response, asset) {
     "Pragma": "no-cache",
     "X-Content-Type-Options": "nosniff",
   };
-
-  if (range) {
-    headers["Content-Range"] = `bytes ${start}-${end}/${asset.bytes.length}`;
-  }
-
+  if (range) headers["Content-Range"] = \`bytes \${start}-\${end}/\${asset.bytes.length}\`;
   response.writeHead(range ? 206 : 200, headers);
-  if (request.method === "HEAD") {
-    response.end();
-  } else {
-    response.end(body);
-  }
+  response.end(request.method === "HEAD" ? undefined : body);
 }
 
 function matchPath(pathname, expression) {
@@ -58,7 +49,7 @@ function matchPath(pathname, expression) {
 
 async function handle(request, response) {
   try {
-    const url = new URL(request.url, `http://${HOST}:${PORT}`);
+    const url = new URL(request.url, \`http://\${HOST}:\${PORT}\`);
 
     if (request.method === "GET" && url.pathname === "/health") {
       return sendJson(response, 200, {
@@ -70,7 +61,7 @@ async function handle(request, response) {
     }
 
     if (request.method === "POST") {
-      const clipId = matchPath(url.pathname, /^\\/api\\/view-once\\/([^/]+)\\/claim$/);
+      const clipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/claim$/);
       if (clipId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(clipId);
@@ -78,16 +69,18 @@ async function handle(request, response) {
             asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
           throw new HttpError(404, "Clip is unavailable.");
         }
-
-        const key = `${clipId}:${actor}`;
+        const key = \`\${clipId}:\${actor}\`;
         const existing = claims.get(key);
         if (existing?.state === "completed") {
           throw new HttpError(409, "This viewer has already completed this clip.");
         }
         if (existing?.state === "claimed") {
-          return sendJson(response, 200, { claimId: existing.id, generation: existing.generation, state: existing.state });
+          return sendJson(response, 200, {
+            claimId: existing.id,
+            generation: existing.generation,
+            state: existing.state,
+          });
         }
-
         const claim = {
           id: randomUUID(),
           generation: ++claimGeneration,
@@ -103,12 +96,15 @@ async function handle(request, response) {
         });
       }
 
-      const completeClipId = matchPath(url.pathname, /^\\/api\\/view-once\\/([^/]+)\\/complete$/);
+      const completeClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/complete$/);
       if (completeClipId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(completeClipId);
         if (!asset) throw new HttpError(404, "Clip not found.");
         const claim = authorizeViewOnce({ actor, asset, claims });
+        if (claim.state === "completed") {
+          return sendJson(response, 200, { state: "completed", completedAt: claim.completedAt });
+        }
         claim.state = "completed";
         claim.completedAt = FIXED_NOW.toISOString();
         return sendJson(response, 200, { state: claim.state, completedAt: claim.completedAt });
@@ -116,7 +112,7 @@ async function handle(request, response) {
     }
 
     if (request.method === "GET" || request.method === "HEAD") {
-      const viewOnceId = matchPath(url.pathname, /^\\/media\\/view-once\\/([^/]+)$/);
+      const viewOnceId = matchPath(url.pathname, /^\/media\/view-once\/([^/]+)$/);
       if (viewOnceId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(viewOnceId);
@@ -125,7 +121,7 @@ async function handle(request, response) {
         return sendMedia(request, response, asset);
       }
 
-      const libraryId = matchPath(url.pathname, /^\\/media\\/library\\/([^/]+)$/);
+      const libraryId = matchPath(url.pathname, /^\/media\/library\/([^/]+)$/);
       if (libraryId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(libraryId);
@@ -140,11 +136,14 @@ async function handle(request, response) {
   } catch (error) {
     if (error instanceof HttpError) {
       if (error.status === 416) {
-        const assetId = matchPath(new URL(request.url, `http://${HOST}:${PORT}`).pathname, /^\\/media\\/(?:view-once|library)\\/([^/]+)$/);
+        const assetId = matchPath(
+          new URL(request.url, \`http://\${HOST}:\${PORT}\`).pathname,
+          /^\/media\/(?:view-once|library)\/([^/]+)$/
+        );
         const asset = assetId ? assetById.get(assetId) : null;
         if (asset) {
           response.writeHead(416, {
-            "Content-Range": `bytes */${asset.bytes.length}`,
+            "Content-Range": \`bytes */\${asset.bytes.length}\`,
             "Cache-Control": "no-store",
           });
           return response.end();
@@ -159,7 +158,6 @@ async function handle(request, response) {
 const server = http.createServer((request, response) => {
   void handle(request, response);
 });
-
 server.listen(PORT, HOST, () => {
-  process.stdout.write(`Hot-noodles private-media local mock: http://${HOST}:${PORT}\\n`);
+  process.stdout.write(\`Hot-noodles private-media local mock: http://\${HOST}:\${PORT}\\n\`);
 });
