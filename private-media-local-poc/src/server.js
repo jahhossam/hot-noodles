@@ -106,10 +106,16 @@ async function handle(request, response) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(completeClipId);
         if (!asset) throw new HttpError(404, "Clip not found.");
-        const claim = authorizeViewOnce({ actor, asset, claims });
+        if (asset.product !== "view_once" || asset.removedAt ||
+            asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
+          throw new HttpError(404, "Clip is unavailable.");
+        }
+        const claim = claims.get(completeClipId + ":" + actor);
+        if (!claim) throw new HttpError(403, "A current clip claim is required.");
         if (claim.state === "completed") {
           return sendJson(response, 200, { state: "completed", completedAt: claim.completedAt });
         }
+        if (claim.state !== "claimed") throw new HttpError(403, "Claim is not active.");
         claim.state = "completed";
         claim.completedAt = FIXED_NOW.toISOString();
         return sendJson(response, 200, { state: claim.state, completedAt: claim.completedAt });
