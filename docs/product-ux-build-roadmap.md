@@ -402,4 +402,4 @@ The provider-independent storage adapter, server-side authorization boundaries, 
 
 ## PR #4 / PR #7 combined integration source review
 
-The combined branch has undergone a source-only review, including read-only inspection of the live Supabase privilege and view configuration. It is **not ready to merge or release**. The findings and required corrections are recorded in [PR #4 / PR #7 integration source review](pr4-pr7-integration-source-review.md). No code changes, tests, migrations or production changes were made during that review.
+The combined branch underwent source-only review and now has staged corrections for the identified account-deletion lock, Storage cleanup, function ACL, boost-total view and worker-lease issues. Current integration HEAD: `49e12ef64727f7c36c545a27c193a63abebea6b7`. These corrections have not been built, tested or applied to Supabase; the branch is **not ready to merge or release**. See [PR #4 / PR #7 integration source review](pr4-pr7-integration-source-review.md).
