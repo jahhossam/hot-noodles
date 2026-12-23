@@ -134,3 +134,27 @@ The React account settings modal now includes a separate permanent-action sectio
 - When the function confirms Auth deletion, the client signs out and clears the local session.
 
 The panel is part of the draft React frontend only. It is not usable against production until the prerequisite migrations and Edge Functions have been reviewed and deployed. Testing remains deferred.
+
+## Security review (2026-12-23)
+
+A static security review of the staged workflow found and corrected two important issues:
+
+1. **Locked-account recovery:** The first restrictive RLS draft blocked SELECT as well as writes. That would prevent the app's AuthContext from loading the profile after the user signed back in, making the 26-hour recovery path unusable. The migration now adds restrictive policies only for INSERT, UPDATE, and DELETE on user data tables and Storage. Existing SELECT policies remain authoritative, so the user can still sign in, read their account shell, and reach the recovery panel while mutations remain blocked.
+2. **Deletion-lock information disclosure:** The helper function originally accepted an arbitrary user ID and returned whether that account could write. It now returns true only when the supplied ID equals the caller's `auth.uid()`, preventing authenticated callers from probing another account's lock state.
+
+Additional hardening:
+- Account deletion now refuses to proceed if any `storage_connections` row exists, even when no media metadata currently references it. There is no verified provider-specific deletion adapter, so the function must not silently remove connection metadata while leaving external objects behind.
+- Cancelling the UI confirmation clears the typed confirmation and password from component state.
+- Read-only inspection of the live database found the existing SECURITY DEFINER functions: `private.boost_post_impl`, media-read predicates, notification trigger, boost-recalculation trigger, and new-user profile trigger. The boost RPC is explicitly guarded in the staged migration. The other inspected functions are read predicates or database triggers; their write paths are reached through existing table policies/triggers, not direct user-callable account-deletion bypasses.
+
+### Security review outcome
+
+The workflow is **not approved for production activation yet**. Remaining gates:
+- Apply neither migration nor Edge Function until the draft is reviewed and testing is reopened.
+- Confirm the deployment configuration keeps JWT verification enabled for `account-delete`, `media-upload-url`, and `media-finalize` (Supabase Edge Functions default to JWT verification unless explicitly disabled).
+- Validate the 26-hour upload-drain assumption against the exact deployed Storage/TUS configuration and ensure no alternate upload path issues tokens.
+- Decide how to support account reauthentication for users who cannot use email/password (for example, provider-only identities without a password).
+- Review cleanup failure recovery and external-storage support operationally.
+- Run migration validation, Edge Function integration tests, RLS/Storage policy tests, and an end-to-end deletion/recovery test when the user explicitly reopens testing.
+
+No production migration was applied, no function was deployed, no PR was merged, and no tests were run.
