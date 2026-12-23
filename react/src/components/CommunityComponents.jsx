@@ -180,13 +180,13 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
   }, [post.id, post.media_id, locked, mediaNearViewport])
 
   const commentsQuery = usePostComments(post.id, commentsOpen)
-  const comments = commentsQuery.data || []
+  const comments = commentsQuery.data?.items || []
   const commentsLoading = commentsQuery.isLoading
   const addComment = useAddPostComment(post.id, currentUserId)
   const removeComment = useDeletePostComment(post.id, currentUserId)
 
   useEffect(() => {
-    if (commentsQuery.data) onCommentCountChange(post.id, commentsQuery.data.length)
+    if (commentsQuery.data) onCommentCountChange(post.id, commentsQuery.data.totalCount)
   }, [commentsQuery.data, post.id])
 
   function openManagementDialog(mode) {
@@ -326,6 +326,7 @@ const PostCardComponent = memo(function PostCard({ post, currentUserId, liked, s
         {commentsLoading && <p className="comment-status">Loading comments…</p>}
         {commentsQuery.isError && <p className="comment-status">{commentsQuery.error.message || 'Could not load comments.'}</p>}
         {!commentsLoading && !commentsQuery.isError && comments.length === 0 && <p className="comment-status">No comments yet. Start the conversation.</p>}
+        {commentsQuery.data?.totalCount > comments.length && <p className="comment-status">Showing the latest {comments.length} of {commentsQuery.data.totalCount.toLocaleString()} comments.</p>}
         {comments.map(comment => {
           const name = comment.profile.display_name || comment.profile.username || 'Member'
           return <div className="comment-row" key={comment.id}>
