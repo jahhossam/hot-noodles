@@ -64,6 +64,9 @@ declare
   v_position integer;
 begin
   if v_user_id is null then raise exception 'Authentication required' using errcode = '42501'; end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
+  end if;
   if char_length(v_name) not between 1 and 40 then raise exception 'Collection names must be 1–40 characters'; end if;
   if char_length(coalesce(p_description, '')) > 160 then raise exception 'Descriptions can contain up to 160 characters'; end if;
 
@@ -91,6 +94,9 @@ declare
   v_name text := btrim(coalesce(p_name, ''));
 begin
   if v_user_id is null then raise exception 'Authentication required' using errcode = '42501'; end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
+  end if;
   if char_length(v_name) not between 1 and 40 then raise exception 'Collection names must be 1–40 characters'; end if;
   if char_length(coalesce(p_description, '')) > 160 then raise exception 'Descriptions can contain up to 160 characters'; end if;
   update public.profile_collections
@@ -111,6 +117,9 @@ declare
   v_profile_id uuid;
 begin
   if v_user_id is null then raise exception 'Authentication required' using errcode = '42501'; end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
+  end if;
   perform 1 from public.profiles where id = v_user_id for update;
   select profile_id into v_profile_id from public.profile_collections where id = p_collection_id for update;
   if v_profile_id is distinct from v_user_id then raise exception 'Collection not found or not owned by you' using errcode = '42501'; end if;
@@ -138,6 +147,9 @@ declare
   v_inserted integer;
 begin
   if v_user_id is null then raise exception 'Authentication required' using errcode = '42501'; end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
+  end if;
   if p_post_ids is null or cardinality(p_post_ids) < 1 or cardinality(p_post_ids) > 50 then
     raise exception 'Choose between one and 50 moments';
   end if;
@@ -197,6 +209,9 @@ declare
   v_user_id uuid := (select auth.uid());
 begin
   if v_user_id is null then raise exception 'Authentication required' using errcode = '42501'; end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
+  end if;
   perform 1 from public.profile_collections where id = p_collection_id and profile_id = v_user_id for update;
   if not found then raise exception 'Collection not found or not owned by you' using errcode = '42501'; end if;
   delete from public.profile_collection_posts where collection_id = p_collection_id and post_id = p_post_id;
@@ -226,6 +241,9 @@ as $$
 declare v_user_id uuid := (select auth.uid());
 begin
   if v_user_id is null then raise exception 'Authentication required' using errcode = '42501'; end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
+  end if;
   update public.profile_collections c set cover_post_id = p_post_id, updated_at = now()
   where c.id = p_collection_id and c.profile_id = v_user_id
     and exists (select 1 from public.profile_collection_posts cp where cp.collection_id = c.id and cp.post_id = p_post_id);
@@ -243,6 +261,9 @@ as $$
 declare v_user_id uuid := (select auth.uid()); v_count integer;
 begin
   if v_user_id is null then raise exception 'Authentication required' using errcode = '42501'; end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
+  end if;
   if p_collection_ids is null or cardinality(p_collection_ids) < 1 or cardinality(p_collection_ids) > 12 then
     raise exception 'Choose your existing collections to reorder';
   end if;
@@ -272,6 +293,9 @@ as $$
 declare v_user_id uuid := (select auth.uid()); v_count integer;
 begin
   if v_user_id is null then raise exception 'Authentication required' using errcode = '42501'; end if;
+  if not private.account_can_write(v_user_id) then
+    raise exception 'Account deletion is in progress' using errcode = '42501';
+  end if;
   if p_post_ids is null or cardinality(p_post_ids) < 1 or cardinality(p_post_ids) > 50 then
     raise exception 'Choose the collection moments to reorder';
   end if;
