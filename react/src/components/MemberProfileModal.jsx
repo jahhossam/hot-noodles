@@ -488,6 +488,148 @@ export default function MemberProfileModal({ memberId, viewerId, onClose, onOpen
     onError: error => setMomentsError(error.message || 'Could not reorder your featured moments.'),
   })
 
+  const createCollectionMutation = useMutation({
+    mutationFn: async ({ name, description }) => {
+      const { data: id, error: createError } = await supabase.rpc('create_profile_collection', {
+        p_name: name, p_description: description,
+      })
+      if (createError) throw createError
+      return id
+    },
+    onSuccess: async () => {
+      setCollectionName('')
+      setCollectionDescription('')
+      setCollectionFormOpen(false)
+      setCollectionError('')
+      await queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) })
+    },
+    onError: error => setCollectionError(error.message || 'Could not create collection.'),
+  })
+
+  const updateCollectionMutation = useMutation({
+    mutationFn: async ({ id, name, description }) => {
+      const { data: updated, error: updateError } = await supabase.rpc('update_profile_collection', {
+        p_collection_id: id, p_name: name, p_description: description,
+      })
+      if (updateError) throw updateError
+      if (!updated) throw new Error('Collection not found or no longer editable.')
+    },
+    onSuccess: async () => {
+      setEditingCollectionId('')
+      setCollectionError('')
+      await queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) })
+    },
+    onError: error => setCollectionError(error.message || 'Could not update collection.'),
+  })
+
+  const deleteCollectionMutation = useMutation({
+    mutationFn: async id => {
+      const { data: removed, error: removeError } = await supabase.rpc('delete_profile_collection', { p_collection_id: id })
+      if (removeError) throw removeError
+      if (!removed) throw new Error('Collection not found.')
+      return id
+    },
+    onSuccess: async id => {
+      if (selectedCollectionId === id) setSelectedCollectionId('')
+      setCollectionError('')
+      await queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) })
+    },
+    onError: error => setCollectionError(error.message || 'Could not delete collection.'),
+  })
+
+  const addCollectionPostsMutation = useMutation({
+    mutationFn: async ({ collectionId, postIds }) => {
+      const { data: added, error: addError } = await supabase.rpc('add_profile_collection_posts', {
+        p_collection_id: collectionId, p_post_ids: postIds,
+      })
+      if (addError) throw addError
+      return Number(added || 0)
+    },
+    onSuccess: async added => {
+      setSelectedMomentIds([])
+      setCollectionError('')
+      setMomentsError(added ? `${added} moment${added === 1 ? '' : 's'} added to collection.` : 'Those moments are already in this collection.')
+      await queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) })
+    },
+    onError: error => setCollectionError(error.message || 'Could not add selected moments.'),
+  })
+
+  const removeCollectionPostMutation = useMutation({
+    mutationFn: async ({ collectionId, postId }) => {
+      const { data: removed, error: removeError } = await supabase.rpc('remove_profile_collection_post', {
+        p_collection_id: collectionId, p_post_id: postId,
+      })
+      if (removeError) throw removeError
+      if (!removed) throw new Error('Moment is no longer in this collection.')
+    },
+    onSuccess: async () => {
+      setCollectionError('')
+      await queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) })
+    },
+    onError: error => setCollectionError(error.message || 'Could not remove moment from collection.'),
+  })
+
+  const setCollectionCoverMutation = useMutation({
+    mutationFn: async ({ collectionId, postId }) => {
+      const { error: coverError } = await supabase.rpc('set_profile_collection_cover', {
+        p_collection_id: collectionId, p_post_id: postId,
+      })
+      if (coverError) throw coverError
+    },
+    onSuccess: async () => queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) }),
+    onError: error => setCollectionError(error.message || 'Could not set collection cover.'),
+  })
+
+  const reorderCollectionsMutation = useMutation({
+    mutationFn: async ids => {
+      const { data: reordered, error: reorderError } = await supabase.rpc('reorder_profile_collections', { p_collection_ids: ids })
+      if (reorderError) throw reorderError
+      if (Number(reordered) !== ids.length) throw new Error('Collections changed. Refresh and try again.')
+    },
+    onSuccess: async () => queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) }),
+    onError: error => setCollectionError(error.message || 'Could not reorder collections.'),
+  })
+
+  const reorderCollectionPostsMutation = useMutation({
+    mutationFn: async ({ collectionId, postIds }) => {
+      const { data: reordered, error: reorderError } = await supabase.rpc('reorder_profile_collection_posts', {
+        p_collection_id: collectionId, p_post_ids: postIds,
+      })
+      if (reorderError) throw reorderError
+      if (Number(reordered) !== postIds.length) throw new Error('Collection contents changed. Refresh and try again.')
+    },
+    onSuccess: async () => queryClient.invalidateQueries({ queryKey: memberProfileKey(viewerId, memberId) }),
+    onError: error => setCollectionError(error.message || 'Could not reorder collection moments.'),
+  })
+
+  const collections = data?.collections || []
+  const selectedCollection = collections.find(collection => collection.id === selectedCollectionId) || null
+
+  function moveCollection(collectionId, direction) {
+    if (reorderCollectionsMutation.isPending) return
+    const ordered = [...collections]
+    const index = ordered.findIndex(collection => collection.id === collectionId)
+    const target = index + direction
+    if (index < 0 || target < 0 || target >= ordered.length) return
+    ;[ordered[index], ordered[target]] = [ordered[target], ordered[index]]
+    reorderCollectionsMutation.mutate(ordered.map(collection => collection.id))
+  }
+
+  function moveCollectionPost(postId, direction) {
+    if (!selectedCollection || reorderCollectionPostsMutation.isPending) return
+    const ordered = [...selectedCollection.moments]
+    const index = ordered.findIndex(moment => moment.id === postId)
+    const target = index + direction
+    if (index < 0 || target < 0 || target >= ordered.length) return
+    ;[ordered[index], ordered[target]] = [ordered[target], ordered[index]]
+    reorderCollectionPostsMutation.mutate({ collectionId: selectedCollection.id, postIds: ordered.map(moment => moment.id) })
+  }
+
+  function addSelectedMomentsToCollection() {
+    if (!selectedCollectionId || !selectedMomentIds.length || addCollectionPostsMutation.isPending) return
+    addCollectionPostsMutation.mutate({ collectionId: selectedCollectionId, postIds: [...selectedMomentIds] })
+  }
+
   const detailsMutation = useMutation({
     mutationFn: async ({ moment, details }) => {
       const { data: updated, error: updateError } = await supabase.from('posts')
