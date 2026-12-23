@@ -1,0 +1,268 @@
+# Hot-noodles Product UX and Feature Build Roadmap
+
+**Status:** Active planning document  
+**Baseline inspected:** production `main` at `72411fa096460024f81a91ac689573ff64cbd93b`  
+**Product scope:** mobile-first, picture-only social community built around individual accounts and individual posts.
+
+This roadmap is an implementation inventory, not a claim that every existing feature is production-ready. "Exists" means a corresponding screen, query, mutation, table, or backend function was found. It does not mean the full user experience has been validated. Testing remains deliberately postponed until the owner explicitly reopens it.
+
+## Product principles and hard boundaries
+
+- Build a credible, polished social product with interaction quality and feature depth inspired by leading social platforms, while retaining a distinct Hot-noodles identity.
+- Prioritize complete UX, navigation, interactions, product rules, and backend capability before the final visual/theme overhaul.
+- Keep the product focused on individual profiles and individual photo posts.
+- Do not add groups, shared/multi-account rooms, group spaces, or chatrooms.
+- Keep the experience picture-only; no video feed is in scope.
+- Do not activate staged migrations, deploy staged Edge Functions, merge draft PRs, or change production data without explicit authorization.
+- Do not begin testing until explicitly reopened.
+
+## 1. Current production inventory
+
+### 1.1 Application surfaces found
+
+| Surface | Current implementation | Assessment |
+|---|---|---|
+| Authentication | Email/password sign-in and sign-out | Exists; expand account experience later |
+| Password recovery | Dedicated recovery screen | Exists |
+| Home feed | Published posts, chronological ordering, infinite paging | Exists; recommendation logic absent |
+| Following feed | Posts from followed accounts, chronological ordering | Exists; scaling/personalisation improvements needed |
+| Saved | Bookmarked posts | Exists |
+| Discover | People list and search for people/caption matches | Exists; weak as a discovery destination |
+| Member profile | Identity, bio, follow action, stats and paginated photo gallery | Exists; basic |
+| Own profile editing | Avatar, display name, username and bio | Exists; basic |
+| Photo composer | Image upload, caption, public/locked access and boost target | Exists |
+| Post management | Caption edit, locked-post target edit and delete | Exists |
+| Photo viewer | Full-screen image viewing and download | Exists |
+| Comments | Read, add and owner-delete comments | Exists; history limited to latest 100 |
+| Likes | Like/unlike | Exists |
+| Boosts | Explicit Boost button and one-unit RPC action | Exists; interaction model needs redesign |
+| Bookmarks | Save/unsave | Exists |
+| Follow system | Follow/unfollow | Exists |
+| Notifications | In-app notification panel, read/unread state and realtime refresh | UI/backend exist; enhancement deferred |
+| Main navigation | Home, Following, Saved, Discover, Create; profile/settings overlays | Exists; UX consistency audit needed |
+| Account deletion | UI and backend work staged in PR #4 | Not active in production |
+
+### 1.2 Current navigation model
+
+Production routes are hash-based React Router routes. The main sections are:
+- `/feed`
+- `/following`
+- `/saved`
+- `/discover`
+- `/profile/:id`
+
+The application also has overlays for:
+- Create a moment
+- Edit profile
+- Post management
+- Full-screen photo viewing
+- Notifications
+
+There is no dedicated settings route or structured settings centre yet. Navigation and overlays need a complete journey audit for entry points, back behavior, history, close behavior, and state preservation.
+
+### 1.3 Current profile capability
+
+The live `profiles` table currently contains:
+- ID
+- Username
+- Display name
+- Bio
+- Avatar URL
+- Created and updated timestamps
+
+The current profile editor supports avatar, display name, username and bio. Public member profiles display moment count, follower count, following count and lifetime boosts received.
+
+Not found in the current production profile model:
+- Cover/banner image
+- Verification status or verification application
+- Official or custom badges
+- Profile theme/accent customization
+- Profile privacy controls beyond existing content/room visibility rules
+- Profile links or richer creator identity fields
+- Dedicated profile tabs/collections
+- Profile sharing workflow
+
+### 1.4 Current feed and discovery behavior
+
+- Home feed reads published posts ordered by publication time and ID.
+- Following feed reads posts belonging to followed accounts, ordered chronologically.
+- Saved feed follows bookmark creation order.
+- Discover loads people by recency when no search is entered. Caption-matched posts are queried when a search term is present.
+- No recommendation/ranking engine was found in the current `post_feed` view or client query.
+- No evidence of a personalised "For You" ranking model, topic/interest graph, content diversity controls, seen-post suppression, or recommendation feedback loop.
+
+Feed algorithm work must be designed as a product capability rather than merely changing a sort order. Ranking should consider relevance, recency, relationship, quality/engagement signals, content diversity, and freshness while avoiding a feedback loop that only rewards already-popular accounts.
+
+### 1.5 Current boost capability
+
+Live database structures include:
+- `boost_contributions` with contributor, post, units, source, provider references, idempotency key, status and timestamps.
+- `posts.boost_total` and `posts.boost_threshold`.
+- `post_unlocks`.
+- `private.account_boost_totals` and `profile_boost_totals`.
+
+The current `boost_post` flow inserts a confirmed `in_app` contribution of one unit per unique idempotency key. The current UI exposes a separate Boost button and waits for the RPC before updating the visible post totals.
+
+Not found in the current user-facing product:
+- Wallet/token balance
+- Token purchase or issuance interface
+- Spendable balance and reservation rules
+- User transaction history
+- Token refunds/reversals UI
+- Creator payout/earnings management
+- Economy configuration/admin interface
+- Tap-anywhere-to-boost media interaction
+- Tap-position heart animations
+- High-frequency tap queue/batching with per-tap accounting
+- Immediate optimistic boost feedback with authoritative reconciliation
+
+**Important design requirement:** animation and feedback must be immediate, while the database remains authoritative. Every accepted intentional tap must map to exactly one accounted boost unit (or a clearly defined batched equivalent), with idempotency, retry handling, and no double charging. The product must define whether boosts are free, token-funded, or support multiple contribution sources before implementing a wallet.
+
+### 1.6 Other current limitations and opportunities
+
+- Comments currently fetch a bounded latest set; older-comment pagination is not present in the production hook.
+- Discover needs richer discovery destinations and ranking, not only a search field and people list.
+- No report, block, mute, or user-facing moderation workflow was identified in the inspected React surfaces.
+- No official verification workflow, badge administration, or creator/administrator console was identified.
+- No dedicated appearance settings or theme preference persistence was identified.
+- No full account settings centre was identified.
+- Notification enhancements remain deferred by explicit product decision.
+- Media upload, signed media access, and finalization Edge Functions are active. Their current production configuration and auth checks must be reviewed during the security/release phase; do not change live settings as part of this inventory.
+
+## 2. Backend inventory
+
+The live project contains individual-account social data structures including:
+- `profiles`
+- `rooms` (one personal room per owner)
+- `posts`
+- `media_objects`
+- `follows`
+- `likes`
+- `comments`
+- `bookmarks`
+- `boost_contributions`
+- `post_unlocks`
+- `notifications`
+- `storage_connections`
+- Private boost totals
+
+The live project has the media functions `media-url`, `media-upload-url`, and `media-finalize`. The coordinated media cleanup and account deletion work is staged in draft PR #4 and must not be treated as deployed.
+
+The current backend has a boost contribution ledger and aggregate totals, but the inventory did not find a complete wallet/token balance and transaction system. This distinction matters: a contribution ledger is not yet a token economy.
+
+## 3. Implementation roadmap
+
+### Phase 0 — Product UX inventory and interaction map
+- [x] Inspect production React route and component inventory.
+- [x] Inspect current profile fields and profile editor.
+- [x] Inspect current feed query behavior.
+- [x] Inspect boost UI and live boost RPC behavior.
+- [x] Inspect live tables and Edge Function inventory.
+- [ ] Map every user journey and every visible action, including error/empty/loading/pending states.
+- [ ] Identify dead ends, duplicated navigation, unclear labels and inconsistent interaction behavior.
+- [ ] Build a screen-by-screen UX acceptance checklist.
+
+### Phase 1 — Navigation and core UX completeness
+- Audit header, desktop sidebar, mobile navigation and profile entry/return paths.
+- Standardize back, close, browser history and route restoration.
+- Ensure every action has a clear result, pending state, failure state and recovery path.
+- Improve discoverability of profile, settings, create, saved and post actions.
+- Review all touch targets, media gestures, menus, dialogs and forms.
+- Preserve mobile-first behavior and accessibility.
+- Do not begin final brand/theme overhaul here.
+
+### Phase 2 — Feed experience and recommendation logic
+- Define distinct Home/For You, Following, Saved and Discover purposes.
+- Design recommendation signals, freshness, relationship relevance and content diversity.
+- Add seen-post suppression and duplicate prevention.
+- Add ranking safeguards against spam, manipulation and popularity-only feedback loops.
+- Improve discover landing content, people recommendations and post exploration.
+- Improve feed refresh, pagination, search and state continuity.
+- Keep server-side ranking scalable; avoid downloading a user's entire social graph to the client.
+
+### Phase 3 — Boost interaction and economy foundation
+- Specify boost semantics, eligibility, unit value, free versus paid sources and unlock rules.
+- Design tap-anywhere interaction on eligible media.
+- Add immediate tap-position heart/particle feedback.
+- Ensure rapid repeated taps are accepted and accounted for individually.
+- Design client-side optimistic feedback plus a reliable server-side queue/batch/idempotency protocol.
+- Reconcile authoritative boost totals, balances and unlock state.
+- Prevent self-boosting, replay, duplicate requests, race conditions and overspending.
+- Preserve accessibility and provide a non-gesture alternative.
+- Do not ship an unbounded request-per-tap implementation.
+
+### Phase 4 — Complete member profiles
+- Expand profile identity and presentation.
+- Add cover image and profile layout options where useful.
+- Add richer profile statistics and clear gallery organization.
+- Add profile sharing and privacy controls.
+- Add creator-focused profile capabilities.
+- Ensure profile changes update feed cards and cached profile surfaces consistently.
+
+### Phase 5 — Personal settings and appearance preferences
+- Create a coherent settings centre.
+- Add theme preference (system/light/dark) and persistent accent preferences.
+- Add feed, media, privacy, accessibility and account preferences.
+- Keep visual theme implementation behind a reusable token system.
+- Defer the final detailed visual redesign until the product UX is complete.
+
+### Phase 6 — Official verification and badges
+- Define verification eligibility and evidence requirements.
+- Build application, review, approval, rejection and appeal workflows.
+- Add server-controlled verification status and badge rendering.
+- Prevent users from assigning themselves official status.
+- Define distinct official badges versus optional decorative profile badges.
+- Add audit history and administrator permissions.
+
+### Phase 7 — Boost-token economy management
+- Define token issuance, purchase, spending, reversal, expiry (if any), and creator allocation.
+- Build a wallet with available, reserved and spent balances.
+- Build immutable transaction history and idempotent ledger operations.
+- Define payment provider integration and reconciliation before accepting money.
+- Add creator earnings and withdrawal rules only after the financial model is settled.
+- Add administrative economy controls, limits and fraud monitoring.
+- Never treat a client-side balance as authoritative.
+
+### Phase 8 — Final visual and motion design system
+- Revisit brand identity, typography, color, spacing, radii, shadows and iconography.
+- Curate feed, profile, discovery, composer, viewer and settings surfaces as one coherent product.
+- Add polished skeletons, empty states, errors and success states.
+- Refine micro-interactions and transitions without sacrificing responsiveness.
+- Respect reduced-motion settings.
+- Verify visual consistency across small phones, tablets and desktop.
+
+### Phase 9 — Public release readiness
+- Reopen testing only when explicitly authorized.
+- Run functional, security, privacy, accessibility and performance validation.
+- Validate rapid boost accounting under concurrency and network failure.
+- Validate feed performance and backend capacity at realistic growth levels.
+- Review moderation, abuse prevention, account recovery and operational procedures.
+- Activate staged migrations/functions only through an explicitly approved rollout.
+- Prepare production release and rollback procedures.
+
+## 4. Prioritization rules
+
+1. Complete missing core journeys before adding peripheral features.
+2. Fix interaction semantics before visual decoration.
+3. Design data contracts and accounting rules before building wallet screens.
+4. Keep high-frequency interactions server-authoritative and idempotent.
+5. Prefer reusable capabilities over isolated page-specific hacks.
+6. Do not build a client-only algorithm that cannot scale.
+7. Keep notifications and final visual polish in their deferred phases.
+8. Do not introduce groups, shared rooms, chatrooms, or video features.
+
+## 5. Definition of done
+
+A feature is not "done" merely because a button or table exists. It must have:
+- A clear product purpose and user journey.
+- Complete navigation and back/close behavior.
+- Correct permissions and server-side rules.
+- Loading, empty, pending, success, error and recovery states as applicable.
+- Responsive and accessible interaction behavior.
+- Correct cache and realtime behavior where relevant.
+- Documented dependencies and safe rollout sequence.
+- Testing only when the project owner reopens the testing phase.
+
+## 6. Current planning decision
+
+The next implementation work is **Phase 1: Navigation and core UX completeness**, beginning with a complete screen-by-screen journey map. The final UI/theme overhaul remains later, after feature and UX completeness.
