@@ -230,8 +230,21 @@ Deno.serve(async (req: Request) => {
     }, 202);
   }
 
-  const releaseDeletionLock = async () => {
-    await admin.from("account_deletion_locks").delete().eq("user_id", userId);
+  const releaseDeletionLock = async (): Promise<boolean> => {
+    const { error: releaseError } = await admin
+      .from("account_deletion_locks")
+      .delete()
+      .eq("user_id", userId);
+    if (releaseError) return false;
+
+    // Confirm the lock is actually absent before telling the user deletion
+    // was safely cancelled and normal account writes may resume.
+    const { data: remainingLock, error: verifyError } = await admin
+      .from("account_deletion_locks")
+      .select("user_id")
+      .eq("user_id", userId)
+      .maybeSingle();
+    return !verifyError && !remainingLock;
   };
 
   // Refuse to silently orphan or delete data from providers this function cannot clean.
@@ -262,7 +275,13 @@ Deno.serve(async (req: Request) => {
     media.object_key.includes("..")
   );
   if (unsupportedMedia.length > 0) {
-    await releaseDeletionLock();
+    const lockReleased = await releaseDeletionLock();
+    if (!lockReleased) {
+      return response({
+        error: "Deletion was blocked by unsupported media, but the account lock could not be safely released. Contact support before retrying.",
+        retryable: true,
+      }, 503);
+    }
     return response({
       error: "This account has media in a storage location that this deletion process cannot safely remove. Contact support.",
       retryable: false,
@@ -280,7 +299,13 @@ Deno.serve(async (req: Request) => {
     return response({ error: "Could not inspect external storage connections. No Storage objects were removed.", retryable: true }, 503);
   }
   if ((externalConnections?.length ?? 0) > 0) {
-    await releaseDeletionLock();
+    const lockReleased = await releaseDeletionLock();
+    if (!lockReleased) {
+      return response({
+        error: "Deletion was blocked by an external storage connection, but the account lock could not be safely released. Contact support before retrying.",
+        retryable: true,
+      }, 503);
+    }
     return response({
       error: "This account has an external storage connection that cannot yet be safely removed. Disconnect it or contact support before deleting the account.",
       retryable: false,
@@ -302,7 +327,13 @@ Deno.serve(async (req: Request) => {
       return response({ error: "Could not verify whether account media is shared. No Storage objects were removed.", retryable: true }, 503);
     }
     if ((foreignReferences?.length ?? 0) > 0) {
-      await releaseDeletionLock();
+      const lockReleased = await releaseDeletionLock();
+      if (!lockReleased) {
+        return response({
+          error: "Deletion was blocked by a shared-media reference, but the account lock could not be safely released. Contact support before retrying.",
+          retryable: true,
+        }, 503);
+      }
       return response({
         error: "Some account media is still referenced by another account's post. Contact support before deleting this account.",
         retryable: false,
