@@ -84,7 +84,7 @@ function getOwnedUploadSession(request, sessionId) {
   const actor = resolveDemoActor(request);
   const session = uploadSessions.get(sessionId);
   if (!session || session.ownerId !== actor) throw new HttpError(404, "Upload session not found.");
-  if (session.expiresAt <= FIXED_NOW) throw new HttpError(410, "Upload session expired.");
+  if (session.expiresAt <= new Date()) throw new HttpError(410, "Upload session expired.");
   return session;
 }
 
@@ -142,8 +142,8 @@ async function handle(request, response) {
         durationSeconds: input.durationSeconds,
         state: "created",
         stagingKey,
-        createdAt: FIXED_NOW.toISOString(),
-        expiresAt: new Date(FIXED_NOW.getTime() + UPLOAD_SESSION_TTL_MS),
+        createdAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + UPLOAD_SESSION_TTL_MS),
         assetId: null,
       };
       uploadSessions.set(sessionId, session);
