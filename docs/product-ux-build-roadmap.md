@@ -16,6 +16,10 @@ This roadmap is an implementation inventory, not a claim that every existing fea
 - Do not activate staged migrations, deploy staged Edge Functions, merge draft PRs, or change production data without explicit authorization.
 - Do not begin testing until explicitly reopened.
 
+### Existing visual foundation
+
+The repository already contains a documented React UI rebuild (\`react/UI_REBUILD_V2.md\`) covering design tokens, the application shell, feed cards, profiles/discovery, supporting surfaces, responsive behavior, accessibility, and navigation. That work gives us a usable visual foundation; it does not override the owner's assessment that the current UI is only workable and still needs a later comprehensive design pass. We will preserve useful components and behavior, improve UX now, and reserve the final curated theme overhaul for Phase 8.
+
 ## 1. Current production inventory
 
 ### 1.1 Application surfaces found
@@ -149,6 +153,10 @@ The live project contains individual-account social data structures including:
 The live project has the media functions `media-url`, `media-upload-url`, and `media-finalize`. The coordinated media cleanup and account deletion work is staged in draft PR #4 and must not be treated as deployed.
 
 The current backend has a boost contribution ledger and aggregate totals, but the inventory did not find a complete wallet/token balance and transaction system. This distinction matters: a contribution ledger is not yet a token economy.
+
+### Draft work not yet in production
+
+Draft PR #4 contains a substantial set of community-data performance, media upload/recovery, media cleanup, and account-deletion changes. It is not merged. Its code and SQL must be reviewed and deliberately activated in the correct sequence before being considered part of the production baseline. The product roadmap does not silently absorb or activate that infrastructure work.
 
 ## 3. Implementation roadmap
 
