@@ -9,6 +9,12 @@ const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is required for the PostgreSQL gateway smoke test.");
 
 const pool = new Pool({ connectionString: databaseUrl, max: 4 });
+
+async function expectStatus(response, expected) {
+  if (response.status !== expected) {
+    throw new Error(`Expected HTTP ${expected}, received ${response.status}: ${await response.text()}`);
+  }
+}
 let child = null;
 let childOutput = "";
 
@@ -77,7 +83,7 @@ try {
     method: "POST",
     headers: { "X-Demo-User": "member-1" },
   });
-  assert.equal(create.status, 201, await create.text());
+  await expectStatus(create, 201);
   const created = await create.json();
   const setCookie = create.headers.get("set-cookie");
   assert.ok(setCookie && setCookie.includes("HttpOnly") && setCookie.includes("SameSite=Lax"));
@@ -90,20 +96,20 @@ try {
   const firstRange = await fetch(base + mediaPath, {
     headers: { Cookie: cookie, Range: "bytes=0-31" },
   });
-  assert.equal(firstRange.status, 206, await firstRange.text());
+  await expectStatus(firstRange, 206);
   assert.equal(firstRange.headers.get("cache-control"), "private, no-store, max-age=0");
-  assert.equal(firstRange.headers.get("content-range"), "bytes 0-31/4096");
+  assert.equal(firstRange.headers.get("content-range"), "bytes 0-31/262144");
   assert.equal((await firstRange.arrayBuffer()).byteLength, 32);
 
   const suspend = await fetch(base + "/api/creators/owner-1/memberships/member-1/suspend", {
     method: "POST",
     headers: { "X-Demo-User": "owner-1" },
   });
-  assert.equal(suspend.status, 200, await suspend.text());
+  await expectStatus(suspend, 200);
   const denied = await fetch(base + mediaPath, {
     headers: { Cookie: cookie, Range: "bytes=32-63" },
   });
-  assert.equal(denied.status, 410, await denied.text());
+  await expectStatus(denied, 410);
 
   const stored = await pool.query(
     "SELECT state FROM private_media.playback_sessions WHERE id = $1",
