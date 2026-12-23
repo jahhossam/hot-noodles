@@ -18,6 +18,7 @@ const expiredMembershipToken = makeTestJwt('expired-member-1')
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(({ token, expiry }) => {
+    if (location.origin === 'null') return
     const user = {
       id: 'member-1',
       aud: 'authenticated',
