@@ -185,7 +185,7 @@ async function uploadFileResumable({ userId, file, onProgress, onStage }) {
     if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
     onStage('Starting resumable upload…')
     uploadUrl = await createTusUploadUrl(prepared, file, session)
-    saved = { uploadUrl, prepared, createdAt: Date.now() }
+    saved = { uploadUrl, prepared: { bucket: prepared.bucket, object_key: prepared.object_key }, createdAt: Date.now() }
     writeResume(key, saved)
   }
 
@@ -344,7 +344,7 @@ export default function PostComposerModal({ userId, onClose }) {
         {mutation.isPending && <div className="composer-upload-status" aria-live="polite">
           <div className="composer-upload-status-top"><strong>{uploadStage || "Preparing upload…"}</strong><span>{uploadStage === "Uploading photo…" ? uploadProgress + "%" : "Please wait"}</span></div>
           <div className="composer-upload-track" role="progressbar" aria-label="Photo upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={uploadStage === "Uploading photo…" ? uploadProgress : 0}><span style={{ width: uploadStage === "Uploading photo…" ? uploadProgress + "%" : "100%" }} className={uploadStage === "Uploading photo…" ? "" : "is-indeterminate"} /></div>
-          <small>Your original photo is uploaded without quality reduction. Keep this screen open.</small>
+          <small>Your original photo is uploaded without quality reduction. If the connection drops, retry with the same photo to resume.</small>
         </div>}
         <label className="composer-label">CAPTION
           <textarea value={caption} onChange={event => setCaption(event.target.value)} maxLength={1200} rows={4} placeholder="What is happening in this moment?" />
