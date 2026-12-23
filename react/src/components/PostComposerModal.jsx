@@ -204,69 +204,78 @@ async function uploadFileResumable({ userId, file, onProgress, onStage, signal }
   let prepared = saved?.prepared || null
   let uploadUrl = saved?.uploadUrl || null
 
-  if (uploadUrl) {
-    onStage('Reconnecting to previous upload…')
-    const previousOffset = await requestTusOffset(uploadUrl, signal)
-    if (previousOffset === null) {
-      clearResume(key)
-      saved = null
-      prepared = null
-      uploadUrl = null
-    }
-  }
-
-  if (!uploadUrl) {
-    onStage('Preparing secure upload…')
-    if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
-    prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size })
-    if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
-    onStage('Starting resumable upload…')
-    uploadUrl = await createTusUploadUrl(prepared, file, session, signal)
-    saved = { uploadUrl, prepared: { bucket: prepared.bucket, object_key: prepared.object_key }, createdAt: Date.now() }
-    writeResume(key, saved)
-  }
-
-  let offset = await requestTusOffset(uploadUrl, signal)
-  if (offset === null) {
-    clearResume(key)
-    throw new Error('The saved upload has expired. Please publish again to start a fresh upload.')
-  }
-
-  let retryCount = 0
-  while (offset < file.size) {
-    onStage('Uploading photo…')
-    onProgress(Math.min(100, Math.round((offset / file.size) * 100)))
-    try {
-      const nextOffset = await sendTusChunk(uploadUrl, file, offset, (uploaded, total) => {
-        onProgress(Math.min(100, Math.round((uploaded / total) * 100)))
-      }, signal)
-      if (nextOffset === null) {
-        const serverOffset = await requestTusOffset(uploadUrl, signal)
-        if (serverOffset === null) throw new Error('The resumable upload session has expired.')
-        offset = serverOffset
-      } else {
-        offset = nextOffset
+  try {
+    if (uploadUrl) {
+      onStage('Reconnecting to previous upload…')
+      const previousOffset = await requestTusOffset(uploadUrl, signal)
+      if (previousOffset === null) {
+        clearResume(key)
+        saved = null
+        prepared = null
+        uploadUrl = null
       }
-      retryCount = 0
-    } catch (error) {
-      if (signal?.aborted || error.name === 'AbortError') throw new DOMException('Upload cancelled.', 'AbortError')
-      retryCount += 1
-      if (retryCount > 4) throw error
-      onStage('Connection interrupted — reconnecting…')
-      await waitForRetry([0, 3000, 5000, 10000, 20000][retryCount], signal)
-      const serverOffset = await requestTusOffset(uploadUrl, signal)
-      if (serverOffset === null) throw new Error('The resumable upload session has expired. Please publish again.')
-      offset = serverOffset
     }
+
+    if (!uploadUrl) {
+      onStage('Preparing secure upload…')
+      if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
+      prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size })
+      if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
+      onStage('Starting resumable upload…')
+      uploadUrl = await createTusUploadUrl(prepared, file, session, signal)
+      saved = { uploadUrl, prepared: { bucket: prepared.bucket, object_key: prepared.object_key }, createdAt: Date.now() }
+      writeResume(key, saved)
+    }
+
+    let offset = await requestTusOffset(uploadUrl, signal)
+    if (offset === null) {
+      clearResume(key)
+      throw new Error('The saved upload has expired. Please publish again to start a fresh upload.')
+    }
+
+    let retryCount = 0
+    while (offset < file.size) {
+      onStage('Uploading photo…')
+      onProgress(Math.min(100, Math.round((offset / file.size) * 100)))
+      try {
+        const nextOffset = await sendTusChunk(uploadUrl, file, offset, (uploaded, total) => {
+          onProgress(Math.min(100, Math.round((uploaded / total) * 100)))
+        }, signal)
+        if (nextOffset === null) {
+          const serverOffset = await requestTusOffset(uploadUrl, signal)
+          if (serverOffset === null) throw new Error('The resumable upload session has expired.')
+          offset = serverOffset
+        } else {
+          offset = nextOffset
+        }
+        retryCount = 0
+      } catch (error) {
+        if (signal?.aborted || error.name === 'AbortError') throw new DOMException('Upload cancelled.', 'AbortError')
+        retryCount += 1
+        if (retryCount > 4) throw error
+        onStage('Connection interrupted — reconnecting…')
+        await waitForRetry([0, 3000, 5000, 10000, 20000][retryCount], signal)
+        const serverOffset = await requestTusOffset(uploadUrl, signal)
+        if (serverOffset === null) throw new Error('The resumable upload session has expired. Please publish again.')
+        offset = serverOffset
+      }
+    }
+
+    clearResume(key)
+    onProgress(100)
+    return prepared
+  } catch (error) {
+    if (signal?.aborted || error.name === 'AbortError') {
+      onStage('Cancelling upload…')
+      await deleteTusUpload(uploadUrl)
+      clearResume(key)
+      throw new DOMException('Upload cancelled.', 'AbortError')
+    }
+    throw error
   }
-
-  clearResume(key)
-  onProgress(100)
-  return prepared
 }
-
 async function publishMoment({ userId, file, caption, visibility, threshold, onProgress, onStage, signal }) {
   let prepared = null
   let finalized = null
