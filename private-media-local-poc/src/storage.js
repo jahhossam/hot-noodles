@@ -1,3 +1,8 @@
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
+import { Readable } from "node:stream";
+
 // Server-side adapter contract for the local mock.
 // Product authorization code works with opaque object keys and never receives provider URLs.
 export class MemoryStorageAdapter {
@@ -61,11 +66,6 @@ export class MemoryStorageAdapter {
 
 // Hybrid local adapter: opaque object keys resolve to fixed fixture filenames;
 // all other objects and every upload/staging operation remain in the memory adapter.
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
-import { Readable } from "node:stream";
-
 export class FileFixtureStorageAdapter {
   #memory;
   #directory;
