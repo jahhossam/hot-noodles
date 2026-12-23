@@ -78,6 +78,27 @@ curl -H 'X-Demo-User: member-1' -H 'Range: bytes=0-99' -i http://localhost:4179/
 The library endpoint supports `?download=1`; the sample asset has downloads disabled. Membership is checked on every media request, including each Range request.
 
 
+## Creator library discovery and protected catalogue
+
+Public discovery is limited to the creator profile and the fact that membership is required. It reveals no video titles, descriptions, durations, catalogue counts or thumbnail URLs.
+
+Public overview:
+```sh
+curl -H 'X-Demo-User: non-member-1' http://localhost:4179/api/creators/owner-1/library
+```
+
+Protected catalogue for an active member or the creator:
+```sh
+curl -H 'X-Demo-User: member-1' http://localhost:4179/api/creators/owner-1/library/catalogue
+```
+
+Protected thumbnail (authorization is checked again for every request):
+```sh
+curl -H 'X-Demo-User: member-1' http://localhost:4179/media/library/library-video-a/thumbnail
+```
+
+Non-members, expired members and suspended members are denied the catalogue and thumbnail route. Thumbnail bytes are synthetic placeholders, not real image files.
+
 ## Creator membership lifecycle
 
 Membership is scoped to one creator and is independent of following. Fixtures include active, expired and suspended memberships. Expiry is evaluated against the fixed mock clock; expired and revoked memberships cannot be reinstated. A creator can suspend, reinstate or revoke an existing member relationship. Suspension blocks new playback and download requests immediately; reinstatement restores access only if the membership has not expired or been revoked. Revocation is terminal in this mock.
@@ -168,6 +189,9 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 - `POST /api/assets/:assetId/validate`
 - `POST /api/assets/:assetId/publish`
 - `GET /api/assets/:assetId` (owner-only lifecycle status)
+- `GET /api/creators/:creatorId/library` (public creator/library discovery only)
+- `GET /api/creators/:creatorId/library/catalogue` (active member or owner only)
+- `GET|HEAD /media/library/:assetId/thumbnail` (active member or owner only)
 - `GET /api/creators/:creatorId/membership` (member-only status)
 - `POST /api/creators/:creatorId/memberships/:memberId/suspend`
 - `POST /api/creators/:creatorId/memberships/:memberId/reinstate`
