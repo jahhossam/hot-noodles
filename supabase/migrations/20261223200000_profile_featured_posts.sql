@@ -29,7 +29,7 @@ set search_path = ''
 as $$
 declare
   v_user_id uuid := auth.uid();
-  v_"position" smallint;
+  v_position smallint;
   v_owner_id uuid;
 begin
   if v_user_id is null then
