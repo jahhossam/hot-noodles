@@ -7,7 +7,7 @@ Status: backend implementation staged on draft PR #4. No account-deletion endpoi
 Read-only inspection of the live Hot-noodles database and the current application branch found:
 
 - The app creates a `public.profiles` row from an `auth.users` insert trigger.
-- There is currently no foreign key from `public.profiles.id` to `auth.users.id`. Deleting an Auth user therefore does not currently guarantee removal of its profile and profile-owned data.
+- The live database has a validated `profiles_id_fkey`: `public.profiles(id) REFERENCES auth.users(id) ON DELETE CASCADE`. Auth user deletion therefore already cascades to the application profile and its profile-owned relational data.
 - Profile-owned relational data generally cascades from `profiles`: rooms, posts, media metadata, storage connections, follows, likes, comments, bookmarks, boost contributions, post unlocks, and notification recipients. Notification actor references use `ON DELETE SET NULL`.
 - `posts.media_id` references `media_objects.id` with `ON DELETE RESTRICT`. A deletion workflow must remove a user's posts before deleting their media metadata; it must not assume that profile cascades alone will satisfy this restrictive relationship.
 - Supabase-managed media uses the private `private-media` bucket and owner-prefixed object keys. Profile avatars use the public `profile-avatars` bucket and owner-prefixed object keys.
@@ -34,15 +34,14 @@ Implement a dedicated authenticated Edge Function (proposed name: `account-delet
    - `profile-avatars/<user-id>/...`
    Storage cleanup must be idempotent: already-missing objects count as cleaned; any unresolved deletion error stops the destructive database phase and returns a retryable error.
 5. Delete the user's posts explicitly before deleting media metadata, satisfying the live `posts.media_id ON DELETE RESTRICT` relationship. Confirm that no posts remain for that owner before proceeding.
-6. Delete the Auth user through the server-only Auth Admin API. This should cascade to `profiles` only after the missing profile-to-auth foreign key has been added and validated.
+6. Delete the Auth user through the server-only Auth Admin API. The existing validated `profiles_id_fkey` cascades deletion to the profile and its profile-owned relational data.
 7. If Auth deletion succeeds, return success. The client then clears local auth state and caches.
 
 ## Required database migrations (written on the draft branch; not applied)
 
 Before enabling the workflow:
 
-- Audit for profiles whose IDs do not have a matching Auth user. Resolve any rows safely before adding a foreign key.
-- Add `profiles.id -> auth.users.id ON DELETE CASCADE` only after that audit and validation. The migration must be reviewed for trigger behavior and rollback implications.
+- Reconfirm immediately before activation that `profiles_id_fkey` still exists, is validated, and references `auth.users(id) ON DELETE CASCADE`. No new FK migration is required; do not add a duplicate constraint.
 - Preserve the existing post-to-media restrictive relationship. The server workflow deliberately deletes posts before profile/Auth deletion; do not weaken this constraint just to make account deletion easier.
 - Verify all other profile-owned foreign keys and cascade/set-null behavior again at migration review time.
 - Do not add a public RPC that lets users delete arbitrary accounts. The Edge Function is the authenticated, narrowly scoped entry point.
@@ -73,10 +72,7 @@ A user's external storage connection metadata can be removed with the profile ca
 
 The first backend implementation is now staged in PR #4. It is not deployed or exposed in the React UI.
 
-- Migration: `supabase/migrations/20261223130000_profiles_auth_user_cascade.sql`.
-  - Fails closed if any profile lacks a matching Auth user; it never auto-deletes orphan profile rows.
-  - Adds and validates `profiles.id -> auth.users.id ON DELETE CASCADE`.
-  - A read-only live preflight on 2026-12-23 returned zero orphan profiles. The migration itself remains unapplied.
+- The staged `20261223130000_profiles_auth_user_cascade.sql` was identified as redundant and removed from this draft branch. The live database already has the validated `profiles_id_fkey` with the required cascade behavior.
 - Edge Function: `supabase/functions/account-delete/index.ts`.
   - POST-only; platform JWT verification is explicitly enabled in the repository's `supabase/config.toml`.
   - Revalidates the bearer token with Auth, derives the target user only from the validated session, requires `auth_time` within the last ten minutes, and requires the exact confirmation string `DELETE`.
@@ -201,7 +197,7 @@ A live read-only source inspection confirms the current production functions are
 - Live `media-finalize` is version 2, validates the caller token with `auth.getUser(token)`, but has no deletion-lock check and currently has platform `verify_jwt = false`.
 - Live `account-delete` is not deployed.
 
-This is expected because the deletion-lock migration has not been applied. **Do not apply the lock migration or deploy account-delete by itself.** When activation is eventually approved, apply all four reviewed migrations in timestamp order (`20261223092500_media_cleanup.sql`, `20261223130000_profiles_auth_user_cascade.sql`, `20261223140000_account_deletion_lock.sql`, and `20261223160000_media_upload_reservations.sql`). Then deploy and verify `media-cleanup`, `media-url`, the lock-aware `media-upload-url` and `media-finalize`, and finally `account-delete`, all with `verify_jwt = true`. Release the React frontend only after these backend components are active. This avoids a window where the frontend calls an unavailable cleanup function or service-role media finalization bypasses the new database write lock.
+This is expected because the deletion-lock migration has not been applied. **Do not apply the lock migration or deploy account-delete by itself.** When activation is eventually approved, apply the three required reviewed migrations in dependency order: `20261223092500_media_cleanup.sql`, `20261223140000_account_deletion_lock.sql`, then `20261223160000_media_upload_reservations.sql` (after its migration version is made unique against PR #7). The live Auth-to-profile cascade FK is already present and is not a migration step. Then deploy and verify `media-cleanup`, `media-url`, the lock-aware `media-upload-url` and `media-finalize`, and finally `account-delete`, all with `verify_jwt = true`. Release the React frontend only after these backend components are active. This avoids a window where the frontend calls an unavailable cleanup function or service-role media finalization bypasses the new database write lock.
 
 
 ### Auth-to-profile cascade prerequisite (staged 2026-12-23)
@@ -211,7 +207,7 @@ A read-only live query found **0 orphan profiles** at review time. The existing 
 The migration:
 - Rechecks for orphan profile rows at migration time and raises an exception if any exist.
 - Does not delete or rewrite orphan data.
-- Adds `public.profiles(id) REFERENCES auth.users(id) ON DELETE CASCADE` as `NOT VALID`, then validates the constraint.
+- The live FK is already validated; do not add a duplicate constraint.
 - Uses the Auth user's primary key, consistent with current Supabase guidance.
 
 This is required because the live schema previously had no Auth-to-profile foreign key. Without it, deleting the Auth user would not guarantee deletion of the application profile and the records that cascade from it. The existing `posts.media_id ON DELETE RESTRICT` is preserved; the Edge Function explicitly deletes the account's posts before deleting the Auth user.
