@@ -15,14 +15,26 @@ export default defineConfig({
   },
   webServer: [
     {
+      command: 'node scripts/local-supabase-auth-stub.js',
+      url: 'http://127.0.0.1:4190/health',
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000,
+    },
+    {
       command: 'node ../private-media-local-poc/src/server.js',
       url: 'http://127.0.0.1:4179/health',
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
-      env: { PORT: '4179', MEDIA_FIXTURE_DIR: '../private-media-local-poc/.normalized-media-fixtures' },
+      env: {
+        PORT: '4179',
+        MEDIA_FIXTURE_DIR: '../private-media-local-poc/.normalized-media-fixtures',
+        SUPABASE_AUTH_MODE: 'true',
+        SUPABASE_AUTH_URL: 'http://127.0.0.1:4190',
+        SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_integration_key',
+      },
     },
     {
-      command: 'VITE_CREATOR_LIBRARY_LOCAL_MOCK=true VITE_CREATOR_LIBRARY_DEMO_ACTOR=member-1 npm run dev -- --host 127.0.0.1 --port 4173',
+      command: 'VITE_CREATOR_LIBRARY_LOCAL_MOCK=true VITE_CREATOR_LIBRARY_SUPABASE_AUTH=true npm run dev -- --host 127.0.0.1 --port 4173',
       url: 'http://127.0.0.1:4173',
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
@@ -31,7 +43,7 @@ export default defineConfig({
         VITE_SUPABASE_URL: 'https://uqtrujlkxkvercdcdwml.supabase.co',
         VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_creator_library_test_key',
         VITE_CREATOR_LIBRARY_LOCAL_MOCK: 'true',
-        VITE_CREATOR_LIBRARY_DEMO_ACTOR: 'member-1',
+        VITE_CREATOR_LIBRARY_SUPABASE_AUTH: 'true',
       },
     },
   ],
