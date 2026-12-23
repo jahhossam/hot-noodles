@@ -243,6 +243,9 @@ Draft PR #4 contains a substantial set of community-data performance, media uplo
 - Create a coherent settings centre.
 - Add theme preference (system/light/dark) and persistent accent preferences.
 - Add feed, media, privacy, accessibility and account preferences.
+- Account privacy includes a public/private profile mode, approval-based follow requests, request cancellation, and owner accept/decline controls.
+- Enforce private-account audience rules in database RLS, feed views, relationship queries and signed-media authorization; never rely on frontend-only hiding.
+- Keep basic profile identity discoverable while protecting published moments, gallery data, follower/following lists and profile aggregates for private accounts.
 - Keep visual theme implementation behind a reusable token system.
 - Defer the final detailed visual redesign until the product UX is complete.
 
