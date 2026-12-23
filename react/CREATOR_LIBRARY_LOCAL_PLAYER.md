@@ -4,9 +4,11 @@ The React app has a development-only route for exercising the separate Creator L
 
 `/#/__local/creator-library/owner-1`
 
-Run the mock in one terminal:
+Fetch the isolated mock source once, then run it in one terminal:
 
 ```sh
+git fetch origin 62d16e9015eb4b3f054cbd1b50c11d87831cf352
+git archive 62d16e9015eb4b3f054cbd1b50c11d87831cf352 private-media-local-poc | tar -x
 cd private-media-local-poc
 npm start
 ```
