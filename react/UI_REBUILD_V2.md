@@ -248,3 +248,6 @@ Create the shared design-token layer and foundational CSS without changing featu
 - The active section is now derived from the current router location (including the profile's saved origin) rather than a second synchronized state value, eliminating a one-render stale-section window during navigation.
 - Returning from a member profile replaces the profile history entry, so browser Back does not unexpectedly reopen a profile the user already exited.
 - The browser suite exercises both forward and reverse traversal through Home, Following, Saved, and Discover, in addition to profile deep links and source-aware return paths.
+
+- Swipe navigation now reads the live hash route at gesture time rather than relying on a possibly stale React event closure; dialogs and the notification panel block page-level swipes.
+- Sign-out clears transient overlays/search state and resets the route to Home, preventing a subsequent account from inheriting the previous account's open profile or search location.
