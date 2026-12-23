@@ -1,35 +1,54 @@
 # React Creator Library local player integration
 
-The React app has a development-only route for exercising the separate Creator Library player against the isolated Node mock:
+The React app has a development-only route for exercising the Creator Library against the isolated Node gateway:
 
 `/#/__local/creator-library/owner-1`
 
-Fetch the isolated mock source once, then run it in one terminal:
+## Run locally
+
+Fetch the isolated mock source and prepare a real synthetic MP4:
 
 ```sh
-git fetch origin 62d16e9015eb4b3f054cbd1b50c11d87831cf352
-git archive 62d16e9015eb4b3f054cbd1b50c11d87831cf352 private-media-local-poc | tar -x
+git fetch origin 088a58d1126cbcc3244e596044ff3d8d1a119670
+git archive 088a58d1126cbcc3244e596044ff3d8d1a119670 private-media-local-poc | tar -x
 cd private-media-local-poc
 npm run fixtures:media
 npm run fixtures:normalize
-MEDIA_FIXTURE_DIR=.normalized-media-fixtures npm start
 ```
 
-Run the React app in another terminal:
+Start the test-only Supabase Auth stub and local gateway in separate terminals:
 
 ```sh
 cd react
-VITE_CREATOR_LIBRARY_LOCAL_MOCK=true VITE_CREATOR_LIBRARY_DEMO_ACTOR=member-1 npm run dev
+node scripts/local-supabase-auth-stub.js
 ```
 
-Open `http://localhost:5173/#/__local/creator-library/owner-1`.
+```sh
+cd private-media-local-poc
+SUPABASE_AUTH_MODE=true \
+SUPABASE_AUTH_URL=http://127.0.0.1:4190 \
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_local_integration_key \
+MEDIA_FIXTURE_DIR=.normalized-media-fixtures npm start
+```
 
-The default synthetic identity `member-1` has an active mock membership. To test denial, set `VITE_CREATOR_LIBRARY_DEMO_ACTOR=expired-member-1` or `suspended-member-1` before starting Vite.
+Start the React app with the local auth adapter enabled:
 
-The local-only adapter sends `X-Demo-User` to catalogue and session-creation endpoints. The browser's native video element does not send that header: it relies on the short-lived, path-scoped HttpOnly playback cookie issued by the mock. Vite proxies `/api` and `/media` to the local mock on the same origin only when `VITE_CREATOR_LIBRARY_LOCAL_MOCK=true`.
+```sh
+cd react
+VITE_CREATOR_LIBRARY_LOCAL_MOCK=true \
+VITE_CREATOR_LIBRARY_SUPABASE_AUTH=true \
+VITE_SUPABASE_URL=https://uqtrujlkxkvercdcdwml.supabase.co \
+VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_local_integration_key npm run dev
+```
 
-For a real playable local MP4, the mock needs FFmpeg-generated normalized fixtures as shown above. The automated browser job prepares these fixtures and validates native video metadata, playback and authenticated byte-range delivery.
+Open `http://localhost:5173/#/__local/creator-library/owner-1`. The automated browser test seeds a synthetic local session. The local Auth stub accepts only its test-shaped JWT and maps it to the synthetic member identities.
 
-This route and its mock identity adapter are development-only and excluded from production builds. The CI check verifies the demo header, synthetic identity and route strings are absent from the built production assets.
+## Security boundary
 
-This integration does not connect to Supabase, does not modify the live database, and is not production authentication. Production must exchange a real Supabase JWT for a server-authorized playback session and issue the equivalent secure HttpOnly cookie over HTTPS. Physical Android testing remains outstanding.
+In Supabase Auth mode, the gateway rejects `X-Demo-User`. It extracts a bearer access token and asks the Supabase Auth `/auth/v1/user` endpoint to verify it using the server-held publishable key. The actor ID comes only from the Auth response; user-editable metadata is not used for authorization. Auth outages fail closed. The browser then receives a short-lived, path-scoped HttpOnly playback cookie; native video and Range requests use that cookie, not the bearer token.
+
+The local Auth stub is deliberately non-cryptographic and test-only. The local gateway still uses synthetic membership fixtures after Auth verification. This validates the JWT-to-cookie exchange path, not production membership data or production media storage.
+
+Production activation remains disabled. A production deployment still needs a real server-side entitlement repository, durable session/revocation state, the approved private Storage provider adapter and gateway hosting, HTTPS/Secure cookies, origin/CSRF protections, and operational controls. Do not expose a service-role key or media object paths to the browser. The route and local adapter are development-only and excluded from production builds.
+
+The automated browser test uses Google Chrome with a mobile-sized viewport; it is not physical Samsung Android certification.
