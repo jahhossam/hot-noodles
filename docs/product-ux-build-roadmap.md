@@ -376,3 +376,6 @@ The private-media hosting and infrastructure options, published pricing snapshot
 The proposed isolated validation plan, Android/mobile performance targets, authorization and Range test matrix, concurrency/revocation checks, cost-measurement method, stop conditions and execution approval boundary are documented in [Private media proof-of-concept specification](private-media-proof-of-concept-specification.md). This is a plan only; the PoC has not been authorized or run.
 
 The dependency-ordered implementation sequence for the private-media foundation, isolated PoC gate, hosting, control plane, separate View Once and creator-library delivery paths, React integration, security hardening and controlled rollout is documented in [Private media infrastructure implementation sequence](private-media-infrastructure-implementation-sequence.md). This remains a planning document: the PoC, implementation, tests, migrations, deployments and production changes are not authorized by it.
+
+
+The zero-cost preparation plan for the private-media PoC, including what can be prepared without spending, production boundaries, unverified assumptions and the future spending gate, is documented in [Private media zero-cost PoC preparation](private-media-zero-cost-preparation.md). No paid branch or other infrastructure has been created, and no media PoC has been run.
