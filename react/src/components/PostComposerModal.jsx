@@ -367,13 +367,15 @@ function matchesPublishAttempt(post, expected) {
   return Boolean(post && post.owner_id === expected.userId && post.status === 'published' &&
     post.caption === expected.caption.trim() && post.visibility === expected.visibility &&
     Number(post.boost_threshold) === expectedThreshold && typeof post.media_id === 'string' &&
-    (!expected.mediaId || post.media_id === expected.mediaId))
+    (!expected.mediaId || post.media_id === expected.mediaId) &&
+    (!expected.roomId || post.room_id === expected.roomId))
 }
 
 async function publishMoment({ userId, file, caption, visibility, threshold, publishAttemptId, onProgress, onStage, signal }) {
   let prepared = null
   let finalized = null
   let preservePreparedForRecovery = false
+  let roomId = null
   const expectedPost = { userId, caption, visibility, threshold }
 
   try {
@@ -382,11 +384,12 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
     // A matching UUID and text settings are not enough: also confirm the exact
     // finalized media object before accepting an earlier publication as success.
     const { data: alreadyPublished, error: existingError } = await supabase.from('posts')
-      .select('id, owner_id, media_id, caption, visibility, boost_threshold, status')
+      .select('id, owner_id, room_id, media_id, caption, visibility, boost_threshold, status')
       .eq('id', publishAttemptId).maybeSingle()
     if (existingError) throw existingError
     if (alreadyPublished) {
-      if (!matchesPublishAttempt(alreadyPublished, expectedPost)) {
+      roomId = await getPersonalRoom(userId)
+      if (!matchesPublishAttempt(alreadyPublished, { ...expectedPost, roomId })) {
         throw new Error('This publishing attempt ID is already attached to a different post. The existing post was left unchanged; start a new attempt for this photo.')
       }
       if (savedAttempt?.prepared?.bucket && savedAttempt?.prepared?.object_key) {
@@ -465,16 +468,16 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
 
     if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
     onStage('Publishing your moment…')
-    const roomId = await getPersonalRoom(userId)
+    roomId = roomId || await getPersonalRoom(userId)
 
     // The client-generated UUID is the post's primary key. Reusing it makes retries
     // idempotent even when the previous insert succeeded but its response was lost.
     const { data: existingPost, error: lookupError } = await supabase.from('posts')
-      .select('id, owner_id, media_id, caption, visibility, boost_threshold, status')
+      .select('id, owner_id, room_id, media_id, caption, visibility, boost_threshold, status')
       .eq('id', publishAttemptId).maybeSingle()
     if (lookupError) throw lookupError
     if (existingPost) {
-      if (!matchesPublishAttempt(existingPost, { ...expectedPost, mediaId: finalized.media.id })) {
+      if (!matchesPublishAttempt(existingPost, { ...expectedPost, mediaId: finalized.media.id, roomId })) {
         preservePreparedForRecovery = true
         throw new Error('A post with this publishing attempt ID exists, but its saved details do not match this photo. Your uploaded media was preserved for recovery.')
       }
@@ -495,11 +498,16 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
     if (insertError) {
       // A network error can hide a successful commit. Confirm by the same primary key
       // before reporting failure or allowing the user to retry.
+      // The insert outcome is now ambiguous. Never clean up the media unless a
+      // subsequent read definitively proves that this attempt did not reference it.
+      preservePreparedForRecovery = true
       const { data: confirmedPost, error: confirmError } = await supabase.from('posts')
-        .select('id, owner_id, media_id, caption, visibility, boost_threshold, status')
+        .select('id, owner_id, room_id, media_id, caption, visibility, boost_threshold, status')
         .eq('id', publishAttemptId).maybeSingle()
-      if (confirmError) throw insertError
-      if (!matchesPublishAttempt(confirmedPost, { ...expectedPost, mediaId: finalized.media.id })) {
+      if (confirmError) {
+        throw new Error('The post insert may have completed, but its result could not be checked. Your uploaded photo was preserved; retry this same publishing attempt to recover safely.')
+      }
+      if (!matchesPublishAttempt(confirmedPost, { ...expectedPost, mediaId: finalized.media.id, roomId })) {
         preservePreparedForRecovery = true
         throw new Error('The publishing result could not be confirmed as the exact post created by this attempt. Your uploaded media was preserved; retry the same attempt to recover safely.')
       }
