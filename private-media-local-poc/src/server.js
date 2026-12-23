@@ -255,7 +255,7 @@ async function handle(request, response) {
     }
 
       const membershipRoute = /^\/api\/creators\/([^/]+)\/memberships\/([^/]+)\/(suspend|reinstate)$/.exec(url.pathname);
-      if (membershipRoute) {
+      if (request.method === "POST" && membershipRoute) {
         const actor = resolveDemoActor(request);
         const [, creatorId, memberId, action] = membershipRoute.map((part) => decodeURIComponent(part));
         if (actor !== creatorId) throw new HttpError(404, "Creator membership not found.");
