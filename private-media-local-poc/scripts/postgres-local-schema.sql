@@ -2,7 +2,22 @@
 -- Apply manually to a disposable PostgreSQL 17 database before enabling
 -- ACCESS_REPOSITORY=postgres in the local private-media gateway.
 
+DO $role$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'private_media_gateway') THEN
+    CREATE ROLE private_media_gateway NOLOGIN NOINHERIT NOBYPASSRLS;
+  END IF;
+END
+$role$;
+GRANT private_media_gateway TO postgres;
+
 CREATE SCHEMA IF NOT EXISTS private_media;
+REVOKE ALL ON SCHEMA private_media FROM PUBLIC;
+GRANT USAGE ON SCHEMA private_media TO private_media_gateway;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA private_media
+  REVOKE ALL ON TABLES FROM PUBLIC;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA private_media
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO private_media_gateway;
 
 CREATE TABLE IF NOT EXISTS private_media.creator_memberships (
   member_id text NOT NULL,
@@ -41,3 +56,17 @@ CREATE INDEX IF NOT EXISTS playback_sessions_viewer_creator_active_idx
 CREATE INDEX IF NOT EXISTS playback_sessions_asset_active_idx
   ON private_media.playback_sessions (asset_id)
   WHERE state = 'active';
+
+ALTER TABLE private_media.creator_memberships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private_media.playback_sessions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS private_media_gateway_memberships ON private_media.creator_memberships;
+DROP POLICY IF EXISTS private_media_gateway_playback_sessions ON private_media.playback_sessions;
+CREATE POLICY private_media_gateway_memberships
+  ON private_media.creator_memberships FOR ALL TO private_media_gateway
+  USING (true) WITH CHECK (true);
+CREATE POLICY private_media_gateway_playback_sessions
+  ON private_media.playback_sessions FOR ALL TO private_media_gateway
+  USING (true) WITH CHECK (true);
+GRANT SELECT, INSERT, UPDATE, DELETE
+  ON private_media.creator_memberships, private_media.playback_sessions
+  TO private_media_gateway;
