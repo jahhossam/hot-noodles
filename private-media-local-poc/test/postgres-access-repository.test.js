@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PostgresAccessRepository } from "../src/postgres-access-repository.js";
+import { getMembershipState } from "../src/policy.js";
 
 const NOW = "2026-12-23T12:00:00.000Z";
 const HASH = "a".repeat(64);
@@ -197,4 +198,10 @@ test("database failures roll back and release the connection", async () => {
   assert.ok(pool.calls.some(call => call.sql === "ROLLBACK"));
   assert.equal(pool.calls.some(call => call.sql === "COMMIT"), false);
   assert.equal(pool.released, 1);
+});
+
+test("membership expiry helper accepts both Date and ISO timestamp values", () => {
+  assert.equal(getMembershipState({ status: "active", expiresAt: "2026-12-23T11:59:59.000Z" }, NOW), "expired");
+  assert.equal(getMembershipState({ status: "active", expiresAt: new Date("2027-01-20T12:00:00.000Z") }, NOW), "active");
+  assert.equal(getMembershipState({ status: "suspended", expiresAt: "2027-01-20T12:00:00.000Z" }, NOW), "suspended");
 });
