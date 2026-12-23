@@ -100,6 +100,11 @@ export default function App() {
   async function handleSignOut() {
     try {
       await signOut()
+      setComposerOpen(false)
+      setProfileSettingsOpen(false)
+      setSearch('')
+      setDebouncedSearch('')
+      navigate('/feed', { replace: true })
     } catch (signOutError) {
       setError(signOutError.message || 'Could not sign out.')
     }
