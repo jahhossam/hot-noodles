@@ -14,7 +14,7 @@ This register converts unresolved product, commercial and operational choices in
 | Area | Current status | Blocks |
 |---|---|---|
 | Launch market | Approved: Uganda-only initial pilot | Launch-market assumptions and payment-provider research |
-| Currency | Open | Offer/pricing schema, checkout |
+| Currency | Approved: UGX for initial Uganda launch | Future offer/pricing schema and checkout (implementation deferred) |
 | Membership billing model | Open | Plans, renewal and entitlement transitions |
 | Offer structure | Recommendation available | Creator offer UI and schema |
 | Payment provider | Open; compare candidates | Checkout and webhook integration |
@@ -42,11 +42,11 @@ This register converts unresolved product, commercial and operational choices in
 
 ### D02 — Currency
 
-- **Question:** Which currency is used for offers, charges, refunds and creator earnings?
-- **Recommended starting point:** UGX for a Uganda-only initial pilot. Store every monetary amount as integer minor units and always store an explicit ISO currency code; do not assume all future creators use UGX.
-- **Options:** UGX only initially; multi-currency at launch.
-- **Consequences:** Price schema, provider capability, conversion and reporting.
-- **Status:** OPEN — no currency default approved.
+- **Question:** Which currency is intended for offers, charges, refunds and creator earnings when financial features are eventually activated?
+- **Approved value:** UGX for the initial Uganda-only launch. Keep explicit ISO currency fields and an extensible model for possible future markets; this does not approve multi-currency launch.
+- **Implementation boundary:** This is a future product rule only. Do not implement checkout, payment collection, creator earnings, payouts, wallets or credits now. Financial systems and money movement are deferred until the final business-systems phase, after core product and infrastructure work.
+- **Consequences:** When that later phase is authorized, pricing, provider capability, reconciliation and reporting should be designed around UGX first.
+- **Status:** APPROVED by the product owner on 2026-12-23.
 
 ### D03 — Membership billing model
 
@@ -165,7 +165,7 @@ No decisions in this document are approved merely because a recommendation is sh
 | ID | Decision | Status | Approved value | Approval date |
 |---|---|---|---|---|
 | D01 | Launch market | Approved | Uganda-only initial launch/pilot; architecture remains extensible | 2026-12-23 |
-| D02 | Currency | Open | — | — |
+| D02 | Currency | Approved | UGX for the initial Uganda-only launch; financial implementation deferred | 2026-12-23 |
 | D03 | Billing model | Open | — | — |
 | D04 | Offer structure | Open | — | — |
 | D05 | Price and commercial split | Open | — | — |
@@ -198,6 +198,6 @@ Blocked until approval:
 
 ## 7. Next gate
 
-**D01 is closed:** the owner approved a Uganda-only initial launch/pilot on 2026-12-23. The next owner decision is **D02 — currency**. UGX is the recommended starting point, but it remains unapproved until explicitly confirmed. The remaining decisions can be approved incrementally; the media proof of concept can be planned in parallel but must be separately authorized before execution.
+**D01 is closed:** the owner approved a Uganda-only initial launch/pilot on 2026-12-23. **D02 is closed:** UGX is approved as the intended currency for the initial Uganda-only launch. This records a future business rule only; payments, checkout, creator earnings, payouts, wallets and credits remain deferred until the final business-systems phase. Do not treat the remaining commercial decisions as permission to implement financial features now. Continue with non-financial product and infrastructure preparation; any media proof of concept still requires separate authorization before execution.
 
 No production code, migrations, provider accounts, Telegram bot, services, tests or deployments are created by this register.
