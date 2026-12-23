@@ -23,6 +23,8 @@ const uploadSessions = new Map();
 const playbackSessions = new Map();
 const downloadGrants = new Map();
 const accessAudit = [];
+const reports = new Map();
+const moderationAudit = [];
 let auditSequence = 0;
 const MAX_AUDIT_EVENTS = 5000;
 const storage = new MemoryStorageAdapter(storageSeed);
@@ -372,6 +374,153 @@ async function handle(request, response) {
         library: { enabled: true, access: "active_membership_required", viewerMembership, catalogueAvailable: viewerMembership === "active" || viewerMembership === "owner" },
         note: "Public discovery reveals no protected video titles, descriptions, durations, item counts or thumbnails.",
       });
+    }
+
+
+    const createReportMatch = request.method === "POST"
+      ? /^\\/api\\/creators\\/([^/]+)\\/library\\/([^/]+)\\/reports$/.exec(url.pathname)
+      : null;
+    if (createReportMatch) {
+      const actor = resolveDemoActor(request);
+      const creatorId = decodeURIComponent(createReportMatch[1]);
+      const assetId = decodeURIComponent(createReportMatch[2]);
+      const asset = assetById.get(assetId);
+      const item = creatorLibraryCatalogue.get(assetId);
+      if (!asset || !item || item.creatorId !== creatorId || asset.ownerId !== creatorId ||
+          asset.product !== "creator_library") {
+        throw new HttpError(404, "Creator Library video not found.");
+      }
+      const input = await readJson(request);
+      const categories = ["copyright_or_rights", "privacy_or_consent", "harmful_or_illegal_content", "impersonation_or_fraud", "other"];
+      if (!input || !categories.includes(input.category)) {
+        throw new HttpError(400, "A supported report category is required.");
+      }
+      if (typeof input.explanation !== "string" || input.explanation.trim().length < 20 || input.explanation.trim().length > 2000) {
+        throw new HttpError(400, "explanation must contain 20 to 2,000 characters.");
+      }
+      const evidenceReferences = input.evidenceReferences === undefined ? [] : input.evidenceReferences;
+      if (!Array.isArray(evidenceReferences) || evidenceReferences.length > 5 ||
+          evidenceReferences.some(value => typeof value !== "string" || !/^[A-Za-z0-9:_-]{1,128}$/.test(value))) {
+        throw new HttpError(400, "evidenceReferences must contain at most five internal reference IDs.");
+      }
+      const duplicate = [...reports.values()].find(report =>
+        report.reporterId === actor && report.assetId === assetId &&
+        ["submitted", "triaged"].includes(report.status));
+      if (duplicate) {
+        return sendJson(response, 200, { reportId: duplicate.id, status: duplicate.status, duplicate: true,
+          note: "An open report for this video already exists for this reporter." });
+      }
+      const report = {
+        id: randomUUID(), creatorId, assetId, reporterId: actor,
+        category: input.category, explanation: input.explanation.trim(),
+        evidenceReferences: [...new Set(evidenceReferences)],
+        status: "submitted", submittedAt: new Date().toISOString(),
+        reviewedAt: null, reviewedBy: null, resolutionAction: null,
+        internalReviewNote: null, reporterMessage: null, reviewHistory: [],
+      };
+      reports.set(report.id, report);
+      return sendJson(response, 201, {
+        reportId: report.id, status: report.status, submittedAt: report.submittedAt,
+        note: "Private report received. Only the reporter and authorized platform moderators can view its status; the creator is not notified of the reporter's identity."
+      });
+    }
+
+    const reporterReportMatch = request.method === "GET"
+      ? /^\\/api\\/reports\\/([^/]+)$/.exec(url.pathname)
+      : null;
+    if (reporterReportMatch) {
+      const actor = resolveDemoActor(request);
+      const report = reports.get(decodeURIComponent(reporterReportMatch[1]));
+      if (!report || report.reporterId !== actor) throw new HttpError(404, "Report not found.");
+      return sendJson(response, 200, {
+        reportId: report.id, creatorId: report.creatorId, assetId: report.assetId,
+        category: report.category, status: report.status, submittedAt: report.submittedAt,
+        reviewedAt: report.reviewedAt, reporterMessage: report.reporterMessage,
+        note: "Only your own report status is shown. Internal moderation notes and reviewer identity are private."
+      });
+    }
+
+    const moderationQueueMatch = request.method === "GET"
+      ? /^\\/api\\/moderation\\/reports$/.exec(url.pathname)
+      : null;
+    if (moderationQueueMatch) {
+      const actor = resolveDemoActor(request);
+      if (actor !== "moderator-1") throw new HttpError(404, "Moderation queue not found.");
+      const status = url.searchParams.get("status");
+      const allowedStatuses = ["submitted", "triaged", "actioned", "dismissed"];
+      if (status && !allowedStatuses.includes(status)) throw new HttpError(400, "Unsupported report status filter.");
+      const requestedLimit = Number(url.searchParams.get("limit") || 50);
+      if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 100) throw new HttpError(400, "limit must be an integer from 1 to 100.");
+      const matching = [...reports.values()].filter(report => !status || report.status === status)
+        .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+      return sendJson(response, 200, { reports: matching.slice(0, requestedLimit).map(report => ({
+        reportId: report.id, creatorId: report.creatorId, assetId: report.assetId,
+        reporterId: report.reporterId, category: report.category, explanation: report.explanation,
+        evidenceReferences: report.evidenceReferences, status: report.status,
+        submittedAt: report.submittedAt, reviewedAt: report.reviewedAt,
+        resolutionAction: report.resolutionAction, internalReviewNote: report.internalReviewNote,
+        reporterMessage: report.reporterMessage, reviewHistory: report.reviewHistory,
+      })), totalMatching: matching.length, limit: requestedLimit });
+    }
+
+    const moderationReportMatch = /^\\/api\\/moderation\\/reports\\/([^/]+)$/.exec(url.pathname);
+    if (request.method === "GET" && moderationReportMatch) {
+      const actor = resolveDemoActor(request);
+      if (actor !== "moderator-1") throw new HttpError(404, "Moderation report not found.");
+      const report = reports.get(decodeURIComponent(moderationReportMatch[1]));
+      if (!report) throw new HttpError(404, "Moderation report not found.");
+      return sendJson(response, 200, report);
+    }
+
+    const reviewReportMatch = request.method === "POST"
+      ? /^\\/api\\/moderation\\/reports\\/([^/]+)\\/review$/.exec(url.pathname)
+      : null;
+    if (reviewReportMatch) {
+      const actor = resolveDemoActor(request);
+      if (actor !== "moderator-1") throw new HttpError(404, "Moderation report not found.");
+      const report = reports.get(decodeURIComponent(reviewReportMatch[1]));
+      if (!report) throw new HttpError(404, "Moderation report not found.");
+      const input = await readJson(request);
+      const nextStatus = input?.status;
+      if (!["triaged", "actioned", "dismissed"].includes(nextStatus)) {
+        throw new HttpError(400, "status must be triaged, actioned or dismissed.");
+      }
+      if (report.status === "actioned" || report.status === "dismissed") {
+        throw new HttpError(409, "A closed report cannot be changed in this local workflow.");
+      }
+      if (nextStatus === "actioned" && !["no_content_change", "content_removed", "referred_for_follow_up"].includes(input.resolutionAction)) {
+        throw new HttpError(400, "An actioned report requires a supported resolutionAction.");
+      }
+      if (input.internalReviewNote !== undefined &&
+          (typeof input.internalReviewNote !== "string" || input.internalReviewNote.length > 2000)) {
+        throw new HttpError(400, "internalReviewNote must be a string of at most 2,000 characters.");
+      }
+      if (input.reporterMessage !== undefined &&
+          (typeof input.reporterMessage !== "string" || input.reporterMessage.length > 500)) {
+        throw new HttpError(400, "reporterMessage must be a string of at most 500 characters.");
+      }
+      if (nextStatus === "actioned" && input.resolutionAction === "content_removed") {
+        const asset = assetById.get(report.assetId);
+        if (asset && asset.lifecycleState !== "removed") {
+          asset.lifecycleState = "removed";
+          asset.removedAt = new Date(FIXED_NOW);
+          revokeAssetClaims(asset.id);
+          revokePlaybackSessions({ assetId: asset.id });
+          revokeDownloadGrants({ assetId: asset.id });
+        }
+      }
+      const previousStatus = report.status;
+      report.status = nextStatus;
+      report.reviewedAt = new Date().toISOString();
+      report.reviewedBy = actor;
+      if (nextStatus === "actioned") report.resolutionAction = input.resolutionAction;
+      if (input.internalReviewNote !== undefined) report.internalReviewNote = input.internalReviewNote.trim();
+      if (input.reporterMessage !== undefined) report.reporterMessage = input.reporterMessage.trim();
+      report.reviewHistory.push({ from: previousStatus, to: nextStatus, moderatorId: actor, occurredAt: report.reviewedAt });
+      moderationAudit.push({ reportId: report.id, moderatorId: actor, from: previousStatus, to: nextStatus, occurredAt: report.reviewedAt });
+      return sendJson(response, 200, { reportId: report.id, status: report.status,
+        resolutionAction: report.resolutionAction, reviewedAt: report.reviewedAt,
+        note: "Internal review notes are hidden from the reporter; only reporterMessage is returned in their status view." });
     }
 
     const accessAuditMatch = request.method === "GET"
