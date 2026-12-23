@@ -2,7 +2,7 @@ import http from "node:http";
 import { sendMedia } from "./media-delivery.js";
 import { createHash, randomUUID } from "node:crypto";
 import { assets, FIXED_NOW, identities, memberships, storageSeed, creatorProfiles, creatorLibraryCatalogue } from "./fixtures.js";
-import { MemoryStorageAdapter } from "./storage.js";
+import { FileFixtureStorageAdapter, MemoryStorageAdapter } from "./storage.js";
 import {
   HttpError,
   resolveDemoActor,
@@ -28,7 +28,11 @@ const reports = new Map();
 const MAX_REPORTS = 2000;
 let auditSequence = 0;
 const MAX_AUDIT_EVENTS = 5000;
-const storage = new MemoryStorageAdapter(storageSeed);
+const memoryStorage = new MemoryStorageAdapter(storageSeed);
+const storage = new FileFixtureStorageAdapter(memoryStorage, {
+  directory: process.env.MEDIA_FIXTURE_DIR || null,
+  objects: { "fixture/creator-library/library-video-a": "landscape-720p-audio-normalized.mp4" },
+});
 const assetById = new Map(assets.map((asset) => [asset.id, asset]));
 let claimGeneration = 0;
 
@@ -217,7 +221,7 @@ async function handle(request, response) {
         status: "local-mock-only",
         fixedClock: FIXED_NOW.toISOString(),
         productionConnected: false,
-        storageProvider: process.env.MEDIA_FIXTURE_DIR ? "local-file-fixture-plus-in-memory-fake" : "in-memory-fake",
+        storageProvider: process.env.MEDIA_FIXTURE_DIR ? "file-fixture-plus-memory-adapter" : "memory-adapter",
         uploadLimitBytes: MAX_UPLOAD_BYTES,
       });
     }
