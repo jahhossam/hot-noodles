@@ -24,7 +24,7 @@ The mock listens on `http://localhost:4179`.
 - Restarting the process resets claims, entitlements, upload sessions, assets and fixture state.
 - Upload finalization verifies byte count and SHA-256 only. It does **not** inspect video containers/codecs, verify real duration, scan content, transcode, generate thumbnails, moderate, or publish.
 - Newly finalized uploads enter `awaiting_validation` and cannot be fetched through media delivery routes.
-- Upload session expiry uses the fixed mock clock, not wall-clock time.
+- Upload session expiry uses a real 30-minute wall-clock TTL; the fixed mock clock is reserved for media publication and expiry fixtures.
 - The 2 MiB upload cap is a local mock guardrail, not a production media limit.
 - This mock cannot prove Supabase Storage performance, real HTTP Range support, Android playback, concurrency under load, or hosted revocation behavior.
 
