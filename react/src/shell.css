@@ -577,3 +577,16 @@
 .hn-accessibility-options button:focus-visible { outline: 3px solid var(--hn-focus); outline-offset: 2px; }
 .hn-accessibility-options button:disabled { opacity: .55; cursor: not-allowed; }
 @media (max-width: 520px) { .hn-accessibility-control { grid-template-columns: 1fr; gap: 10px; } .hn-accessibility-options { justify-content: flex-start; } }
+
+
+/* Sign-in and account credential controls */
+.hn-settings-security-form{display:grid;gap:10px}
+.hn-settings-field{display:grid;gap:6px;color:var(--hn-text-secondary);font-size:calc(11px * var(--hn-font-scale,1));font-weight:650}
+.hn-settings-field input{width:100%;min-height:42px;border:1px solid var(--hn-border);border-radius:10px;padding:9px 11px;background:var(--hn-surface-subtle);color:var(--hn-text-primary);font:500 12px var(--hn-font-body)}
+.hn-settings-field input:focus-visible{outline:2px solid var(--hn-focus);outline-offset:2px}
+.hn-settings-field input:disabled{opacity:.72;cursor:not-allowed}
+.hn-settings-security-form>button{justify-self:start;min-height:38px;border:1px solid var(--hn-brand);border-radius:10px;padding:0 14px;background:var(--hn-brand);color:#fff;font-size:11px;font-weight:750}
+.hn-settings-security-form>button:disabled{opacity:.48;cursor:not-allowed}
+.hn-settings-security-divider{height:1px;margin:18px 0;background:var(--hn-border)}
+.hn-settings-success{margin:0;color:var(--hn-success,var(--hn-text-secondary));font-size:calc(11px * var(--hn-font-scale,1));line-height:1.5}
+@media(max-width:480px){.hn-settings-security-form>button{width:100%}}
