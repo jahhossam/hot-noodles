@@ -96,8 +96,8 @@ function readPublishAttempt(userId, file) {
   try {
     const value = JSON.parse(localStorage.getItem(publishAttemptKey(userId, file)) || 'null')
     const expired = !Number.isFinite(value?.createdAt) || Date.now() - value.createdAt > 7 * 24 * 60 * 60 * 1000
-    if (!value?.id || !value?.caption && value.caption !== '' || !['public', 'locked'].includes(value?.visibility) ||
-      !Number.isFinite(Number(value?.threshold)) || expired) return null
+    if (!value?.id || typeof value.caption !== 'string' || !['public', 'locked'].includes(value.visibility) ||
+      !Number.isFinite(Number(value.threshold)) || expired) return null
     return value
   } catch {
     return null
@@ -547,6 +547,7 @@ export default function PostComposerModal({ userId, onClose }) {
         {file && previewUrl && <div className="composer-media-preview"><img src={previewUrl} alt="Selected moment preview" /><div><strong>Ready to publish</strong><span>{file.name}</span></div><button type="button" onClick={() => { setFile(null); publishAttemptIdRef.current = null; setPublishAttemptStarted(false) }} disabled={mutation.isPending}>Remove</button></div>}
         {fileError && <p className="composer-error">{fileError}</p>}
         {file && hasResumableUpload && !mutation.isPending && <p className="composer-upload-resume" role="status"><strong>Unfinished upload found.</strong> Sign in to the same account that started it, then publish this same photo to resume from the last confirmed upload position. If you switch accounts, this upload stays hidden until you return to its original account. If you leave the app or lose connection, reopen the composer and select this same photo again.</p>}
+        {file && publishAttemptStarted && !mutation.isPending && <p className="composer-upload-resume" role="status"><strong>Saved publishing attempt restored.</strong> Your original caption and access settings are preserved. The app will check whether this post already published before retrying, so you can safely continue with this same photo.</p>}
         {mutation.isPending && <div className="composer-upload-status" aria-live="polite">
           <div className="composer-upload-status-top"><strong>{uploadStage || "Preparing upload…"}</strong><span>{uploadStage === "Uploading photo…" ? uploadProgress + "%" : "Please wait"}</span></div>
           <div className="composer-upload-track" role="progressbar" aria-label="Photo upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={uploadStage === "Uploading photo…" ? uploadProgress : 0}><span style={{ width: uploadStage === "Uploading photo…" ? uploadProgress + "%" : "100%" }} className={uploadStage === "Uploading photo…" ? "" : "is-indeterminate"} /></div>
