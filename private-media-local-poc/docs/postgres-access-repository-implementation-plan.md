@@ -1,6 +1,6 @@
 # Postgres access repository implementation plan
 
-**Status:** design only. No database adapter, SQL migration, Supabase connection, schema change or deployment is included in this document.
+**Status:** design plus an unconnected adapter prototype. `src/postgres-access-repository.js` implements the contract against an injected pg-compatible pool; fake-pool tests validate transaction and lock sequencing. It is not wired into the gateway and has not been executed against PostgreSQL. No SQL migration, Supabase connection, schema change or deployment is included.
 
 ## Objective
 
@@ -129,4 +129,4 @@ Do not create/apply migrations or connect this adapter to Supabase until:
 - Connection-pool ownership, secret storage and deployment topology are defined.
 - The production cookie origin, HTTPS/Secure attributes, CSRF/Origin controls and logout/revocation policy are approved.
 
-The current local repository integration is a contract-level implementation only. It intentionally loses all state on restart and is not a production-ready persistence layer.
+The local gateway still uses the in-memory repository and intentionally loses all state on restart. The Postgres adapter prototype is not wired into the gateway. Fake-pool tests do not prove real PostgreSQL syntax, constraints, lock behavior, query plans, pool lifecycle or Supabase compatibility. A disposable isolated Postgres integration test is still required before any production consideration.
