@@ -30,8 +30,8 @@ async function sendMedia(request, response, asset) {
   const metadata = storage.getMetadata(asset.objectKey);
   if (!metadata) throw new HttpError(404, "Media object not found.");
   const range = parseSingleRange(request.headers.range, metadata.size);
-  const start = range?.start ?? 0;
-  const end = range?.end ?? metadata.size - 1;
+  const start = range ? range.start : 0;
+  const end = range ? range.end : metadata.size - 1;
   const body = storage.readRange(asset.objectKey, start, end);
   const headers = {
     "Content-Type": asset.contentType,
@@ -41,19 +41,20 @@ async function sendMedia(request, response, asset) {
     "Pragma": "no-cache",
     "X-Content-Type-Options": "nosniff",
   };
-  if (range) headers["Content-Range"] = \`bytes \${start}-\${end}/\${asset.bytes.length}\`;
+  if (range) headers["Content-Range"] = "bytes " + start + "-" + end + "/" + metadata.size;
   response.writeHead(range ? 206 : 200, headers);
-  response.end(request.method === "HEAD" ? undefined : body);
+  if (request.method === "HEAD") response.end();
+  else response.end(body);
 }
 
 function matchPath(pathname, expression) {
   const match = expression.exec(pathname);
-  return match?.[1] ? decodeURIComponent(match[1]) : null;
+  return match && match[1] ? decodeURIComponent(match[1]) : null;
 }
 
 async function handle(request, response) {
   try {
-    const url = new URL(request.url, \`http://\${HOST}:\${PORT}\`);
+    const url = new URL(request.url, "http://" + HOST + ":" + PORT);
 
     if (request.method === "GET" && url.pathname === "/health") {
       return sendJson(response, 200, {
@@ -73,12 +74,12 @@ async function handle(request, response) {
             asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
           throw new HttpError(404, "Clip is unavailable.");
         }
-        const key = \`\${clipId}:\${actor}\`;
+        const key = clipId + ":" + actor;
         const existing = claims.get(key);
-        if (existing?.state === "completed") {
+        if (existing && existing.state === "completed") {
           throw new HttpError(409, "This viewer has already completed this clip.");
         }
-        if (existing?.state === "claimed") {
+        if (existing && existing.state === "claimed") {
           return sendJson(response, 200, {
             claimId: existing.id,
             generation: existing.generation,
@@ -132,7 +133,7 @@ async function handle(request, response) {
         if (!asset) throw new HttpError(404, "Media not found.");
         const operation = url.searchParams.get("download") === "1" ? "download" : "playback";
         authorizeCreatorLibrary({ actor, asset, operation });
-        return sendMedia(request, response, asset);
+        return await sendMedia(request, response, asset);
       }
     }
 
@@ -140,14 +141,13 @@ async function handle(request, response) {
   } catch (error) {
     if (error instanceof HttpError) {
       if (error.status === 416) {
-        const assetId = matchPath(
-          new URL(request.url, \`http://\${HOST}:\${PORT}\`).pathname,
-          /^\/media\/(?:view-once|library)\/([^/]+)$/
-        );
+        const pathname = new URL(request.url, "http://" + HOST + ":" + PORT).pathname;
+        const assetId = matchPath(pathname, /^\/media\/(?:view-once|library)\/([^/]+)$/);
         const asset = assetId ? assetById.get(assetId) : null;
-        if (asset) {
+        const metadata = asset ? storage.getMetadata(asset.objectKey) : null;
+        if (metadata) {
           response.writeHead(416, {
-            "Content-Range": \`bytes */\${asset.bytes.length}\`,
+            "Content-Range": "bytes */" + metadata.size,
             "Cache-Control": "no-store",
           });
           return response.end();
@@ -163,5 +163,5 @@ const server = http.createServer((request, response) => {
   void handle(request, response);
 });
 server.listen(PORT, HOST, () => {
-  process.stdout.write(\`Hot-noodles private-media local mock: http://\${HOST}:\${PORT}\\n\`);
+  process.stdout.write("Hot-noodles private-media local mock: http://" + HOST + ":" + PORT + "\n");
 });
