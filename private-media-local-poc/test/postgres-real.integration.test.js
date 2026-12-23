@@ -9,6 +9,10 @@ const DATABASE_URL = process.env.DATABASE_URL;
 test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) => {
   const { Pool } = await import("pg");
   const pool = new Pool({ connectionString: DATABASE_URL, max: 8 });
+  const gatewayUrl = new URL(DATABASE_URL);
+  gatewayUrl.username = "private_media_gateway_login";
+  gatewayUrl.password = "ci-only-private-media-gateway-password";
+  const gatewayPool = new Pool({ connectionString: gatewayUrl.toString(), max: 8 });
   const schema = "private_media";
   const now = "2026-12-23T12:00:00.000Z";
   const memberId = "member-" + randomUUID();
@@ -16,7 +20,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
   const assetId = "asset-" + randomUUID();
   const sessionId = randomUUID();
   const cookieHash = "ab".repeat(32);
-  const repository = new PostgresAccessRepository({ pool, databaseRole: "private_media_gateway" });
+  const repository = new PostgresAccessRepository({ pool: gatewayPool, databaseRole: "private_media_gateway" });
 
   try {
     await pool.query(`
@@ -28,6 +32,15 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
       END
       $role$;
       GRANT private_media_gateway TO postgres;
+      DO $login_role$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'private_media_gateway_login') THEN
+          CREATE ROLE private_media_gateway_login LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'ci-only-private-media-gateway-password';
+        END IF;
+      END
+      $login_role$;
+      ALTER ROLE private_media_gateway_login LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'ci-only-private-media-gateway-password';
+      GRANT private_media_gateway TO private_media_gateway_login;
       DO $api_roles$
       BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
@@ -185,7 +198,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         ...session, id: secondId, createdAt: "2026-12-23T12:06:00.000Z",
         lastActivityAt: "2026-12-23T12:06:00.000Z",
       }, "2026-12-23T12:06:00.000Z");
-      const restartedPool = new Pool({ connectionString: DATABASE_URL, max: 2 });
+      const restartedPool = new Pool({ connectionString: gatewayUrl.toString(), max: 2 });
       try {
         const afterRestart = new PostgresAccessRepository({ pool: restartedPool, databaseRole: "private_media_gateway" });
         const persisted = await afterRestart.getPlaybackSession(secondId);
@@ -236,6 +249,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
   } finally {
     await pool.query("DELETE FROM private_media.playback_sessions WHERE viewer_id = $1", [memberId]).catch(() => {});
     await pool.query("DELETE FROM private_media.creator_memberships WHERE member_id = $1", [memberId]).catch(() => {});
+    await gatewayPool.end().catch(() => {});
     await pool.end().catch(() => {});
   }
 });
