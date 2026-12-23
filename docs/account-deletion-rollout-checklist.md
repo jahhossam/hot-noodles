@@ -22,16 +22,17 @@ This checklist is a release gate. The account-deletion UI, migrations, and Edge 
 
 Do not split this sequence across an exposed release.
 
-1. Apply the reviewed database migrations in timestamp order:
-   - `20261223130000_profiles_auth_user_cascade.sql` (first: establishes the Auth-to-profile cascade)
-   - `20261223140000_account_deletion_lock.sql` (second: installs the deletion lock and write guards)
-   - `20261223160000_media_upload_reservations.sql` (third: adds serialized reservation, confirmation, and deletion-start RPCs)
-2. Deploy the staged lock-aware `media-upload-url` function with platform JWT verification enabled.
-3. Deploy the staged lock-aware `media-finalize` function with platform JWT verification enabled.
-4. Verify both deployed function versions and their JWT settings.
+1. Apply all four reviewed database migrations in timestamp order:
+   - `20261223092500_media_cleanup.sql` (first: adds coordinated media cleanup leases and post-attachment guards)
+   - `20261223130000_profiles_auth_user_cascade.sql` (second: establishes the Auth-to-profile cascade)
+   - `20261223140000_account_deletion_lock.sql` (third: installs the deletion lock and serialized write guards)
+   - `20261223160000_media_upload_reservations.sql` (fourth: adds serialized reservation, confirmation, and deletion-start RPCs)
+2. Deploy `media-cleanup` after its migration is active; the React cleanup queue is included in this PR and must not be released before this function is ready.
+3. Deploy the staged `media-url`, lock-aware `media-upload-url`, and lock-aware `media-finalize` functions with platform JWT verification enabled. Confirm `media-url` matches the repository source.
+4. Verify all four media function versions and JWT settings.
 5. Deploy `account-delete` with platform JWT verification enabled.
-6. Verify the deployed handler and function configuration.
-7. Only then release the React UI containing the account-deletion panel.
+6. Verify the deletion handler and function configuration.
+7. Only then release the React UI and cleanup queue from this PR.
 
 The lock-aware media functions must be live before the account-deletion endpoint is exposed. The current live `media-finalize` has platform JWT verification disabled and does not check the deletion lock; the staged replacement corrects both.
 
@@ -57,7 +58,7 @@ The lock-aware media functions must be live before the account-deletion endpoint
 
 ## 4. Failure handling and rollback
 
-- If any of the three migrations fails, stop. Do not deploy any deletion functions or expose the UI.
+- If any of the four migrations fails, stop. Do not deploy any deletion functions or expose the UI.
 - If either media-function deployment fails, do not deploy `account-delete` and do not release the UI.
 - If `account-delete` deployment or verification fails, keep the UI unreleased.
 - Never manually remove a deletion lock to make an account usable without first reconciling any partial Storage/database cleanup.
@@ -67,7 +68,7 @@ The lock-aware media functions must be live before the account-deletion endpoint
 ## 5. Current state
 
 - Draft PR: [#4](https://github.com/jahhossam/hot-noodles/pull/4)
-- Migrations: staged only; none applied.
+- Migrations: all four staged only; none applied.
 - Edge Functions: staged only; no deletion function deployed.
 - Existing live `media-upload-url`: version 1, JWT verification enabled, no deletion-lock check.
 - Existing live `media-finalize`: version 2, JWT verification disabled, no deletion-lock check.
