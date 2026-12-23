@@ -42,6 +42,7 @@ jobs:
       SUPABASE_STORAGE_BUCKET: private-media-transport-poc
       SUPABASE_STORAGE_SECRET_KEY: ${{ secrets.PEOPLEKNOW_STORAGE_SERVICE_ROLE_KEY }}
       PEOPLEKNOW_GATEWAY_DATABASE_URL: ${{ secrets.PEOPLEKNOW_GATEWAY_DATABASE_URL }}
+      PEOPLEKNOW_DATABASE_CA_CERT: ${{ secrets.PEOPLEKNOW_DATABASE_CA_CERT }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
