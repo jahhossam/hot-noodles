@@ -16,19 +16,25 @@ function syntheticBytes(seed, length = 64 * 1024) {
   return bytes;
 }
 
+export const storageSeed = [
+  { key: "fixture/view-once/clip-a", bytes: syntheticBytes("synthetic-view-once-clip-a") },
+  { key: "fixture/creator-library/library-video-a", bytes: syntheticBytes("synthetic-creator-library-video-a", 256 * 1024) },
+];
+
 export const assets = [
   {
     id: "clip-a",
+    objectKey: "fixture/view-once/clip-a",
     product: "view_once",
     ownerId: "owner-1",
     publishedAt: new Date("2026-12-23T11:00:00.000Z"),
     expiresAt: new Date("2026-12-23T23:00:00.000Z"),
     removedAt: null,
     contentType: "application/octet-stream",
-    bytes: syntheticBytes("synthetic-view-once-clip-a"),
   },
   {
     id: "library-video-a",
+    objectKey: "fixture/creator-library/library-video-a",
     product: "creator_library",
     ownerId: "owner-1",
     publishedAt: new Date("2026-12-20T10:00:00.000Z"),
@@ -36,7 +42,6 @@ export const assets = [
     removedAt: null,
     downloadsEnabled: false,
     contentType: "application/octet-stream",
-    bytes: syntheticBytes("synthetic-creator-library-video-a", 256 * 1024),
   },
 ];
 
