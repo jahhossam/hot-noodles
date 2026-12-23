@@ -1,0 +1,69 @@
+# Account deletion design
+
+Status: design only. No account-deletion endpoint, migration, UI, or production change is activated by this document.
+
+## Current-state findings
+
+Read-only inspection of the live Hot-noodles database and the current application branch found:
+
+- The app creates a `public.profiles` row from an `auth.users` insert trigger.
+- There is currently no foreign key from `public.profiles.id` to `auth.users.id`. Deleting an Auth user therefore does not currently guarantee removal of its profile and profile-owned data.
+- Profile-owned relational data generally cascades from `profiles`: rooms, posts, media metadata, storage connections, follows, likes, comments, bookmarks, boost contributions, post unlocks, and notification recipients. Notification actor references use `ON DELETE SET NULL`.
+- `posts.media_id` references `media_objects.id` with `ON DELETE RESTRICT`. A deletion workflow must remove a user's posts before deleting their media metadata; it must not assume that profile cascades alone will satisfy this restrictive relationship.
+- Supabase-managed media uses the private `private-media` bucket and owner-prefixed object keys. Profile avatars use the public `profile-avatars` bucket and owner-prefixed object keys.
+- Media metadata supports external storage providers/connections. The current app's managed upload/finalize flow uses Supabase Storage. External provider objects must not be deleted unless a provider-specific deletion integration and authorization are explicitly implemented.
+- Supabase Auth admin user deletion requires a server-only secret/service-role credential. It must never be called from browser code.
+
+## Target user experience
+
+1. Add a clearly separated **Delete account** action under account settings.
+2. Explain that deletion is permanent and removes the account, profile, posts, comments, likes, bookmarks, follows, boosts, notifications, and app-managed media.
+3. Require an explicit typed confirmation (for example, the user entering `DELETE`) and a recent authenticated session. If the session is stale, require the user to sign in again before continuing.
+4. Show progress and a clear retryable error if cleanup cannot complete. Do not show success or sign the user out until the server confirms completion.
+5. After confirmed deletion, clear the local session and user-scoped client caches, then return to the signed-out screen.
+
+## Server-side deletion sequence
+
+Implement a dedicated authenticated Edge Function (proposed name: `account-delete`) with platform JWT verification left enabled.
+
+1. Accept only POST. Extract the caller's bearer token and validate it server-side with Supabase Auth. Derive the target user ID exclusively from the validated token; never accept a target user ID from the request body.
+2. Require an explicit confirmation value and, where supported by the current authentication method, recent reauthentication. Do not trust client-provided user metadata or email claims as authorization.
+3. Use a server-only admin client for the cleanup operations. Keep the secret key out of the React bundle and logs.
+4. Enumerate and remove the user's objects from the known Supabase buckets using owner-prefixed paths, with pagination and bounded batches:
+   - `private-media/<user-id>/...`
+   - `profile-avatars/<user-id>/...`
+   Storage cleanup must be idempotent: already-missing objects count as cleaned; any unresolved deletion error stops the destructive database phase and returns a retryable error.
+5. Delete the user's posts explicitly before deleting media metadata, satisfying the live `posts.media_id ON DELETE RESTRICT` relationship. Confirm that no posts remain for that owner before proceeding.
+6. Delete the Auth user through the server-only Auth Admin API. This should cascade to `profiles` only after the missing profile-to-auth foreign key has been added and validated.
+7. If Auth deletion succeeds, return success. The client then clears local auth state and caches.
+
+## Required database migration (not yet written or applied)
+
+Before enabling the workflow:
+
+- Audit for profiles whose IDs do not have a matching Auth user. Resolve any rows safely before adding a foreign key.
+- Add `profiles.id -> auth.users.id ON DELETE CASCADE` only after that audit and validation. The migration must be reviewed for trigger behavior and rollback implications.
+- Preserve the existing post-to-media restrictive relationship. The server workflow deliberately deletes posts before profile/Auth deletion; do not weaken this constraint just to make account deletion easier.
+- Verify all other profile-owned foreign keys and cascade/set-null behavior again at migration review time.
+- Do not add a public RPC that lets users delete arbitrary accounts. The Edge Function is the authenticated, narrowly scoped entry point.
+
+## External storage handling
+
+A user's external storage connection metadata can be removed with the profile cascade. The app must not silently delete objects from an external provider unless it has a supported provider API, valid credentials, and an explicit user-facing disclosure. If external media is enabled later, add a provider-specific cleanup phase with durable retry state before account deletion is finalized.
+
+## Failure handling and consistency
+
+- Storage cleanup is performed before destructive database deletion because Supabase Auth deletion can fail while Storage objects owned by that user remain.
+- Every phase must be safe to retry. Repeating the request after a partial Storage cleanup should continue from the remaining objects.
+- If any Storage object cannot be removed, retain the Auth user and profile, return a retryable failure, and do not report account deletion as complete.
+- Once Auth deletion begins, do not attempt to recreate the account or profile automatically if a later response is ambiguous. Reconcile by checking whether the Auth user still exists through the admin API.
+- Avoid logging bearer tokens, secret keys, file contents, or unnecessary personal data.
+- Existing JWT access tokens can remain valid until expiry even after user deletion; the UI must clear its session immediately and sensitive server operations must continue to validate user existence/authorization.
+
+## Delivery gates
+
+1. Review this design and confirm the exact user-facing deletion policy.
+2. Implement the Edge Function and migration on the draft feature branch only.
+3. Review the SQL, storage ownership behavior, and failure/retry paths.
+4. Keep the feature unavailable in production until the migration and function are explicitly approved and deployed.
+5. Reopen testing only when requested. No tests, production migration, Edge Function deployment, PR merge, or release are authorized by this design document.
