@@ -109,7 +109,8 @@ test.beforeEach(async ({ page }) => {
   await mockBackend(page)
 })
 
-test('desktop: all primary routes, profile origins, notifications, overlays, and browser history stay coherent', async ({ page }) => {
+test('desktop: all primary routes, profile origins, notifications, overlays, and browser history stay coherent', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium', 'Desktop-specific navigation and header controls.')
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error.message))
   await signIn(page)
@@ -193,7 +194,8 @@ test('direct routes and unknown routes recover without leaving a blank page', as
   await expect(page.getByRole('heading', { name: 'Your feed' })).toBeVisible()
 })
 
-test('mobile: bottom navigation, safe swipe paging, profile return, and viewport width', async ({ page }) => {
+test('mobile: bottom navigation, safe swipe paging, profile return, and viewport width', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-chromium', 'Mobile-specific touch and bottom-navigation coverage.')
   await page.setViewportSize({ width: 360, height: 780 })
   await signIn(page)
 
