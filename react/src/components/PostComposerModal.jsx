@@ -411,6 +411,22 @@ async function publishMoment({ userId, file, caption, visibility, threshold, pub
         preservePreparedForRecovery = false
       }
     }
+    // Treat the finalization response as untrusted until it matches the exact
+    // uploaded object and current user's expected file metadata.
+    const finalizedMedia = finalized?.media
+    const validFinalizedMedia = finalizedMedia &&
+      typeof finalizedMedia.id === 'string' &&
+      finalizedMedia.owner_id === userId &&
+      finalizedMedia.bucket_name === prepared.bucket &&
+      finalizedMedia.object_key === prepared.object_key &&
+      finalizedMedia.status === 'ready' &&
+      finalizedMedia.mime_type === file.type &&
+      Number(finalizedMedia.size_bytes) === file.size
+    if (!validFinalizedMedia) {
+      preservePreparedForRecovery = true
+      throw new Error('Photo registration returned details that do not match this upload. Your uploaded photo is preserved; retry this same publishing attempt.')
+    }
+
     if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
     onStage('Publishing your moment…')
     const roomId = await getPersonalRoom(userId)
