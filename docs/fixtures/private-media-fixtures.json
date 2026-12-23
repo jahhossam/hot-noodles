@@ -1,0 +1,292 @@
+{
+  "fixture_version": "1.0.0",
+  "status": "synthetic_specification_not_executed",
+  "fixed_clock_utc": "2026-12-23T12:00:00Z",
+  "identities": [
+    {
+      "id": "user_owner_001",
+      "role": "owner_creator"
+    },
+    {
+      "id": "user_member_001",
+      "role": "active_member_viewer",
+      "entitlements": [
+        "user_owner_001"
+      ]
+    },
+    {
+      "id": "user_nonmember_001",
+      "role": "non_member_viewer",
+      "entitlements": []
+    },
+    {
+      "id": "user_expired_001",
+      "role": "expired_member_viewer",
+      "entitlements": []
+    },
+    {
+      "id": "user_suspended_001",
+      "role": "suspended_member_viewer",
+      "entitlements": []
+    },
+    {
+      "id": "user_other_owner_001",
+      "role": "other_creator"
+    }
+  ],
+  "view_once_clips": [
+    {
+      "id": "clip_a",
+      "owner_id": "user_owner_001",
+      "published_at": "2026-12-23T10:00:00Z",
+      "expires_at": "2026-12-23T22:00:00Z",
+      "duration_seconds": 8,
+      "status": "published"
+    },
+    {
+      "id": "clip_b",
+      "owner_id": "user_owner_001",
+      "published_at": "2026-12-23T11:00:00Z",
+      "expires_at": "2026-12-23T23:00:00Z",
+      "duration_seconds": 10,
+      "status": "published"
+    },
+    {
+      "id": "clip_c",
+      "owner_id": "user_owner_001",
+      "published_at": "2026-12-23T11:30:00Z",
+      "expires_at": "2026-12-23T23:30:00Z",
+      "duration_seconds": 6,
+      "status": "published"
+    },
+    {
+      "id": "clip_expired",
+      "owner_id": "user_owner_001",
+      "published_at": "2026-12-22T23:00:00Z",
+      "expires_at": "2026-12-23T11:00:00Z",
+      "duration_seconds": 5,
+      "status": "expired"
+    },
+    {
+      "id": "clip_future",
+      "owner_id": "user_owner_001",
+      "published_at": "2026-12-23T12:05:00Z",
+      "expires_at": "2026-12-24T00:05:00Z",
+      "duration_seconds": 5,
+      "status": "scheduled"
+    },
+    {
+      "id": "clip_deleted",
+      "owner_id": "user_owner_001",
+      "published_at": "2026-12-23T09:00:00Z",
+      "expires_at": "2026-12-23T21:00:00Z",
+      "duration_seconds": 5,
+      "status": "removed"
+    }
+  ],
+  "creator_library": {
+    "creator_id": "user_owner_001",
+    "videos": [
+      {
+        "id": "video_published_001",
+        "status": "published",
+        "download_enabled": false
+      },
+      {
+        "id": "video_draft_001",
+        "status": "draft",
+        "download_enabled": false
+      },
+      {
+        "id": "video_removed_001",
+        "status": "removed",
+        "download_enabled": false
+      },
+      {
+        "id": "video_other_creator_001",
+        "creator_id": "user_other_owner_001",
+        "status": "published",
+        "download_enabled": false
+      }
+    ],
+    "entitlement_states": [
+      {
+        "viewer_id": "user_member_001",
+        "creator_id": "user_owner_001",
+        "state": "active"
+      },
+      {
+        "viewer_id": "user_nonmember_001",
+        "creator_id": "user_owner_001",
+        "state": "none"
+      },
+      {
+        "viewer_id": "user_expired_001",
+        "creator_id": "user_owner_001",
+        "state": "expired"
+      },
+      {
+        "viewer_id": "user_suspended_001",
+        "creator_id": "user_owner_001",
+        "state": "suspended"
+      },
+      {
+        "viewer_id": "user_member_001",
+        "creator_id": "user_other_owner_001",
+        "state": "none"
+      }
+    ]
+  },
+  "range_fixture": {
+    "object_length_bytes": 1000000,
+    "cases": [
+      {
+        "range": "bytes=0-999",
+        "expected_status": 206,
+        "expected_length": 1000
+      },
+      {
+        "range": "bytes=1000-1999",
+        "expected_status": 206,
+        "expected_length": 1000
+      },
+      {
+        "range": "bytes=999000-",
+        "expected_status": 206,
+        "expected_length": 1000
+      },
+      {
+        "range": "bytes=1000000-1000001",
+        "expected_status": 416
+      }
+    ]
+  },
+  "authorization_scenarios": [
+    {
+      "id": "VO-01",
+      "expected": "allow_owner_management"
+    },
+    {
+      "id": "VO-02",
+      "expected": "allow_claim_if_unconsumed"
+    },
+    {
+      "id": "VO-03",
+      "expected": "do_not_consume"
+    },
+    {
+      "id": "VO-04",
+      "expected": "consume_once_on_valid_completion"
+    },
+    {
+      "id": "VO-05",
+      "expected": "idempotent"
+    },
+    {
+      "id": "VO-06",
+      "expected": "reject_stale_claim"
+    },
+    {
+      "id": "VO-07",
+      "expected": "single_authoritative_claim"
+    },
+    {
+      "id": "VO-08",
+      "expected": "deny_expired_clip"
+    },
+    {
+      "id": "VO-09",
+      "expected": "preserve_existing_expiry"
+    },
+    {
+      "id": "VO-10",
+      "expected": "reject_seventh_active_clip"
+    },
+    {
+      "id": "VO-11",
+      "expected": "reject_duration_over_10_seconds"
+    },
+    {
+      "id": "VO-12",
+      "expected": "deny_unpublished_clip"
+    },
+    {
+      "id": "VO-13",
+      "expected": "deny_removed_clip"
+    },
+    {
+      "id": "CL-01",
+      "expected": "allow_entitled_published_item"
+    },
+    {
+      "id": "CL-02",
+      "expected": "deny_and_hide_private_metadata"
+    },
+    {
+      "id": "CL-03",
+      "expected": "deny_expired_entitlement"
+    },
+    {
+      "id": "CL-04",
+      "expected": "deny_suspended_entitlement"
+    },
+    {
+      "id": "CL-05",
+      "expected": "deny_cross_creator_access"
+    },
+    {
+      "id": "CL-06",
+      "expected": "deny_unpublished_or_removed_item"
+    },
+    {
+      "id": "CL-07",
+      "expected": "allow_playback_deny_download"
+    },
+    {
+      "id": "CL-08",
+      "expected": "allow_download_only_if_separately_enabled"
+    },
+    {
+      "id": "CL-09",
+      "expected": "reauthorize_each_range_request"
+    },
+    {
+      "id": "CL-10",
+      "expected": "deny_new_requests_after_removal"
+    },
+    {
+      "id": "GW-01",
+      "expected": "reject_arbitrary_object_path"
+    },
+    {
+      "id": "GW-02",
+      "expected": "deny_other_users_media"
+    },
+    {
+      "id": "GW-03",
+      "expected": "deny_invalid_auth"
+    },
+    {
+      "id": "GW-04",
+      "expected": "correct_authorized_206"
+    },
+    {
+      "id": "GW-05",
+      "expected": "correct_416"
+    },
+    {
+      "id": "GW-06",
+      "expected": "deny_after_revocation"
+    },
+    {
+      "id": "GW-07",
+      "expected": "no_cross_viewer_cache_reuse"
+    },
+    {
+      "id": "GW-08",
+      "expected": "no_secrets_or_reusable_urls"
+    }
+  ],
+  "execution_status": "not_run",
+  "production_data_used": false
+}
