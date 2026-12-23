@@ -112,14 +112,26 @@ async function signIn(page) {
   await expect(page.getByRole('button', { name: 'Hot-noodles home' })).toBeVisible()
 }
 
-async function dispatchSwipe(page, fromX, fromY, toX, toY, identifier = 1) {
-  await page.evaluate(({ fromX, fromY, toX, toY, identifier }) => {
-    const target = document.querySelector('.hn-main-content')
-    const start = new Touch({ identifier, target, clientX: fromX, clientY: fromY })
-    const end = new Touch({ identifier, target, clientX: toX, clientY: toY })
-    target.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [start], changedTouches: [start] }))
-    target.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], changedTouches: [end] }))
-  }, { fromX, fromY, toX, toY, identifier })
+async function dispatchSwipe(page, selector, direction = 'left', axis = 'horizontal') {
+  const box = await page.locator(selector).boundingBox()
+  if (!box) throw new Error('Swipe test target is not visible: ' + selector)
+  const startX = box.x + box.width * 0.8
+  const endX = box.x + box.width * 0.2
+  const centerY = box.y + box.height * 0.5
+  const startY = box.y + box.height * 0.2
+  const endY = box.y + box.height * 0.8
+  const fromX = direction === 'left' ? startX : endX
+  const toX = direction === 'left' ? endX : startX
+  const fromY = axis === 'vertical' ? startY : centerY
+  const toY = axis === 'vertical' ? endY : centerY + 4
+  const client = await page.context().newCDPSession(page)
+  const touch = (x, y) => ({ x, y, id: 1, radiusX: 2, radiusY: 2, force: 1 })
+  await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch(fromX, fromY)] })
+  await page.waitForTimeout(35)
+  await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [touch(toX, toY)] })
+  await page.waitForTimeout(35)
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await client.detach()
 }
 
 test.beforeEach(async ({ page }) => {
@@ -248,6 +260,7 @@ test('mobile: bottom navigation, safe swipe paging, profile return, and viewport
 
   await expect(page.getByRole('navigation', { name: 'Mobile navigation' })).toBeVisible()
   const width = await page.evaluate(() => ({ inner: window.innerWidth, scroll: document.documentElement.scrollWidth }))
+  expect(width.inner).toBeLessThan(701)
   expect(width.scroll).toBeLessThanOrEqual(width.inner)
 
   await page.getByRole('button', { name: 'Following' }).click()
@@ -263,16 +276,20 @@ test('mobile: bottom navigation, safe swipe paging, profile return, and viewport
 
   await page.getByRole('button', { name: 'Home', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
-  await dispatchSwipe(page, 310, 350, 170, 355, 1)
+  await expect(page.getByRole('heading', { name: 'Your feed' })).toBeVisible()
+  await dispatchSwipe(page, '.hn-page-heading-copy', 'left')
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/following')
-  await dispatchSwipe(page, 170, 355, 315, 350, 2)
+  await expect(page.getByRole('heading', { name: 'Following', exact: true })).toBeVisible()
+  await dispatchSwipe(page, '.hn-page-heading-copy', 'right')
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
-  await dispatchSwipe(page, 180, 200, 175, 390, 3)
+  await expect(page.getByRole('heading', { name: 'Your feed' })).toBeVisible()
+  await dispatchSwipe(page, '.hn-page-heading-copy', 'left', 'vertical')
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
 
   await page.getByRole('button', { name: "Open Maya's profile" }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
-  await dispatchSwipe(page, 310, 350, 170, 355, 4)
+  await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
+  await dispatchSwipe(page, '.member-profile-dialog-header', 'left')
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
