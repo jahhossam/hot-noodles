@@ -501,8 +501,13 @@ async function handle(request, response) {
       ? /^\/api\/playback-sessions\/([^/]+)\/renew$/.exec(url.pathname)
       : null;
     if (renewPlaybackMatch) {
-      const actor = resolveDemoActor(request);
       const sessionId = decodeURIComponent(renewPlaybackMatch[1]);
+      const knownSession = playbackSessions.get(sessionId);
+      if (knownSession) {
+        auditContext.creatorId = knownSession.creatorId;
+        auditContext.assetId = knownSession.assetId;
+      }
+      const actor = resolveDemoActor(request);
       const current = getActivePlaybackSession(sessionId, actor);
       auditContext.creatorId = current.creatorId;
       auditContext.assetId = current.assetId;
@@ -532,11 +537,17 @@ async function handle(request, response) {
       ? /^\/api\/playback-sessions\/([^/]+)$/.exec(url.pathname)
       : null;
     if (revokePlaybackMatch) {
-      const actor = resolveDemoActor(request);
       const sessionId = decodeURIComponent(revokePlaybackMatch[1]);
+      const knownSession = playbackSessions.get(sessionId);
+      if (knownSession) {
+        auditContext.creatorId = knownSession.creatorId;
+        auditContext.assetId = knownSession.assetId;
+      }
+      const actor = resolveDemoActor(request);
       const session = playbackSessions.get(sessionId);
       if (!session || session.actorId !== actor) throw new HttpError(404, "Playback session not found.");
       if (session.state === "active") { session.state = "revoked"; session.revokedAt = new Date().toISOString(); }
+      recordAccessAudit(auditContext, request, "allow", 200, "playback_session_revoked");
       return sendJson(response, 200, { sessionId, state: session.state, revokedAt: session.revokedAt || null });
     }
     if (request.method === "GET" && url.pathname.startsWith("/api/creators/") && url.pathname.endsWith("/membership")) {
