@@ -874,3 +874,51 @@
   border-radius: var(--hn-radius-pill);
   font-size: calc(11px * var(--hn-font-scale, 1));
 }
+
+
+/* Server-issued profile trust badges */
+.member-profile-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+}
+.member-profile-badge {
+  min-height: 23px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--hn-border);
+  border-radius: var(--hn-radius-pill);
+  padding: 3px 9px;
+  background: var(--hn-surface-subtle);
+  color: var(--hn-text-secondary);
+  font-size: calc(9px * var(--hn-font-scale, 1));
+  font-weight: 700;
+  line-height: 1.2;
+}
+.member-profile-badge-verified {
+  border-color: rgb(36 119 194 / 25%);
+  background: rgb(36 119 194 / 9%);
+  color: #236ca9;
+}
+.member-profile-badge-verified svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.member-profile-badge-creator {
+  border-color: rgb(130 86 190 / 24%);
+  background: rgb(130 86 190 / 9%);
+  color: #7950a8;
+}
+.member-profile-badge-early_member {
+  border-color: rgb(180 126 37 / 25%);
+  background: rgb(180 126 37 / 9%);
+  color: #94651e;
+}
