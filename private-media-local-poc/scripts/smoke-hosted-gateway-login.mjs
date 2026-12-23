@@ -10,9 +10,6 @@ const parsed = new URL(connectionString);
 if (!["postgres:", "postgresql:"].includes(parsed.protocol)) {
   throw new Error("Gateway database URL must use PostgreSQL");
 }
-if (!parsed.searchParams.has("sslmode")) {
-  throw new Error("Gateway database URL must explicitly set sslmode=require");
-}
 if (parsed.searchParams.get("sslmode") !== "require") {
   throw new Error("Gateway database URL must use sslmode=require");
 }
@@ -22,11 +19,15 @@ if (!rootCertificate || !rootCertificate.includes("-----BEGIN CERTIFICATE-----")
   throw new Error("PEOPLEKNOW_DATABASE_CA_CERT must contain the Supabase database root certificate PEM");
 }
 
-// node-postgres currently interprets sslmode=require as verify-full. Supply
-// Supabase's downloaded CA explicitly and keep hostname verification enabled.
-parsed.searchParams.delete("sslmode");
+// Build the connection from individual URL fields. node-postgres replaces
+// the supplied ssl object when SSL parameters are parsed from connectionString.
+const database = decodeURIComponent(parsed.pathname.replace(/^\\//, ""));
 const pool = new pg.Pool({
-  connectionString: parsed.toString(),
+  host: parsed.hostname,
+  port: Number(parsed.port || 5432),
+  user: decodeURIComponent(parsed.username),
+  password: decodeURIComponent(parsed.password),
+  database,
   ssl: {
     ca: rootCertificate,
     rejectUnauthorized: true,
@@ -76,8 +77,6 @@ try {
     assert.equal(gateway.can_delete, false);
     assert.equal(gateway.can_truncate, false);
 
-    // A zero-row query proves the hosted role can resolve and access the table
-    // without reading or changing any test data.
     await client.query("SELECT 1 FROM private_media.creator_memberships LIMIT 0");
     console.log("Hosted dedicated gateway login and SET ROLE checks passed (read-only; no rows changed).");
   } finally {
