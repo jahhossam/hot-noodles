@@ -194,3 +194,8 @@ $function$;
 
 revoke all on function private.boost_post_impl(uuid, text) from public, anon;
 grant execute on function private.boost_post_impl(uuid, text) to authenticated;
+
+-- Expose follow-request mutations only after the deletion-lock helper exists.
+grant execute on function public.request_follow(uuid) to authenticated;
+grant execute on function public.respond_follow_request(uuid, boolean) to authenticated;
+grant execute on function public.cancel_follow_request(uuid) to authenticated;
