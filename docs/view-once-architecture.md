@@ -2,7 +2,7 @@
 
 **Status:** Proposed design; not implemented or approved for production  
 **Scope:** Ephemeral video status only. Ordinary Home, Following, Discover and Saved feeds remain photo-only.  
-**Parent roadmap:** Phase 8  
+**Parent roadmap:** Phase 6  
 **Dependencies:** Existing authentication/profile access; separately approved media delivery; Phase 3 boost-accounting design before status boosts are enabled.
 
 ## 1. Product invariants
