@@ -6,6 +6,7 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
   const { user, refreshProfile } = useAuth()
   const queryClient = useQueryClient()
   const privacyReady = typeof profile?.is_private === 'boolean'
+  const themeReady = ['system', 'light', 'dark'].includes(profile?.theme_preference)
 
   const requestsQuery = useQuery({
     queryKey: ['follow-requests', user?.id],
@@ -39,6 +40,14 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
     },
   })
 
+  const themeMutation = useMutation({
+    mutationFn: async nextValue => {
+      const { error } = await supabase.from('profiles').update({ theme_preference: nextValue }).eq('id', user.id)
+      if (error) throw error
+    },
+    onSuccess: async () => { await refreshProfile(user) },
+  })
+
   const requestMutation = useMutation({
     mutationFn: async ({ id, accept }) => {
       const { error } = await supabase.rpc('respond_follow_request', {
@@ -68,6 +77,25 @@ export default function SettingsPage({ profile, displayName, onEditProfile, onSi
         <div className="hn-settings-identity"><strong>{displayName}</strong><span>{profile?.username ? `@${profile.username}` : 'Username not set'}</span></div>
         <button type="button" onClick={onEditProfile}>Edit profile</button>
       </div>
+    </section>
+    <section className="hn-settings-section" aria-labelledby="hn-settings-appearance-title">
+      <div className="hn-settings-section-heading">
+        <div><h2 id="hn-settings-appearance-title">Appearance</h2><p>Choose how Hot-noodles looks on your devices.</p></div>
+      </div>
+      {themeReady ? <div className="hn-theme-control">
+        <div className="hn-privacy-copy"><strong>Theme</strong><small>System follows your device setting. Light and dark stay fixed until you change them.</small></div>
+        <div className="hn-theme-options" role="group" aria-label="Choose app theme">
+          {['system', 'light', 'dark'].map(option => <button key={option} type="button"
+            className={profile.theme_preference === option ? 'is-selected' : ''}
+            aria-pressed={profile.theme_preference === option}
+            disabled={themeMutation.isPending}
+            onClick={() => themeMutation.mutate(option)}>
+            <span className={`hn-theme-preview hn-theme-preview-${option}`} aria-hidden="true"><i /><i /><i /></span>
+            <span>{option[0].toUpperCase() + option.slice(1)}</span>
+          </button>)}
+        </div>
+      </div> : <p className="hn-settings-note">Theme preferences will appear after the appearance database migration is installed.</p>}
+      {themeMutation.isError && <p className="hn-settings-error">{themeMutation.error.message || 'Could not save your theme preference.'}</p>}
     </section>
     <section className="hn-settings-section" aria-labelledby="hn-settings-privacy-title">
       <div className="hn-settings-section-heading">
