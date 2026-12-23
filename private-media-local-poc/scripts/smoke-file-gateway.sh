@@ -65,7 +65,12 @@ SEEK_1="$((FILE_SIZE / 2))"
 SEEK_2="$((FILE_SIZE / 4))"
 SEEK_3="$((FILE_SIZE * 3 / 4))"
 for index in 0 1 2 3; do
-  eval "seek_start=\$SEEK_${index}"
+  case "$index" in
+    0) seek_start="$SEEK_0" ;;
+    1) seek_start="$SEEK_1" ;;
+    2) seek_start="$SEEK_2" ;;
+    3) seek_start="$SEEK_3" ;;
+  esac
   dd if="$TMP_DIR/full.mp4" of="$TMP_DIR/seek-expected-$index.bin" bs=1 skip="$seek_start" count="$SEEK_LENGTH" status=none
 done
 SEEK_START_TIME="$(date +%s%N)"
