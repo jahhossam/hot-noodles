@@ -1,0 +1,245 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Content-Type": "application/json",
+};
+
+const STORAGE_BUCKETS = ["private-media", "profile-avatars"] as const;
+const LIST_PAGE_SIZE = 100;
+const REMOVE_BATCH_SIZE = 100;
+const MAX_OBJECTS_PER_REQUEST = 1000;
+const RECENT_AUTH_SECONDS = 10 * 60;
+
+function response(body: Record<string, unknown>, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: corsHeaders });
+}
+
+function getSecretKey(): string | null {
+  const secretMap = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (secretMap) {
+    try {
+      const parsed = JSON.parse(secretMap);
+      if (parsed.default) return parsed.default;
+    } catch {
+      // Fall through to the legacy server-only key.
+    }
+  }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? null;
+}
+
+function decodeJwtClaims(token: string): Record<string, unknown> | null {
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) return null;
+    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const decoded = atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "="));
+    return JSON.parse(decoded);
+  } catch {
+    return null;
+  }
+}
+
+function isRecentAuthentication(token: string): boolean {
+  const claims = decodeJwtClaims(token);
+  const authTime = Number(claims?.auth_time);
+  if (!Number.isFinite(authTime)) return false;
+  const age = Math.floor(Date.now() / 1000) - authTime;
+  return age >= -60 && age <= RECENT_AUTH_SECONDS;
+}
+
+function validSegment(name: string): boolean {
+  return Boolean(name) && name !== "." && name !== ".." && !name.includes("/") && !name.includes("\\");
+}
+
+/**
+ * Remove only objects under the authenticated user's own bucket prefix.
+ * Listing starts at offset zero after each deletion so offset pagination cannot
+ * skip objects as the result set shrinks. Work is bounded per invocation;
+ * callers can safely retry while objects remain.
+ */
+async function removeOwnedObjects(
+  admin: ReturnType<typeof createClient>,
+  bucketName: string,
+  userId: string,
+  budget: { removed: number },
+): Promise<"complete" | "budget_reached"> {
+  async function cleanFolder(path: string): Promise<"complete" | "budget_reached"> {
+    if (path !== userId && !path.startsWith(userId + "/")) {
+      throw new Error("Storage path escaped the authenticated user's prefix");
+    }
+
+    while (true) {
+      const { data, error } = await admin.storage.from(bucketName).list(path, {
+        limit: LIST_PAGE_SIZE,
+        offset: 0,
+        sortBy: { column: "name", order: "asc" },
+      });
+      if (error) throw new Error("Could not list account Storage objects: " + error.message);
+      const entries = data ?? [];
+      if (entries.length === 0) return "complete";
+
+      const files = entries.filter((entry) => entry.id !== null);
+      const folders = entries.filter((entry) => entry.id === null);
+
+      if (files.length > 0) {
+        for (let start = 0; start < files.length; start += REMOVE_BATCH_SIZE) {
+          const batch = files.slice(start, start + REMOVE_BATCH_SIZE);
+          const remaining = MAX_OBJECTS_PER_REQUEST - budget.removed;
+          if (remaining <= 0) return "budget_reached";
+
+          const selected = batch.slice(0, remaining);
+          const objectPaths = selected.map((entry) => {
+            if (!validSegment(entry.name)) throw new Error("Invalid Storage object name");
+            return path + "/" + entry.name;
+          });
+
+          const { error: removeError } = await admin.storage.from(bucketName).remove(objectPaths);
+          if (removeError) throw new Error("Could not remove account Storage objects: " + removeError.message);
+          budget.removed += objectPaths.length;
+
+          if (selected.length < batch.length || budget.removed >= MAX_OBJECTS_PER_REQUEST) {
+            return "budget_reached";
+          }
+        }
+        // Re-list at offset zero because deleted files shift later entries forward.
+        continue;
+      }
+
+      if (folders.length > 0) {
+        for (const folder of folders) {
+          if (!validSegment(folder.name)) throw new Error("Invalid Storage folder name");
+          const result = await cleanFolder(path + "/" + folder.name);
+          if (result === "budget_reached") return result;
+        }
+        // Empty virtual folders disappear after their contents are removed.
+        continue;
+      }
+
+      return "complete";
+    }
+  }
+
+  return await cleanFolder(userId);
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return response({ error: "Method not allowed" }, 405);
+
+  const authorization = req.headers.get("Authorization");
+  const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (!token) return response({ error: "Authentication required" }, 401);
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const secretKey = getSecretKey();
+  if (!supabaseUrl || !secretKey) {
+    return response({ error: "Server configuration unavailable" }, 500);
+  }
+
+  const admin = createClient(supabaseUrl, secretKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: authData, error: authError } = await admin.auth.getUser(token);
+  if (authError || !authData.user) {
+    return response({ error: "Invalid or expired session. Sign in again before retrying." }, 401);
+  }
+
+  const userId = authData.user.id;
+  const claims = decodeJwtClaims(token);
+  if (claims?.sub !== userId || !isRecentAuthentication(token)) {
+    return response({ error: "For security, sign in again before deleting your account." }, 403);
+  }
+
+  let body: { confirmation?: string };
+  try {
+    body = await req.json();
+  } catch {
+    return response({ error: "Expected JSON body" }, 400);
+  }
+  if (body.confirmation !== "DELETE") {
+    return response({ error: 'Type "DELETE" to confirm permanent account deletion.' }, 400);
+  }
+
+  // Refuse to silently orphan or delete data from providers this function cannot clean.
+  const { data: mediaRows, error: mediaError } = await admin
+    .from("media_objects")
+    .select("id, storage_provider, bucket_name, object_key")
+    .eq("owner_id", userId);
+  if (mediaError) return response({ error: "Could not inspect account media before deletion." }, 503);
+  const unsupportedMedia = (mediaRows ?? []).filter((media) =>
+    media.storage_provider !== "supabase" ||
+    media.bucket_name !== "private-media" ||
+    typeof media.object_key !== "string" ||
+    !media.object_key.startsWith(userId + "/") ||
+    media.object_key.includes("..")
+  );
+  if (unsupportedMedia.length > 0) {
+    return response({
+      error: "This account has media in a storage location that this deletion process cannot safely remove. Contact support.",
+      retryable: false,
+    }, 409);
+  }
+
+  const budget = { removed: 0 };
+  try {
+    for (const bucketName of STORAGE_BUCKETS) {
+      const result = await removeOwnedObjects(admin, bucketName, userId, budget);
+      if (result === "budget_reached") {
+        return response({
+          error: "Account media cleanup is continuing. Submit the same confirmation again to continue.",
+          retryable: true,
+          objects_removed_this_request: budget.removed,
+        }, 503);
+      }
+    }
+  } catch (error) {
+    return response({
+      error: error instanceof Error ? error.message : "Storage cleanup failed.",
+      retryable: true,
+      objects_removed_this_request: budget.removed,
+    }, 503);
+  }
+
+  // posts.media_id is ON DELETE RESTRICT, so remove owned posts before Auth deletion
+  // cascades through profiles and media metadata. Delete in bounded batches.
+  while (true) {
+    const { data: posts, error: postsError } = await admin
+      .from("posts")
+      .select("id")
+      .eq("owner_id", userId)
+      .order("id", { ascending: true })
+      .limit(200);
+    if (postsError) {
+      return response({ error: "Storage is clean, but account posts still need deletion. Retry this request.", retryable: true }, 503);
+    }
+    const postIds = (posts ?? []).map((post) => post.id);
+    if (postIds.length === 0) break;
+
+    const { error: deletePostsError } = await admin.from("posts").delete().in("id", postIds);
+    if (deletePostsError) {
+      return response({ error: "Storage is clean, but account posts still need deletion. Retry this request.", retryable: true }, 503);
+    }
+  }
+
+  const { data: remainingPosts, error: remainingPostsError } = await admin
+    .from("posts").select("id").eq("owner_id", userId).limit(1);
+  if (remainingPostsError || (remainingPosts?.length ?? 0) > 0) {
+    return response({ error: "Could not confirm that all account posts were removed. Retry this request.", retryable: true }, 503);
+  }
+
+  const { error: deleteUserError } = await admin.auth.admin.deleteUser(userId);
+  if (deleteUserError) {
+    // Reconcile an ambiguous Auth response before telling the client to retry.
+    const { data: lookup, error: lookupError } = await admin.auth.admin.getUserById(userId);
+    if (lookupError || lookup?.user) {
+      return response({ error: "Account data cleanup completed, but Auth deletion could not be confirmed. Retry or contact support.", retryable: true }, 503);
+    }
+  }
+
+  return response({ deleted: true });
+});
