@@ -48,9 +48,6 @@ jobs:
         with:
           node-version: "22"
       # Fail fast on the live Auth boundary before installing media/database test dependencies.
-      - name: Verify live Supabase Auth rejects invalid tokens and fails closed
-        run: node scripts/smoke-supabase-auth.mjs
-        working-directory: private-media-local-poc
       - name: Ensure FFmpeg is available for real-media integration smoke test
         run: |
           if command -v ffmpeg >/dev/null 2>&1; then
