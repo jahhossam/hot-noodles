@@ -107,9 +107,11 @@ async function mockBackend(page) {
       if (method === 'POST') { isFollowing = true; return route.fulfill({ status: 201, headers, body: '[]' }) }
       if (method === 'DELETE') { isFollowing = false; return route.fulfill({ status: 204, headers, body: '' }) }
       if (method === 'HEAD') return route.fulfill({ status: 200, headers: { ...headers, 'content-range': isFollowing ? '0-0/1' : '*/0' }, body: '' })
-      const objectResponse = (request.headers()['accept'] || '').includes('vnd.pgrst.object')
-      const result = isFollowing ? [{ followed_id: MEMBER_ID }] : []
-      return route.fulfill({ status: 200, headers, body: JSON.stringify(objectResponse && isFollowing ? result[0] : result) })
+      const isProfileFollowLookup = url.searchParams.has('followed_id')
+      if (isProfileFollowLookup) {
+        return route.fulfill({ status: 200, headers, body: JSON.stringify(isFollowing ? { follower_id: USER_ID, followed_id: MEMBER_ID } : null) })
+      }
+      return route.fulfill({ status: 200, headers, body: JSON.stringify(isFollowing ? [{ followed_id: MEMBER_ID }] : []) })
     }
     if (path.endsWith('/rest/v1/likes')) {
       if (method === 'HEAD') return route.fulfill({ status: 200, headers: { ...headers, 'content-range': '*/0' }, body: '' })
