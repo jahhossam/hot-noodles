@@ -1239,3 +1239,80 @@
   font-size: 10px;
   line-height: 1.4;
 }
+
+
+.member-moment-menu {
+  position: relative;
+  justify-self: start;
+  margin-top: 8px;
+}
+.member-moment-menu summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  border: 1px solid var(--hn-border);
+  border-radius: 99px;
+  padding: 0 12px;
+  background: var(--hn-surface);
+  color: var(--hn-text-secondary);
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+  list-style: none;
+}
+.member-moment-menu summary::-webkit-details-marker { display: none; }
+.member-moment-menu summary span { font-size: 10px; font-weight: 650; }
+.member-moment-menu[open] summary { border-color: var(--hn-accent); color: var(--hn-accent); }
+.member-moment-menu-panel {
+  position: relative;
+  z-index: 5;
+  display: grid;
+  gap: 3px;
+  min-width: 190px;
+  margin-top: 6px;
+  padding: 6px;
+  border: 1px solid var(--hn-border);
+  border-radius: 12px;
+  background: var(--hn-surface);
+  box-shadow: 0 12px 32px rgb(0 0 0 / .16);
+}
+.member-moment-menu-panel button {
+  min-height: 36px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--hn-text-primary);
+  text-align: left;
+  font: 600 11px var(--hn-font-body);
+  cursor: pointer;
+}
+.member-moment-menu-panel button:hover,
+.member-moment-menu-panel button:focus-visible { background: var(--hn-surface-subtle); }
+.member-moment-menu-panel button:disabled { opacity: .45; cursor: not-allowed; }
+.member-moment-menu-panel button.is-danger,
+.member-moment-delete-confirm button.is-danger { color: var(--hn-danger); }
+.member-moment-delete-confirm {
+  display: grid;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 11px;
+  border: 1px solid var(--hn-danger);
+  border-radius: 11px;
+  background: var(--hn-surface);
+}
+.member-moment-delete-confirm strong { color: var(--hn-text-primary); font-size: 12px; }
+.member-moment-delete-confirm p { margin: 0; color: var(--hn-text-secondary); font-size: 10px; line-height: 1.45; }
+.member-moment-delete-confirm > div { display: flex; justify-content: flex-end; gap: 7px; }
+.member-moment-delete-confirm button {
+  min-height: 32px;
+  border: 1px solid var(--hn-border);
+  border-radius: 99px;
+  padding: 0 11px;
+  background: var(--hn-surface);
+  color: var(--hn-text-secondary);
+  font: 650 10px var(--hn-font-body);
+  cursor: pointer;
+}
+.member-moment-delete-confirm button:disabled { opacity: .5; cursor: wait; }
