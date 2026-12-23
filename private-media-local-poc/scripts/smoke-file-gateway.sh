@@ -46,6 +46,56 @@ grep -qi '^cache-control: private, no-store' "$TMP_DIR/full.headers"
 ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 "$TMP_DIR/full.mp4" | grep -q '^h264,1280,720$'
 ffmpeg -hide_banner -loglevel error -i "$TMP_DIR/full.mp4" -f null -
 
+# Sustained delivery: throttle a complete 20-second synthetic MP4, then verify exact integrity.
+SUSTAIN_START="$(date +%s%N)"
+curl -fsS --limit-rate 512k --max-time 45 -o "$TMP_DIR/sustained.mp4" \
+  -H 'X-Demo-User: member-1' "$BASE$PLAYBACK_PATH"
+SUSTAIN_END="$(date +%s%N)"
+SUSTAIN_MS="$(( (SUSTAIN_END - SUSTAIN_START) / 1000000 ))"
+SOURCE_SHA="$(sha256sum "$FIXTURE_DIR/landscape-720p-audio-normalized.mp4" | awk '{print $1}')"
+DELIVERED_SHA="$(sha256sum "$TMP_DIR/sustained.mp4" | awk '{print $1}')"
+[ "$SOURCE_SHA" = "$DELIVERED_SHA" ]
+echo "Sustained delivery: $(wc -c < "$TMP_DIR/sustained.mp4" | tr -d ' ') bytes delivered with SHA-256 integrity in ${SUSTAIN_MS} ms at a 512 KiB/s client cap."
+
+# Eight independent member sessions each perform four non-linear seek/range reads.
+FILE_SIZE="$(wc -c < "$TMP_DIR/full.mp4" | tr -d ' ')"
+SEEK_LENGTH=65536
+SEEK_0=0
+SEEK_1="$((FILE_SIZE / 2))"
+SEEK_2="$((FILE_SIZE / 4))"
+SEEK_3="$((FILE_SIZE * 3 / 4))"
+for index in 0 1 2 3; do
+  eval "seek_start=\$SEEK_${index}"
+  dd if="$TMP_DIR/full.mp4" of="$TMP_DIR/seek-expected-$index.bin" bs=1 skip="$seek_start" count="$SEEK_LENGTH" status=none
+done
+SEEK_START_TIME="$(date +%s%N)"
+pids=()
+for index in 1 2 3 4 5 6 7 8; do
+  (
+    actor="member-load-$index"
+    session_json="$(curl -fsS -X POST -H "X-Demo-User: $actor" "$BASE/api/creators/owner-1/library/library-video-a/playback-sessions")"
+    path="$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).playbackPath))' <<<"$session_json")"
+    for seek_index in 0 1 2 3; do
+      case "$seek_index" in
+        0) start="$SEEK_0" ;;
+        1) start="$SEEK_1" ;;
+        2) start="$SEEK_2" ;;
+        3) start="$SEEK_3" ;;
+      esac
+      end="$((start + SEEK_LENGTH - 1))"
+      status="$(curl -sS -o "$TMP_DIR/seek-$index-$seek_index.bin" -w '%{http_code}' \
+        -H "X-Demo-User: $actor" -H "Range: bytes=$start-$end" "$BASE$path")"
+      [ "$status" = "206" ]
+      cmp "$TMP_DIR/seek-expected-$seek_index.bin" "$TMP_DIR/seek-$index-$seek_index.bin"
+    done
+  ) &
+  pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+SEEK_END_TIME="$(date +%s%N)"
+SEEK_MS="$(( (SEEK_END_TIME - SEEK_START_TIME) / 1000000 ))"
+echo "Multi-session seeking: 8 independent entitled sessions completed 32 non-linear 64 KiB Range reads in ${SEEK_MS} ms."
+
 # Four simultaneous independent Range requests must match the source MP4 byte-for-byte.
 pids=()
 for index in 0 1 2 3; do
