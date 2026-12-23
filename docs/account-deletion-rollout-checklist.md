@@ -13,7 +13,7 @@ This checklist is a release gate. The account-deletion UI, migrations, and Edge 
 - [ ] Review the staged database-serialized upload reservation protocol and its three phases: reserve, create token, confirm token before returning it.
 - [ ] Confirm the account-deletion function still removes owned posts before Auth deletion.
 - [ ] Confirm supported media is limited to Supabase `private-media` and `profile-avatars` paths owned by the authenticated user.
-- [ ] Confirm external storage connections and unsupported media stop deletion without silently discarding their metadata.
+- [ ] Confirm `begin_account_deletion` rejects external storage connections and unsupported media metadata before inserting a new deletion lock (SQLSTATE `0A000` → HTTP 409); verify no account freeze occurs.
 - [ ] Confirm provider-specific reauthentication requirements if any non-password login method is added.
 
 - [ ] Confirm JWT verification is explicitly enabled for all five user-facing Edge Functions: `account-delete`, `media-upload-url`, `media-finalize`, `media-cleanup`, and `media-url`.
