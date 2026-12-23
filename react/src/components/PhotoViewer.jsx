@@ -11,6 +11,7 @@ export default function PhotoViewer({ imageUrl, mediaId, postId, caption, onClos
 
   async function downloadImage() {
     if (!imageUrl || downloadState === 'downloading') return
+    try { if (localStorage.getItem('hn-confirm-downloads') === 'true' && !window.confirm('Download this photo to your device?')) return } catch {}
     setDownloadState('downloading')
     try {
       let downloadUrl = imageUrl
