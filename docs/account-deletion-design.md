@@ -95,3 +95,28 @@ The React UI is intentionally untouched. No function was deployed, no migration 
 
 - The implementation now pages through all owned media metadata before cleanup and checks that no other account's post references those media IDs. If a shared reference or unsupported storage location is found, it stops before removing any Storage objects.
 - Retry reconciliation uses the signed JWT subject only after the platform's default JWT verification and confirms through Auth Admin whether the user is already absent, so a lost success response can be recognized without recreating the account.
+
+
+## Durable deletion lock implementation (2026-12-23)
+
+The lock is now staged in `supabase/migrations/20261223140000_account_deletion_lock.sql`.
+
+- Adds `profiles.account_deletion_requested_at`. The first confirmed deletion request sets this timestamp; retries do not reset it.
+- Adds `private.account_can_write(uuid)`, a narrowly scoped security-definer predicate with a fixed empty search path and RLS disabled for its internal profile lookup.
+- Adds restrictive RLS policies to profiles, rooms, posts, comments, likes, bookmarks, follows, media_objects, storage_connections, notifications, post_unlocks, and boost_contributions. Existing ownership and visibility policies remain in place; the restrictive policy additionally freezes the pending account.
+- Adds a restrictive Storage policy for authenticated users. It blocks new private-media uploads, avatar uploads, object updates, and client-side deletion while the account is pending.
+- Updates the SECURITY DEFINER boost implementation to check the deletion lock explicitly, because it bypasses ordinary RLS policies.
+
+### Upload token drain
+
+The composer uses signed TUS upload tokens. Supabase documents that signed upload tokens are valid for up to two hours and TUS upload URLs can remain resumable for up to 24 hours. A token issued before the account is locked may therefore still create or finish an upload after the lock begins.
+
+To avoid racing the final Storage sweep:
+- The new `media-upload-url` Edge Function refuses to issue new signed upload tokens once the profile lock exists.
+- `media-finalize` also refuses to register media for a locked account.
+- `account-delete` keeps the account frozen for 26 hours from the first lock timestamp before it begins permanent cleanup. It returns HTTP 202 with a retry delay during this drain period. The 26-hour interval covers the documented two-hour token validity plus the 24-hour TUS session window.
+- After the drain period, the function performs the existing bounded Storage cleanup, removes owned posts, and deletes the Auth user. Transient failures leave the account locked so the same deletion can be retried. Unsupported/shared media is detected before Storage removal and releases the lock for support intervention.
+
+This is intentionally conservative and means permanent deletion is not immediate: the account is locked first, then cleanup can be completed after the upload-drain window. The future UI must explain this delay and provide a way to resume deletion after the user signs in again.
+
+No migration has been applied, no Edge Function deployed, no PR merged, and no tests run.
