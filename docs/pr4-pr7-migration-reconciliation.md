@@ -138,7 +138,7 @@ The eight overlapping React files now have a separate [file-by-file integration 
 4. Exclude the deferred PR #7 trust-badge migration.
 5. The profile accent migration now has a unique Supabase CLI-generated version (`20261223164958_profile_accent_preference.sql`); do not hand-edit or invent timestamp prefixes for any future migrations.
 6. Review each migration's SQL, grants, RLS policies, function ownership/EXECUTE privileges, triggers and Storage policy composition.
-7. Resolve the eight overlapping React files in an integration branch separately from the migration review; see the [shared React integration map](pr4-pr7-shared-react-integration-map.md).
+7. A draft integration branch has been prepared at `integration/pr4-pr7-reconciled`; four conflicting React files were manually reconciled and four shared files merged automatically. Review the [shared React integration map](pr4-pr7-shared-react-integration-map.md). The branch is six commits behind current `main` and must be reconciled before an integration PR is opened.
 8. Testing remains closed until the owner explicitly reopens it.
 9. No hosted migration application, Edge Function deployment, bucket change, PR merge or production release without separate explicit approval.
 
@@ -154,7 +154,7 @@ The eight overlapping React files now have a separate [file-by-file integration 
 - No database writes or schema changes were made during this reconciliation.
 - No tests, builds or runtime checks were run.
 - No Edge Functions deployed; no Storage bucket/policy changes made.
-- No PR merged or production deployment performed.
+- Integration branch `integration/pr4-pr7-reconciled` exists at `523ef0da218e3d9de70d93a3697147629c1d7f29`; no integration PR has been opened.\n- No PR merged or production deployment performed.\n- Automated GitHub Actions ran unintentionally when PR #4/#7 branches were updated: both build checks succeeded, PR #4 navigation E2E succeeded, PR #7 navigation E2E failed. No manual test was started; testing remains closed and the failure is not being investigated until explicitly reopened.
 - Verification badges and admin issuance/review remain deferred.
 - Payments, membership sales, earnings, payouts, wallets and boost-token economy remain deferred.
 - Private-media work remains separate from these photo/social and account-deletion migrations.
