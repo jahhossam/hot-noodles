@@ -206,7 +206,7 @@ npm run fixtures:normalize
 npm run gateway:smoke
 ```
 
-Or start the server manually with `MEDIA_FIXTURE_DIR=.normalized-media-fixtures npm start`. In this mode, Creator Library playback and download delivery for the sample asset use Node's `createReadStream` with a 64 KiB high-water mark. Node stream piping provides backpressure; request aborts and premature response closure destroy the file stream. Every GET, HEAD and Range request still passes through the existing identity, playback-session, asset-state and current-membership checks before opening the media stream.
+Or start the server manually with `MEDIA_FIXTURE_DIR=.normalized-media-fixtures npm start`. The `/health` response identifies this opt-in mode as `local-file-fixture-plus-in-memory-fake`; it does not reveal the local directory path. In this mode, Creator Library playback and download delivery for the sample asset use Node's `createReadStream` with a 64 KiB high-water mark. Node stream piping provides backpressure; request aborts and premature response closure destroy the file stream. Every GET, HEAD and Range request still passes through the existing identity, playback-session, asset-state and current-membership checks before opening the media stream.
 
 The gateway returns `200` for a full GET/HEAD, `206` for a valid single byte range, `416` with `Content-Range: bytes */size` for an unsatisfiable range, and `400` for malformed or multi-range requests. Responses use private/no-store headers. A membership suspension invalidates the session and blocks the next request; it cannot recall bytes already delivered or buffered by the client.
 
