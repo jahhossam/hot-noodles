@@ -4,6 +4,38 @@ import { supabase } from '../lib/supabase'
 
 const PAGE_SIZE = 30
 const FOLLOWING_PAGE_SIZE = 500
+const FOLLOWING_QUERY_BATCH_SIZE = 100
+
+async function loadFollowingPosts(ids, from, to) {
+  if (!ids.length) return { posts: [], hasMore: false }
+
+  // Keep each PostgREST IN filter bounded. Fetch the top N rows per owner
+  // batch, then merge globally so pagination remains correctly chronological.
+  const ownerBatches = []
+  for (let index = 0; index < ids.length; index += FOLLOWING_QUERY_BATCH_SIZE) {
+    ownerBatches.push(ids.slice(index, index + FOLLOWING_QUERY_BATCH_SIZE))
+  }
+
+  const batches = await Promise.all(ownerBatches.map(async ownerIds => {
+    const { data, error } = await supabase.from('post_feed').select('*')
+      .in('owner_id', ownerIds)
+      .order('published_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(0, to)
+    if (error) throw error
+    return data || []
+  }))
+
+  const merged = batches.flat().sort((left, right) => {
+    const dateOrder = String(right.published_at || '').localeCompare(String(left.published_at || ''))
+    return dateOrder || String(right.id).localeCompare(String(left.id))
+  })
+  const unique = [...new Map(merged.map(post => [post.id, post])).values()]
+  return {
+    posts: unique.slice(from, to + 1),
+    hasMore: unique.length > to + 1,
+  }
+}
 
 export const communityKeys = {
   all: userId => ['community', userId],
@@ -112,19 +144,15 @@ async function loadCommunityView(user, view, searchTerm = '', page = 0, cachedFo
     }
   } else if (view === 'following') {
     const ids = page === 0 ? await loadFollowingIds(user.id) : cachedFollowingIds
-    if (ids.length) {
-      const { data, error: feedError } = await supabase.from('post_feed').select('*')
-        .in('owner_id', ids).order('published_at', { ascending: false }).order('id', { ascending: false }).range(from, to)
-      if (feedError) throw feedError
-      posts = data || []
-    }
+    const followingPage = await loadFollowingPosts(ids, from, to)
+    posts = followingPage.posts
     const interactions = await loadPostInteractions(user.id, posts)
     return {
       posts,
       people: [],
       followingIds: ids,
       ...interactions,
-      hasMore: posts.length === PAGE_SIZE,
+      hasMore: followingPage.hasMore,
     }
   } else {
     const { data, error } = await supabase.from('post_feed').select('*')
