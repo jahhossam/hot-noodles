@@ -292,6 +292,8 @@ These items are intentionally postponed until the dedicated administrator consol
 
 ### Phase 7 — Private creator video library ("Download my private videos")
 
+**Owner decision recorded (2026-12-23):** The initial creator-library launch is approved for **Uganda only**. Keep the architecture extensible for later country expansion, but do not include other markets in the initial launch scope. Currency remains a separate open decision; UGX is not yet approved.
+
 - [x] Define the proposed creator-membership and entitlement lifecycle in `docs/creator-membership-entitlement-lifecycle.md`, including payment verification, renewal, cancellation, grace, refund, dispute, expiry-during-playback and creator download permissions. This is a proposed contract only; payment provider, plan terms and commercial policies remain undecided and no membership system is implemented.
 - [x] Design the Telegram upload, origin adapter, protected playback/download gateway, Range/seek strategies, worker/queue model, revocation, security boundaries and proof-of-concept gates in `docs/creator-library-telegram-gateway.md`. This is a proposed design only; Bot API mode, staging, gateway hosting and delivery cache remain open pending isolated proof-of-concept.
 - [x] Specify the creator dashboard, resumable upload journey, processing states, video management, member catalogue, protected playback UX, creator-controlled downloads and membership-dependent access states in `docs/creator-library-experience.md`. This is a product/UX contract only; no membership, payment, upload or playback implementation is active.
