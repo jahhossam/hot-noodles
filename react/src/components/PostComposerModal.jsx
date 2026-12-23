@@ -9,6 +9,7 @@ async function edge(name, body) {
   if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
   const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/${name}`, {
     method: 'POST',
+    signal,
     headers: {
       'Content-Type': 'application/json',
       apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
@@ -80,11 +81,15 @@ function encodeTusMetadata(value) {
   return btoa(value)
 }
 
-function requestTusOffset(uploadUrl) {
+function requestTusOffset(uploadUrl, signal) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
     request.open('HEAD', uploadUrl)
     request.setRequestHeader('Tus-Resumable', TUS_VERSION)
+    const abort = () => request.abort()
+    signal?.addEventListener('abort', abort, { once: true })
+    request.addEventListener('loadend', () => signal?.removeEventListener('abort', abort), { once: true })
+    if (signal?.aborted) { request.abort(); reject(new DOMException('Upload cancelled.', 'AbortError')); return }
     request.addEventListener('load', () => {
       if (request.status >= 200 && request.status < 300) {
         const offset = Number(request.getResponseHeader('Upload-Offset'))
@@ -101,7 +106,7 @@ function requestTusOffset(uploadUrl) {
   })
 }
 
-function createTusUploadUrl(prepared, file, session) {
+function createTusUploadUrl(prepared, file, session, signal) {
   const projectUrl = new URL(import.meta.env.VITE_SUPABASE_URL)
   const projectRef = projectUrl.hostname.split('.')[0]
   const endpoint = 'https://' + projectRef + '.storage.supabase.co/storage/v1/upload/resumable'
@@ -132,12 +137,16 @@ function createTusUploadUrl(prepared, file, session) {
   })
 }
 
-function sendTusChunk(uploadUrl, file, offset, onProgress) {
+function sendTusChunk(uploadUrl, file, offset, onProgress, signal) {
   const end = Math.min(offset + TUS_CHUNK_SIZE, file.size)
   const chunk = file.slice(offset, end)
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
     request.open('PATCH', uploadUrl)
+    const abort = () => request.abort()
+    signal?.addEventListener('abort', abort, { once: true })
+    request.addEventListener('loadend', () => signal?.removeEventListener('abort', abort), { once: true })
+    if (signal?.aborted) { request.abort(); reject(new DOMException('Upload cancelled.', 'AbortError')); return }
     request.setRequestHeader('Tus-Resumable', TUS_VERSION)
     request.setRequestHeader('Upload-Offset', String(offset))
     request.setRequestHeader('Content-Type', 'application/offset+octet-stream')
@@ -161,7 +170,35 @@ function sendTusChunk(uploadUrl, file, offset, onProgress) {
   })
 }
 
-async function uploadFileResumable({ userId, file, onProgress, onStage }) {
+async function deleteTusUpload(uploadUrl) {
+  if (!uploadUrl) return false
+  try {
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session?.access_token) return false
+    const response = await fetch(uploadUrl, {
+      method: 'DELETE',
+      headers: {
+        apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+        Authorization: 'Bearer ' + session.access_token,
+        'Tus-Resumable': TUS_VERSION,
+      },
+    })
+    return response.ok || response.status === 404 || response.status === 410
+  } catch {
+    return false
+  }
+}
+
+function waitForRetry(delay, signal) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve() }, delay)
+    const abort = () => { clearTimeout(timer); reject(new DOMException('Upload cancelled.', 'AbortError')) }
+    if (signal?.aborted) abort()
+    else signal?.addEventListener('abort', abort, { once: true })
+  })
+}
+
+async function uploadFileResumable({ userId, file, onProgress, onStage, signal }) {
   const key = uploadResumeKey(userId, file)
   let saved = readResume(key)
   let prepared = saved?.prepared || null
@@ -169,7 +206,7 @@ async function uploadFileResumable({ userId, file, onProgress, onStage }) {
 
   if (uploadUrl) {
     onStage('Reconnecting to previous upload…')
-    const previousOffset = await requestTusOffset(uploadUrl)
+    const previousOffset = await requestTusOffset(uploadUrl, signal)
     if (previousOffset === null) {
       clearResume(key)
       saved = null
@@ -180,16 +217,18 @@ async function uploadFileResumable({ userId, file, onProgress, onStage }) {
 
   if (!uploadUrl) {
     onStage('Preparing secure upload…')
+    if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
     prepared = await edge('media-upload-url', { mime_type: file.type, size_bytes: file.size })
+    if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
     const { data: { session } } = await supabase.auth.getSession()
     if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
     onStage('Starting resumable upload…')
-    uploadUrl = await createTusUploadUrl(prepared, file, session)
+    uploadUrl = await createTusUploadUrl(prepared, file, session, signal)
     saved = { uploadUrl, prepared: { bucket: prepared.bucket, object_key: prepared.object_key }, createdAt: Date.now() }
     writeResume(key, saved)
   }
 
-  let offset = await requestTusOffset(uploadUrl)
+  let offset = await requestTusOffset(uploadUrl, signal)
   if (offset === null) {
     clearResume(key)
     throw new Error('The saved upload has expired. Please publish again to start a fresh upload.')
@@ -202,9 +241,9 @@ async function uploadFileResumable({ userId, file, onProgress, onStage }) {
     try {
       const nextOffset = await sendTusChunk(uploadUrl, file, offset, (uploaded, total) => {
         onProgress(Math.min(100, Math.round((uploaded / total) * 100)))
-      })
+      }, signal)
       if (nextOffset === null) {
-        const serverOffset = await requestTusOffset(uploadUrl)
+        const serverOffset = await requestTusOffset(uploadUrl, signal)
         if (serverOffset === null) throw new Error('The resumable upload session has expired.')
         offset = serverOffset
       } else {
@@ -212,11 +251,12 @@ async function uploadFileResumable({ userId, file, onProgress, onStage }) {
       }
       retryCount = 0
     } catch (error) {
+      if (signal?.aborted || error.name === 'AbortError') throw new DOMException('Upload cancelled.', 'AbortError')
       retryCount += 1
       if (retryCount > 4) throw error
       onStage('Connection interrupted — reconnecting…')
-      await new Promise(resolve => setTimeout(resolve, [0, 3000, 5000, 10000, 20000][retryCount]))
-      const serverOffset = await requestTusOffset(uploadUrl)
+      await waitForRetry([0, 3000, 5000, 10000, 20000][retryCount], signal)
+      const serverOffset = await requestTusOffset(uploadUrl, signal)
       if (serverOffset === null) throw new Error('The resumable upload session has expired. Please publish again.')
       offset = serverOffset
     }
@@ -226,15 +266,18 @@ async function uploadFileResumable({ userId, file, onProgress, onStage }) {
   onProgress(100)
   return prepared
 }
-async function publishMoment({ userId, file, caption, visibility, threshold, onProgress, onStage }) {
+
+async function publishMoment({ userId, file, caption, visibility, threshold, onProgress, onStage, signal }) {
   let prepared = null
   let finalized = null
 
   try {
-    prepared = await uploadFileResumable({ userId, file, onProgress, onStage })
+    prepared = await uploadFileResumable({ userId, file, onProgress, onStage, signal })
+    if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
 
     onStage('Finalizing photo…')
     finalized = await edge('media-finalize', { object_key: prepared.object_key, mime_type: file.type })
+    if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
     onStage('Publishing your moment…')
     const roomId = await getPersonalRoom(userId)
     const { error } = await supabase.from('posts').insert({
@@ -249,6 +292,7 @@ async function publishMoment({ userId, file, caption, visibility, threshold, onP
     })
     if (error) throw error
   } catch (publishError) {
+    if (publishError.name === 'AbortError') throw publishError
     if (prepared?.bucket && prepared?.object_key) {
       let canCleanUp = true
       if (finalized?.media?.id) {
@@ -287,6 +331,8 @@ export default function PostComposerModal({ userId, onClose }) {
   const [previewUrl, setPreviewUrl] = useState('')
   const [uploadProgress, setUploadProgress] = useState(0)
   const [uploadStage, setUploadStage] = useState('')
+  const [uploadCancelled, setUploadCancelled] = useState(false)
+  const uploadAbortRef = useRef(null)
   const dialogRef = useRef(null)
 
   useEffect(() => {
@@ -296,11 +342,20 @@ export default function PostComposerModal({ userId, onClose }) {
     return () => URL.revokeObjectURL(url)
   }, [file])
   const mutation = useMutation({
-    mutationFn: () => publishMoment({
-      userId, file, caption, visibility, threshold,
-      onProgress: setUploadProgress,
-      onStage: setUploadStage,
-    }),
+    mutationFn: async () => {
+      const controller = new AbortController()
+      uploadAbortRef.current = controller
+      try {
+        return await publishMoment({
+          userId, file, caption, visibility, threshold,
+          onProgress: setUploadProgress,
+          onStage: setUploadStage,
+          signal: controller.signal,
+        })
+      } finally {
+        if (uploadAbortRef.current === controller) uploadAbortRef.current = null
+      }
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: communityKeys.all(userId) })
       onClose()
@@ -309,11 +364,19 @@ export default function PostComposerModal({ userId, onClose }) {
 
   useDialogAccessibility({ dialogRef, onClose, busy: mutation.isPending })
 
+  function cancelUpload() {
+    if (!mutation.isPending || uploadStage === 'Publishing your moment…') return
+    setUploadCancelled(true)
+    setUploadStage('Cancelling upload…')
+    uploadAbortRef.current?.abort()
+  }
+
   function selectFile(event) {
     const selected = event.target.files?.[0] || null
     setFileError('')
     setUploadProgress(0)
     setUploadStage('')
+    setUploadCancelled(false)
     if (selected && !['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif'].includes(selected.type)) {
       setFile(null)
       setFileError('Choose a JPEG, PNG, WebP, AVIF, or GIF image.')
@@ -345,7 +408,9 @@ export default function PostComposerModal({ userId, onClose }) {
           <div className="composer-upload-status-top"><strong>{uploadStage || "Preparing upload…"}</strong><span>{uploadStage === "Uploading photo…" ? uploadProgress + "%" : "Please wait"}</span></div>
           <div className="composer-upload-track" role="progressbar" aria-label="Photo upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={uploadStage === "Uploading photo…" ? uploadProgress : 0}><span style={{ width: uploadStage === "Uploading photo…" ? uploadProgress + "%" : "100%" }} className={uploadStage === "Uploading photo…" ? "" : "is-indeterminate"} /></div>
           <small>Your original photo is uploaded without quality reduction. If the connection drops, retry with the same photo to resume.</small>
+          {uploadStage !== 'Publishing your moment…' && <button className="button button-light" type="button" onClick={cancelUpload}>Cancel upload</button>}
         </div>}
+        {uploadCancelled && <p className="composer-error" role="status">Upload cancelled. You can publish this photo again whenever you are ready.</p>}
         <label className="composer-label">CAPTION
           <textarea value={caption} onChange={event => setCaption(event.target.value)} maxLength={1200} rows={4} placeholder="What is happening in this moment?" />
         </label>
@@ -358,7 +423,7 @@ export default function PostComposerModal({ userId, onClose }) {
         {visibility === 'locked' && <label className="composer-label">BOOSTS NEEDED TO UNLOCK
           <input type="number" min="1" max="1000000" value={threshold} onChange={event => setThreshold(event.target.value)} required />
         </label>}
-        {mutation.isError && <p className="composer-error">{mutation.error.message || 'Could not publish this moment.'}</p>}
+        {mutation.isError && mutation.error?.name !== 'AbortError' && <p className="composer-error">{mutation.error.message || 'Could not publish this moment.'}</p>}
         <button className="button button-primary composer-submit" type="submit" disabled={!file || mutation.isPending}>
           {mutation.isPending ? 'Uploading and publishing…' : 'Publish moment'}
         </button>
