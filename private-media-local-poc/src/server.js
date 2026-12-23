@@ -296,7 +296,7 @@ async function handle(request, response) {
       }
 
     if (request.method === "POST") {
-      const validateAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\\/validate$/);
+      const validateAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\/validate$/);
       if (validateAssetId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(validateAssetId);
@@ -335,7 +335,7 @@ async function handle(request, response) {
         return sendJson(response, 200, { assetId: asset.id, lifecycleState: asset.lifecycleState, validation: asset.validation });
       }
 
-      const publishAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\\/publish$/);
+      const publishAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\/publish$/);
       if (publishAssetId) {
         const actor = resolveDemoActor(request);
         const asset = assetById.get(publishAssetId);
