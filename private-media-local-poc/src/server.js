@@ -378,7 +378,7 @@ async function handle(request, response) {
 
 
     const createReportMatch = request.method === "POST"
-      ? /^\\/api\\/creators\\/([^/]+)\\/library\\/([^/]+)\\/reports$/.exec(url.pathname)
+      ? /^\/api\/creators\/([^/]+)\/library\/([^/]+)\/reports$/.exec(url.pathname)
       : null;
     if (createReportMatch) {
       const actor = resolveDemoActor(request);
@@ -426,7 +426,7 @@ async function handle(request, response) {
     }
 
     const reporterReportMatch = request.method === "GET"
-      ? /^\\/api\\/reports\\/([^/]+)$/.exec(url.pathname)
+      ? /^\/api\/reports\/([^/]+)$/.exec(url.pathname)
       : null;
     if (reporterReportMatch) {
       const actor = resolveDemoActor(request);
@@ -441,7 +441,7 @@ async function handle(request, response) {
     }
 
     const moderationQueueMatch = request.method === "GET"
-      ? /^\\/api\\/moderation\\/reports$/.exec(url.pathname)
+      ? /^\/api\/moderation\/reports$/.exec(url.pathname)
       : null;
     if (moderationQueueMatch) {
       const actor = resolveDemoActor(request);
@@ -463,7 +463,7 @@ async function handle(request, response) {
       })), totalMatching: matching.length, limit: requestedLimit });
     }
 
-    const moderationReportMatch = /^\\/api\\/moderation\\/reports\\/([^/]+)$/.exec(url.pathname);
+    const moderationReportMatch = /^\/api\/moderation\/reports\/([^/]+)$/.exec(url.pathname);
     if (request.method === "GET" && moderationReportMatch) {
       const actor = resolveDemoActor(request);
       if (actor !== "moderator-1") throw new HttpError(404, "Moderation report not found.");
@@ -473,7 +473,7 @@ async function handle(request, response) {
     }
 
     const reviewReportMatch = request.method === "POST"
-      ? /^\\/api\\/moderation\\/reports\\/([^/]+)\\/review$/.exec(url.pathname)
+      ? /^\/api\/moderation\/reports\/([^/]+)\/review$/.exec(url.pathname)
       : null;
     if (reviewReportMatch) {
       const actor = resolveDemoActor(request);
