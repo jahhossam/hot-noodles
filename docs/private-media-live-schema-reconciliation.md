@@ -244,3 +244,8 @@ The current role/grant/RLS findings and proposed per-relation policy matrix are 
 - The existing `private` schema includes security-definer functions with client-role EXECUTE privilege inherited from grants; inspect schema exposure and function privileges before reuse. No function was changed.
 
 This inspection was read-only. Do not interpret the existing photo-media policies as sufficient for View Once claims or Creator Library membership. New private-media relations require explicit least-privilege grants and their own RLS/API/Storage authorization design.
+
+
+### Dedicated private-media schema decision
+
+The new private-media relations should use a dedicated non-exposed schema named `private_media`, not the existing `private` schema by default. The live `private` schema already grants USAGE to `authenticated` for existing application functionality. Do not revoke or alter that existing grant as part of private-media work. Keep the new `private_media` schema unexposed and with no `anon` or `authenticated` USAGE/table grants; grant only the minimum required server-side roles. This isolates the new media control plane without breaking the current boost implementation.
