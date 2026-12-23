@@ -18,12 +18,15 @@ The mock listens on `http://localhost:4179`.
 
 ## Important limitations
 
-- Uses in-memory synthetic byte fixtures only. The returned bytes are **not playable video files**; they exist only to model HTTP response and Range behavior.
-- Uses an `X-Demo-User` header as a local identity selector. This is deliberately fake authentication and must never be copied into production.
+- Uses in-memory synthetic byte fixtures only. Returned bytes are **not playable video files**; they model HTTP response and Range behavior.
+- Uses an `X-Demo-User` header as a local identity selector. This is fake authentication and must never be copied into production.
 - Uses an in-memory fake storage adapter. It does not connect to Supabase, Telegram, any cloud service, or the live Hot-noodles database.
-- Restarting the process resets claims, entitlements, uploads and fixture state.
-- No real upload, transcoding, thumbnails, persistence, production authorization, rate limiting, or secure media delivery is implemented.
-- This mock cannot prove Supabase Storage performance, real HTTP Range support, Android playback, concurrency under load, or revocation behavior in hosted infrastructure.
+- Restarting the process resets claims, entitlements, upload sessions, assets and fixture state.
+- Upload finalization verifies byte count and SHA-256 only. It does **not** inspect video containers/codecs, verify real duration, scan content, transcode, generate thumbnails, moderate, or publish.
+- Newly finalized uploads enter `awaiting_validation` and cannot be fetched through media delivery routes.
+- Upload session expiry uses the fixed mock clock, not wall-clock time.
+- The 2 MiB upload cap is a local mock guardrail, not a production media limit.
+- This mock cannot prove Supabase Storage performance, real HTTP Range support, Android playback, concurrency under load, or hosted revocation behavior.
 
 ## Demo identities
 
@@ -34,11 +37,11 @@ The mock listens on `http://localhost:4179`.
 | `non-member-1` | No creator membership |
 | `owner-2` | Different creator; no access to creator-1 library |
 
-Every request must include one of these values in `X-Demo-User`. Unknown values are denied.
+Every request must include one of these values in `X-Demo-User`. Unknown values are denied. New uploads belong to the authenticated demo actor; clients cannot choose an owner or storage key.
 
-## Example requests
+## Existing media examples
 
-Get the demo status:
+Get demo status:
 
 ```sh
 curl http://localhost:4179/health
@@ -56,7 +59,7 @@ Read the claimed clip (synthetic bytes):
 curl -H 'X-Demo-User: member-1' -H 'Range: bytes=0-99' -i http://localhost:4179/media/view-once/clip-a
 ```
 
-Complete the view; subsequent requests for this clip are denied to this viewer:
+Complete the view:
 
 ```sh
 curl -X POST -H 'X-Demo-User: member-1' http://localhost:4179/api/view-once/clip-a/complete
@@ -68,18 +71,51 @@ Read creator-library media as an active member:
 curl -H 'X-Demo-User: member-1' -H 'Range: bytes=0-99' -i http://localhost:4179/media/library/library-video-a
 ```
 
-The non-member and second creator should receive an authorization denial for the library asset.
+The library endpoint supports `?download=1`; the sample asset has downloads disabled.
+
+## Upload lifecycle
+
+1. Create a session with product, expected byte count, SHA-256 digest and duration.
+2. Upload the raw bytes once using the returned `uploadPath`.
+3. Finalize. The server verifies byte count and checksum, then promotes the staged object to an opaque internal key.
+4. The resulting asset is registered as `awaiting_validation`; it is not playable or published.
+
+Example (replace the placeholders with a real local file's byte count and SHA-256):
+
+```sh
+curl -X POST http://localhost:4179/api/uploads \
+  -H 'X-Demo-User: owner-1' -H 'Content-Type: application/json' \
+  -d '{"product":"view_once","expectedSize":1234,"expectedSha256":"<64-character-sha256>","durationSeconds":8}'
+```
+
+Use the returned `uploadPath` for a single raw-byte PUT:
+
+```sh
+curl -X PUT http://localhost:4179/api/uploads/<session-id> \
+  -H 'X-Demo-User: owner-1' -H 'Content-Type: application/octet-stream' \
+  --data-binary @sample.bin
+```
+
+Then finalize:
+
+```sh
+curl -X POST -H 'X-Demo-User: owner-1' \
+  http://localhost:4179/api/uploads/<session-id>/finalize
+```
+
+A checksum mismatch discards staged bytes and rejects the session. Repeated finalization is idempotent. Upload sessions are owner-bound; unknown IDs do not disclose another actor's session.
 
 ## Endpoints
 
 - `GET /health`
+- `POST /api/uploads`
+- `PUT /api/uploads/:sessionId`
+- `POST /api/uploads/:sessionId/finalize`
 - `POST /api/view-once/:clipId/claim`
 - `POST /api/view-once/:clipId/complete`
-- `GET /media/view-once/:clipId`
-- `GET /media/library/:assetId`
-
-The library endpoint supports `?download=1`, but the sample asset has downloads disabled and therefore denies that operation even for the active member.
+- `GET|HEAD /media/view-once/:clipId`
+- `GET|HEAD /media/library/:assetId`
 
 ## Explicitly not done
 
-No automated tests have been run. No tests are included in this first mock slice. No Supabase project, bucket, table, policy, migration, Edge Function, gateway, worker, queue, paid service or production resource has been created or changed.
+No automated tests, runtime checks, lint, build or server execution have been run. No Supabase project, bucket, table, policy, migration, Edge Function, gateway, worker, queue, paid service or production resource has been created or changed.
