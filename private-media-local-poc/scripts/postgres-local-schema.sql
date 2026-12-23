@@ -75,7 +75,7 @@ CREATE POLICY private_media_gateway_playback_sessions_insert
   ON private_media.playback_sessions FOR INSERT TO private_media_gateway WITH CHECK (true);
 CREATE POLICY private_media_gateway_playback_sessions_update
   ON private_media.playback_sessions FOR UPDATE TO private_media_gateway USING (true) WITH CHECK (true);
-REVOKE ALL ON TABLE private_media.creator_memberships, private_media.playback_sessions FROM PUBLIC;
+REVOKE ALL ON TABLE private_media.creator_memberships, private_media.playback_sessions FROM PUBLIC, private_media_gateway;
 GRANT SELECT, INSERT, UPDATE
   ON private_media.creator_memberships, private_media.playback_sessions
   TO private_media_gateway;
