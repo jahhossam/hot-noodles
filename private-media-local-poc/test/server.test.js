@@ -35,7 +35,7 @@ async function waitForServer() {
 
 before(async () => {
   server = spawn(process.execPath, ["src/server.js"], {
-    cwd: new URL(".", import.meta.url),
+    cwd: new URL("..", import.meta.url),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
