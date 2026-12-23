@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 const PAGE_SIZE = 30
 const FOLLOWING_PAGE_SIZE = 500
 const FOLLOWING_QUERY_BATCH_SIZE = 100
+const FOLLOWING_QUERY_CONCURRENCY = 5
 
 async function loadFollowingPosts(ids, from, to) {
   if (!ids.length) return { posts: [], hasMore: false }
@@ -16,15 +17,20 @@ async function loadFollowingPosts(ids, from, to) {
     ownerBatches.push(ids.slice(index, index + FOLLOWING_QUERY_BATCH_SIZE))
   }
 
-  const batches = await Promise.all(ownerBatches.map(async ownerIds => {
-    const { data, error } = await supabase.from('post_feed').select('*')
-      .in('owner_id', ownerIds)
-      .order('published_at', { ascending: false })
-      .order('id', { ascending: false })
-      .range(0, to + 1)
-    if (error) throw error
-    return data || []
-  }))
+  const batches = []
+  for (let index = 0; index < ownerBatches.length; index += FOLLOWING_QUERY_CONCURRENCY) {
+    const concurrentBatches = ownerBatches.slice(index, index + FOLLOWING_QUERY_CONCURRENCY)
+    const results = await Promise.all(concurrentBatches.map(async ownerIds => {
+      const { data, error } = await supabase.from('post_feed').select('*')
+        .in('owner_id', ownerIds)
+        .order('published_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(0, to + 1)
+      if (error) throw error
+      return data || []
+    }))
+    batches.push(...results)
+  }
 
   const merged = batches.flat().sort((left, right) => {
     const dateOrder = String(right.published_at || '').localeCompare(String(left.published_at || ''))
