@@ -147,11 +147,17 @@ export function useCommunityActions({ user, view, likedIds, savedIds, followingI
     const { count: referenceCount, error: referenceError } = await supabase.from('posts')
       .select('id', { count: 'exact', head: true }).eq('media_id', mediaId)
     if (referenceError) throw referenceError
-    const { data: deleted, error: deleteError } = await supabase.from('posts').delete()
-      .eq('id', postId).eq('owner_id', user.id).select('id').maybeSingle()
-    if (deleteError) throw deleteError
-    if (!deleted) throw new Error('Post not found or you do not own it.')
+    const snapshot = snapshotCommunity()
     updateCachedCommunity(previous => ({ ...previous, posts: (previous.posts || []).filter(post => post.id !== postId) }))
+    try {
+      const { data: deleted, error: deleteError } = await supabase.from('posts').delete()
+        .eq('id', postId).eq('owner_id', user.id).select('id').maybeSingle()
+      if (deleteError) throw deleteError
+      if (!deleted) throw new Error('Post not found or you do not own it.')
+    } catch (deleteError) {
+      restoreCommunity(snapshot)
+      throw deleteError
+    }
     await queryClient.invalidateQueries({ queryKey: communityKeys.all(user.id) })
     if (referenceCount === 1 && media.storage_provider === 'supabase') {
       const { error: storageError } = await supabase.storage.from(media.bucket_name).remove([media.object_key])
