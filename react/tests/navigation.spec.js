@@ -148,6 +148,10 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
   await expect(page).toHaveURL(new RegExp(`#/profile/${MEMBER_ID}$`))
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect(page).toHaveURL(/#\/feed$/)
+  await page.goBack()
+  await expect(page).not.toHaveURL(/#\/profile\//)
+  await page.goForward()
+  await expect(page).toHaveURL(/#\/feed$/)
 
   await page.getByRole('button', { name: "Open Test User's profile" }).click()
   await expect(page).toHaveURL(new RegExp(`#/profile/${USER_ID}import { test, expect } from '@playwright/test'
@@ -346,6 +350,11 @@ test('direct routes and unknown routes recover without leaving a blank page', as
   await page.goto('/#/not-a-real-page')
   await expect(page).toHaveURL(/#\/feed$/)
   await expect(page.getByRole('heading', { name: 'Your feed' })).toBeVisible()
+
+  await page.goto(`/#/profile/${MEMBER_ID}`)
+  await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
+  await page.getByRole('button', { name: 'Back to community' }).click()
+  await expect(page).toHaveURL(/#\/feed$/)
 })
 
 test('mobile: bottom navigation, safe swipe paging, profile return, and viewport width', async ({ page }, testInfo) => {
