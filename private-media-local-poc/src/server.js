@@ -382,8 +382,11 @@ async function handle(request, response) {
       }
       try {
         const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+        const knownFixtureIdentity = ["member-1", "expired-member-1"].includes(claims.sub);
+        const uuidTestIdentity = typeof claims.sub === "string" &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(claims.sub);
         if (typeof claims.sub !== "string" || claims.exp <= Math.floor(Date.now() / 1000) ||
-            !["member-1", "expired-member-1"].includes(claims.sub)) {
+            (!knownFixtureIdentity && !uuidTestIdentity)) {
           return sendJson(response, 401, { error: "Expired or unknown local test identity." });
         }
         return sendJson(response, 200, {
