@@ -80,6 +80,7 @@ create policy "Follows visible to profile audience"
   on public.follows for select to anon, authenticated
   using (
     follower_id = (select auth.uid())
+    or followed_id = (select auth.uid())
     or (
       (select private.can_view_profile(follower_id))
       and (select private.can_view_profile(followed_id))
