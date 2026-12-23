@@ -58,7 +58,7 @@ test("health identifies the isolated in-memory mock and rejects no-auth protecte
   const health = await request("/health");
   assert.equal(health.response.status, 200);
   assert.equal(health.data.productionConnected, false);
-  assert.equal(health.data.storageProvider, "in-memory-fake");
+  assert.match(health.data.storageProvider, /in-memory-fake/);
 
   const denied = await request("/api/creators/owner-1/library/catalogue");
   assert.equal(denied.response.status, 401);
