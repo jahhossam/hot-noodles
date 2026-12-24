@@ -191,11 +191,14 @@ async function authenticateApiRequest(request) {
   }
 }
 
-function getOwnedUploadSession(request, sessionId) {
+async function getOwnedUploadSession(request, sessionId) {
   const actor = resolveActor(request);
-  const session = uploadSessions.get(sessionId);
+  const session = uploadSessions.get(sessionId) ||
+    await viewOnceRepository.getUploadSession({ sessionId, ownerId: actor });
   if (!session || session.ownerId !== actor) throw new HttpError(404, "Upload session not found.");
-  if (session.expiresAt <= new Date()) throw new HttpError(410, "Upload session expired.");
+  if (session.state === "expired" || new Date(session.expiresAt).getTime() <= viewOnceNow().getTime()) {
+    throw new HttpError(410, "Upload session expired.");
+  }
   return session;
 }
 
@@ -563,7 +566,7 @@ async function handle(request, response) {
     if (request.method === "PUT") {
       const sessionId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)$/);
       if (sessionId) {
-        const session = getOwnedUploadSession(request, sessionId);
+        const session = await getOwnedUploadSession(request, sessionId);
         if (session.state !== "created") throw new HttpError(409, "This upload session cannot accept another upload.");
         // Reserve the session before awaiting the request stream so parallel PUTs cannot append bytes.
         session.state = "receiving";
@@ -1188,7 +1191,7 @@ async function handle(request, response) {
 
       const finalizeId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/finalize$/);
       if (finalizeId) {
-        const session = getOwnedUploadSession(request, finalizeId);
+        const session = await getOwnedUploadSession(request, finalizeId);
         if (session.state === "finalized") {
           return sendJson(response, 200, {
             sessionId: session.id,
