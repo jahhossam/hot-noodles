@@ -107,7 +107,7 @@ export class InMemoryViewOnceRepository {
       if (previous?.state === "completed") return null;
       if (previous?.state === "reserved" && Date.parse(previous.leaseExpiresAt) > instant) return null;
       const claim = {
-        viewerId, ownerId: clip.ownerId, clipId, state: "reserved", leaseId,
+        viewerId, ownerId: clip.ownerId, clipId, state: "reserved", leaseId, cookieTokenHash,
         claimedAt: new Date(instant).toISOString(),
         leaseExpiresAt: new Date(instant + leaseMs).toISOString(),
       };
