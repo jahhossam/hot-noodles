@@ -62,6 +62,6 @@ test("rejects bucket mismatch, traversal, excessive expiry and overlapping prefi
 });
 
 test("fails closed when signing key or worker identity is missing", () => {
-  assert.throws(() => createViewOnceStorageTokenIssuer({...base,signingJwk:undefined,legacyJwtSecret:undefined}),/signing key/);
+  assert.throws(() => createViewOnceStorageTokenIssuer({...base,signingJwk:undefined,legacyJwtSecret:undefined}),/imported ES256 private JWK/);
   assert.throws(() => createViewOnceStorageTokenIssuer({...base,subject:"bad",signingJwk:undefined,legacyJwtSecret:"a-test-only-legacy-secret-with-more-than-32-bytes"}),/subject UUID/);
 });
