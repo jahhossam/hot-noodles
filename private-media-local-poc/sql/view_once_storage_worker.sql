@@ -14,6 +14,7 @@ BEGIN
   END IF;
 END
 $role$;
+ALTER ROLE private_media_storage_worker NOLOGIN INHERIT NOBYPASSRLS;
 
 -- Supabase custom-role pattern: authenticator may assume this role; it inherits
 -- anon's baseline API grants. RLS below still restricts the actual object rows.
@@ -26,7 +27,8 @@ DROP POLICY IF EXISTS view_once_worker_select_exact_object ON storage.objects;
 CREATE POLICY view_once_worker_select_exact_object
 ON storage.objects FOR SELECT TO private_media_storage_worker
 USING (
-  auth.jwt() ->> 'storage_operation' = 'select'
+  storage.allow_any_operation(ARRAY['storage.object.get_authenticated', 'storage.object.get_authenticated_info'])
+  AND auth.jwt() ->> 'storage_operation' = 'select'
   AND bucket_id = auth.jwt() ->> 'storage_bucket'
   AND name = auth.jwt() ->> 'storage_object_key'
 );
@@ -35,7 +37,8 @@ DROP POLICY IF EXISTS view_once_worker_insert_exact_object ON storage.objects;
 CREATE POLICY view_once_worker_insert_exact_object
 ON storage.objects FOR INSERT TO private_media_storage_worker
 WITH CHECK (
-  auth.jwt() ->> 'storage_operation' = 'insert'
+  storage.allow_only_operation('storage.object.upload')
+  AND auth.jwt() ->> 'storage_operation' = 'insert'
   AND bucket_id = auth.jwt() ->> 'storage_bucket'
   AND name = auth.jwt() ->> 'storage_object_key'
 );
