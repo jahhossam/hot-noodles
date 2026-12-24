@@ -93,7 +93,7 @@ export class InMemoryViewOnceRepository {
     return result;
   }
 
-  async claimClip({ viewerId, clipId, leaseId, now, leaseMs = 30_000 }) {
+  async claimClip({ viewerId, clipId, leaseId, cookieTokenHash = null, now, leaseMs = 30_000 }) {
     return this.#exclusive(() => {
       const clip = this.#clips.get(clipId);
       const instant = new Date(now).getTime();
@@ -138,6 +138,20 @@ export class InMemoryViewOnceRepository {
     return clone(claim);
   }
 
+  async getActiveClaimByCookie({ clipId, cookieTokenHash, now }) {
+    const instant = new Date(now).getTime();
+    if (!Number.isFinite(instant) || !cookieTokenHash) return null;
+    const clip = this.#clips.get(clipId);
+    if (!clip || clip.state !== "published" || Date.parse(clip.expiresAt) <= instant) return null;
+    for (const claim of this.#claims.values()) {
+      if (claim.clipId === clipId && claim.cookieTokenHash === cookieTokenHash &&
+          claim.state === "reserved" && Date.parse(claim.leaseExpiresAt) > instant) {
+        return clone(claim);
+      }
+    }
+    return null;
+  }
+
   async getClaim({ viewerId, clipId }) {
     return clone(this.#claims.get(clipClaimKey(viewerId, clipId)) || null);
   }
@@ -156,6 +170,7 @@ export class InMemoryViewOnceRepository {
       claim.completedAt = new Date(instant).toISOString();
       delete claim.leaseId;
       delete claim.leaseExpiresAt;
+      delete claim.cookieTokenHash;
       return clone(claim);
     });
   }
@@ -168,6 +183,7 @@ export class InMemoryViewOnceRepository {
       claim.releasedAt = new Date(now).toISOString();
       delete claim.leaseId;
       delete claim.leaseExpiresAt;
+      delete claim.cookieTokenHash;
       return true;
     });
   }
