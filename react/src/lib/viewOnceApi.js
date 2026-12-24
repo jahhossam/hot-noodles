@@ -29,8 +29,54 @@ async function request(path, { method = 'GET', body, signal } = {}) {
   return payload
 }
 
+async function uploadBytes(path, file, contentType) {
+  if (!gatewayBase) throw new Error('View Once is not connected on this deployment.')
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
+  const response = await fetch(gatewayBase + path, {
+    method: 'PUT',
+    credentials: 'include',
+    cache: 'no-store',
+    headers: {
+      Authorization: 'Bearer ' + session.access_token,
+      'Content-Type': contentType,
+    },
+    body: file,
+  })
+  let payload = null
+  try { payload = await response.json() } catch {}
+  if (!response.ok) throw new Error(payload?.error || 'The media upload failed.')
+  return payload
+}
+
+async function uploadCover(path, blob) {
+  if (!gatewayBase) throw new Error('View Once is not connected on this deployment.')
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
+  const response = await fetch(gatewayBase + path, {
+    method: 'POST',
+    credentials: 'include',
+    cache: 'no-store',
+    headers: {
+      Authorization: 'Bearer ' + session.access_token,
+      'Content-Type': 'image/jpeg',
+    },
+    body: blob,
+  })
+  let payload = null
+  try { payload = await response.json() } catch {}
+  if (!response.ok) throw new Error(payload?.error || 'The cover frame upload failed.')
+  return payload
+}
+
 export const viewOnceApi = {
   rail: ({ signal } = {}) => request('/api/view-once/rail', { signal }),
+  createUpload: body => request('/api/uploads', { method: 'POST', body }),
+  uploadBytes,
+  uploadCover,
+  finalize: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId) + '/finalize', { method: 'POST' }),
+  validate: assetId => request('/api/assets/' + encodeURIComponent(assetId) + '/validate', { method: 'POST' }),
+  publish: assetId => request('/api/assets/' + encodeURIComponent(assetId) + '/publish', { method: 'POST' }),
   claim: (clipId, options = {}) => request('/api/view-once/' + encodeURIComponent(clipId) + '/claim', { method: 'POST', ...options }),
   start: (clipId, options = {}) => request('/api/view-once/' + encodeURIComponent(clipId) + '/start', { method: 'POST', ...options }),
   complete: (clipId, options = {}) => request('/api/view-once/' + encodeURIComponent(clipId) + '/complete', { method: 'POST', ...options }),
