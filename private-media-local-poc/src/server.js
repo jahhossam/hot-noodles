@@ -20,8 +20,8 @@ const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 4179);
 const SUPABASE_AUTH_MODE = process.env.SUPABASE_AUTH_MODE === "true";
 const SUPABASE_AUTH_TEST_STUB = process.env.SUPABASE_AUTH_TEST_STUB === "true";
-if (SUPABASE_AUTH_TEST_STUB && (!SUPABASE_AUTH_MODE || process.env.NODE_ENV === "production")) {
-  throw new Error("SUPABASE_AUTH_TEST_STUB requires SUPABASE_AUTH_MODE=true and must never run in production.");
+if (SUPABASE_AUTH_TEST_STUB && (!SUPABASE_AUTH_MODE || process.env.NODE_ENV !== "test")) {
+  throw new Error("SUPABASE_AUTH_TEST_STUB requires SUPABASE_AUTH_MODE=true and NODE_ENV=test.");
 }
 const verifySupabaseAccessToken = SUPABASE_AUTH_MODE
   ? SUPABASE_AUTH_TEST_STUB

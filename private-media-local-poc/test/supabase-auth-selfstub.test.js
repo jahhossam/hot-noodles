@@ -33,6 +33,7 @@ before(async () => {
   server = spawn(process.execPath, ['src/server.js'], {
     cwd: new URL('..', import.meta.url),
     env: {
+      NODE_ENV: 'test',
       ...process.env,
       PORT: String(PORT),
       SUPABASE_AUTH_MODE: 'true',

@@ -4,7 +4,7 @@ export function createLocalAuthTestVerifier({
   ownerToken, ownerId, viewerToken, viewerId,
   secondViewerToken, secondViewerId, nodeEnv,
 }) {
-  if (nodeEnv === "production") throw new Error("The local Auth test adapter is forbidden in production.");
+  if (nodeEnv !== "test") throw new Error("The local Auth test adapter is only allowed when NODE_ENV=test.");
   const entries = [
     [ownerToken, ownerId],
     [viewerToken, viewerId],
