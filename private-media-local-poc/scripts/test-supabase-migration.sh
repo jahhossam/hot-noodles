@@ -56,10 +56,10 @@ BEGIN
       'private_media.view_once_statuses',
       'private_media.view_once_clips',
       'private_media.view_once_claims'
-    ]) AS table_name
-    WHERE has_table_privilege('anon', table_name, 'SELECT')
-       OR has_table_privilege('authenticated', table_name, 'SELECT')
-       OR has_table_privilege('service_role', table_name, 'SELECT')
+    ]) AS t(table_name)
+    WHERE has_table_privilege('anon', t.table_name, 'SELECT')
+       OR has_table_privilege('authenticated', t.table_name, 'SELECT')
+       OR has_table_privilege('service_role', t.table_name, 'SELECT')
   ) THEN
     RAISE EXCEPTION 'an API role unexpectedly has private-media table SELECT';
   END IF;
@@ -81,12 +81,12 @@ BEGIN
       'private_media.view_once_statuses',
       'private_media.view_once_clips',
       'private_media.view_once_claims'
-    ]) AS table_name
-    WHERE NOT has_table_privilege('private_media_gateway', table_name, 'SELECT')
-       OR NOT has_table_privilege('private_media_gateway', table_name, 'INSERT')
-       OR NOT has_table_privilege('private_media_gateway', table_name, 'UPDATE')
-       OR has_table_privilege('private_media_gateway', table_name, 'DELETE')
-       OR has_table_privilege('private_media_gateway', table_name, 'TRUNCATE')
+    ]) AS t(table_name)
+    WHERE NOT has_table_privilege('private_media_gateway', t.table_name, 'SELECT')
+       OR NOT has_table_privilege('private_media_gateway', t.table_name, 'INSERT')
+       OR NOT has_table_privilege('private_media_gateway', t.table_name, 'UPDATE')
+       OR has_table_privilege('private_media_gateway', t.table_name, 'DELETE')
+       OR has_table_privilege('private_media_gateway', t.table_name, 'TRUNCATE')
   ) THEN
     RAISE EXCEPTION 'View Once state tables must grant SELECT/INSERT/UPDATE only';
   END IF;
