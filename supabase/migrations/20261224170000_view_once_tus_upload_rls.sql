@@ -29,8 +29,96 @@ AS $function$
         AND s.expires_at > statement_timestamp()
         AND s.expected_size BETWEEN 1 AND 52428800
         AND (
-          NOT COALESCE((p_metadata ->> 'size') ~ '^[0-9]+$', false)
-          OR (p_metadata ->> 'size')::bigint = s.expected_size
+          NOT (p_metadata ? 'size')
+          OR CASE
+            WHEN (p_metadata ->> 'size') ~ '^[0-9]+
+    ),
+    false
+  );
+$function$;
+
+REVOKE ALL ON FUNCTION storage.view_once_upload_session_allows(text, text, jsonb)
+  FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION storage.view_once_upload_session_allows(text, text, jsonb)
+  TO authenticated;
+
+-- TUS HEAD requests and UPDATE row visibility require an owner-scoped
+-- SELECT policy. This also permits the owner to inspect only their own active
+-- quarantine object; it does not expose other users' staging paths.
+DROP POLICY IF EXISTS view_once_authenticated_tus_select ON storage.objects;
+CREATE POLICY view_once_authenticated_tus_select
+  ON storage.objects FOR SELECT TO authenticated
+  USING (
+    bucket_id = 'private-media'
+    AND name LIKE 'staging/view-once/%'
+    AND storage.view_once_upload_session_allows(bucket_id, name, metadata)
+  );
+
+DROP POLICY IF EXISTS view_once_authenticated_tus_select_guard ON storage.objects;
+CREATE POLICY view_once_authenticated_tus_select_guard
+  ON storage.objects AS RESTRICTIVE FOR SELECT TO authenticated
+  USING (
+    bucket_id <> 'private-media'
+    OR name NOT LIKE 'staging/view-once/%'
+    OR storage.view_once_upload_session_allows(bucket_id, name, metadata)
+  );
+
+-- Permissive policies grant only the intended staging operation. The
+-- restrictive guards below also constrain any pre-existing broad PUBLIC
+-- Storage policies without changing unrelated buckets or object prefixes.
+DROP POLICY IF EXISTS view_once_authenticated_tus_insert ON storage.objects;
+CREATE POLICY view_once_authenticated_tus_insert
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'private-media'
+    AND name LIKE 'staging/view-once/%'
+    AND storage.view_once_upload_session_allows(bucket_id, name, metadata)
+  );
+
+DROP POLICY IF EXISTS view_once_authenticated_tus_update ON storage.objects;
+CREATE POLICY view_once_authenticated_tus_update
+  ON storage.objects FOR UPDATE TO authenticated
+  USING (
+    bucket_id = 'private-media'
+    AND name LIKE 'staging/view-once/%'
+    AND storage.view_once_upload_session_allows(bucket_id, name, metadata)
+  )
+  WITH CHECK (
+    bucket_id = 'private-media'
+    AND name LIKE 'staging/view-once/%'
+    AND storage.view_once_upload_session_allows(bucket_id, name, metadata)
+  );
+
+DROP POLICY IF EXISTS view_once_authenticated_tus_insert_guard ON storage.objects;
+CREATE POLICY view_once_authenticated_tus_insert_guard
+  ON storage.objects AS RESTRICTIVE FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id <> 'private-media'
+    OR name NOT LIKE 'staging/view-once/%'
+    OR storage.view_once_upload_session_allows(bucket_id, name, metadata)
+  );
+
+DROP POLICY IF EXISTS view_once_authenticated_tus_update_guard ON storage.objects;
+CREATE POLICY view_once_authenticated_tus_update_guard
+  ON storage.objects AS RESTRICTIVE FOR UPDATE TO authenticated
+  USING (
+    bucket_id <> 'private-media'
+    OR name NOT LIKE 'staging/view-once/%'
+    OR storage.view_once_upload_session_allows(bucket_id, name, metadata)
+  )
+  WITH CHECK (
+    bucket_id <> 'private-media'
+    OR name NOT LIKE 'staging/view-once/%'
+    OR storage.view_once_upload_session_allows(bucket_id, name, metadata)
+  );
+
+              THEN (p_metadata ->> 'size')::bigint = s.expected_size
+            ELSE false
+          END
+        )
+        AND (
+          NOT (p_metadata ? 'mimetype')
+          OR p_metadata ->> 'mimetype' = 'video/mp4'
         )
     ),
     false
