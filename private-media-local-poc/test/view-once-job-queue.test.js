@@ -74,7 +74,8 @@ test("gateway enqueue is INSERT-only and avoids conflict-target SELECT privilege
   });
   assert.equal(inserted.state, "queued");
   const sql = calls.find(call => call.sql?.includes("INSERT INTO private_media.view_once_processing_jobs")).sql;
-  assert.match(sql, /ON CONFLICT \(upload_session_id\) DO NOTHING/);
+  assert.match(sql, /ON CONFLICT DO NOTHING/);
+  assert.doesNotMatch(sql, /ON CONFLICT \\(/);
   assert.doesNotMatch(sql, /RETURNING/i);
 
   const duplicateHarness = mockPool([{ rows: [], rowCount: 0 }]);
