@@ -223,6 +223,10 @@ function assetFromUploadSession(session) {
     lifecycleState: session.state === "published" ? "published"
       : session.state === "validated" ? "validation_passed"
       : session.state === "rejected" ? "rejected" : "awaiting_validation",
+    validation: session.state === "validated" || session.state === "published" ? {
+      checks: ["storage_object_exists", "byte_size_matches", "sha256_matches", "valid_mp4_container", "duration_within_bounds"],
+      failures: [], mediaProbePerformed: false,
+    } : undefined,
     moderationStatus: "not_required",
   };
 }
@@ -1463,6 +1467,8 @@ async function handle(request, response) {
               note: "Byte integrity verified. Media probing and transcoding remain separate worker responsibilities.",
             });
           } catch (error) {
+            await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
+            if (coverStagingKey) await Promise.resolve(storage.deleteStagingObject(coverStagingKey)).catch(() => {});
             await Promise.resolve(storage.deleteStagingObject(finalKey)).catch(() => {});
             if (coverFinalKey) await Promise.resolve(storage.deleteStagingObject(coverFinalKey)).catch(() => {});
             await viewOnceRepository.transitionUploadSession({
