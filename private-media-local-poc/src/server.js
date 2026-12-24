@@ -203,6 +203,42 @@ async function getOwnedUploadSession(request, sessionId) {
   return session;
 }
 
+function assetFromUploadSession(session) {
+  return {
+    id: session.assetId,
+    objectKey: session.finalObjectKey,
+    coverObjectKey: session.coverObjectKey || null,
+    product: "view_once",
+    ownerId: session.ownerId,
+    statusId: session.statusId,
+    publishedAt: session.publishedAt || null,
+    expiresAt: null,
+    removedAt: null,
+    downloadsEnabled: false,
+    durationMs: session.durationMs,
+    durationSeconds: session.durationMs / 1000,
+    byteSize: session.uploadedSize || session.expectedSize,
+    sha256: session.actualSha256 || session.expectedSha256,
+    contentType: session.contentType,
+    lifecycleState: session.state === "published" ? "published"
+      : session.state === "rejected" ? "rejected" : "awaiting_validation",
+    moderationStatus: "not_required",
+  };
+}
+
+async function getOwnedAsset(request, assetId) {
+  const actor = resolveActor(request);
+  const inMemory = assetById.get(assetId);
+  if (inMemory && inMemory.ownerId === actor) return inMemory;
+  const uploadSession = await viewOnceRepository.getUploadSessionByAssetId({ assetId, ownerId: actor });
+  if (uploadSession) {
+    if (uploadSession.state === "published") return await viewOnceRepository.getClip(assetId);
+    return assetFromUploadSession(uploadSession);
+  }
+  const publishedClip = await viewOnceRepository.getClip(assetId);
+  return publishedClip?.ownerId === actor ? publishedClip : null;
+}
+
 function refreshAssetLifecycle(asset) {
   if (asset.lifecycleState === "published" &&
       asset.product === "view_once" &&
