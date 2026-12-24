@@ -77,6 +77,32 @@ async function mockBackend(page) {
     if (path.endsWith('/replies') && method === 'GET') {
       return route.fulfill({ status: 200, headers, body: JSON.stringify({ replies: [] }) })
     }
+    if (path === '/api/uploads' && method === 'POST') {
+      return route.fulfill({
+        status: 201, headers,
+        body: JSON.stringify({
+          sessionId: 'upload-session-001',
+          uploadPath: '/api/uploads/upload-session-001',
+          coverPath: '/api/uploads/upload-session-001/cover',
+          finalizePath: '/api/uploads/upload-session-001/finalize',
+        }),
+      })
+    }
+    if (path === '/api/uploads/upload-session-001' && method === 'PUT') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ state: 'uploaded' }) })
+    }
+    if (path === '/api/uploads/upload-session-001/cover' && method === 'POST') {
+      return route.fulfill({ status: 201, headers, body: JSON.stringify({ coverUploaded: true }) })
+    }
+    if (path === '/api/uploads/upload-session-001/finalize' && method === 'POST') {
+      return route.fulfill({ status: 201, headers, body: JSON.stringify({ state: 'finalized', assetId: 'asset-001' }) })
+    }
+    if (path === '/api/assets/asset-001/validate' && method === 'POST') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ lifecycleState: 'validation_passed' }) })
+    }
+    if (path === '/api/assets/asset-001/publish' && method === 'POST') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ lifecycleState: 'published' }) })
+    }
     if (path.includes('/claim') && method === 'DELETE') {
       return route.fulfill({ status: 200, headers, body: JSON.stringify({ state: 'released' }) })
     }
@@ -509,4 +535,29 @@ test('mobile View Once rail is a fixed, independently scrollable touch region', 
     pageSwipeGuard: true,
   })
   await expectNoHorizontalOverflow(page)
+})
+
+
+test('owner can upload, validate and publish a short MP4 View Once clip', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLMediaElement.prototype, 'duration', {
+      configurable: true,
+      get() { return 5 },
+    })
+  })
+  await signIn(page)
+  await page.getByRole('button', { name: 'Your status. Add or manage clips.' }).click()
+  await expect(page.getByRole('dialog', { name: 'Your View Once' })).toBeVisible()
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'test-clip.mp4',
+    mimeType: 'video/mp4',
+    buffer: Buffer.from([0, 0, 0, 12, 0x66, 0x74, 0x79, 0x70, 0, 0, 0, 0]),
+  })
+  const preview = page.locator('.hn-view-once-preview-wrap video')
+  await expect(preview).toBeVisible()
+  await preview.evaluate(video => video.dispatchEvent(new Event('loadedmetadata')))
+  const publish = page.getByRole('button', { name: 'Publish clip' })
+  await expect(publish).toBeEnabled()
+  await publish.click()
+  await expect(page.getByRole('dialog', { name: 'Your View Once' })).toHaveCount(0, { timeout: 5000 })
 })
