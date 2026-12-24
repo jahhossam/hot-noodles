@@ -301,6 +301,15 @@ test("View Once gateway uses a scoped lease and enforces server-timed completion
   const secondDevice = await request("/api/view-once/clip-a/claim", { actor: "member-1", method: "POST" });
   assert.equal(secondDevice.response.status, 409);
 
+  const beforePlay = await request("/api/view-once/clip-a/complete", {
+    actor: "member-1", method: "POST", cookie: viewOnceCookie,
+  });
+  assert.equal(beforePlay.response.status, 409);
+  const started = await request("/api/view-once/clip-a/start", {
+    actor: "member-1", method: "POST", cookie: viewOnceCookie,
+  });
+  assert.equal(started.response.status, 200);
+
   const media = await request("/media/view-once/clip-a", {
     cookie: viewOnceCookie, headers: { Range: "bytes=10-19" },
   });
