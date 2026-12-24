@@ -1192,10 +1192,11 @@ async function handle(request, response) {
       const clipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/claim$/);
       if (clipId) {
         const actor = resolveActor(request);
-        const asset = assetById.get(clipId);
+        const asset = assetById.get(clipId) || await viewOnceRepository.getClip(clipId);
         if (asset) refreshAssetLifecycle(asset);
+        const now = viewOnceNow();
         if (!asset || asset.product !== "view_once" || asset.lifecycleState !== "published" ||
-            asset.removedAt || asset.publishedAt > FIXED_NOW || asset.expiresAt <= FIXED_NOW) {
+            asset.removedAt || new Date(asset.publishedAt) > now || new Date(asset.expiresAt) <= now) {
           throw new HttpError(404, "Clip is unavailable.");
         }
         const leaseId = randomUUID();
@@ -1261,8 +1262,9 @@ async function handle(request, response) {
       const viewOnceId = matchPath(url.pathname, /^\/media\/view-once\/([^/]+)$/);
       if (viewOnceId) {
         const actor = resolveActor(request);
-        const asset = assetById.get(viewOnceId);
+        const asset = assetById.get(viewOnceId) || await viewOnceRepository.getClip(viewOnceId);
         if (!asset) throw new HttpError(404, "Media not found.");
+        refreshAssetLifecycle(asset);
         ensureAssetNotPublished(asset);
         const activeClaim = await viewOnceRepository.getActiveClaim({
           viewerId: actor, clipId: asset.id, now: viewOnceNow().toISOString(),
