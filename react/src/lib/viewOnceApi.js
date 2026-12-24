@@ -122,7 +122,7 @@ async function uploadTus(upload, file, onProgress, signal) {
       if (signal?.aborted) throw error
       if (retries >= TUS_RETRY_DELAYS.length - 1) throw error
       await sleep(TUS_RETRY_DELAYS[++retries])
-      offset = await readTusOffset(uploadUrl)
+      offset = await readTusOffset(uploadUrl, signal)
       onProgress?.(offset, file.size)
     }
   }
