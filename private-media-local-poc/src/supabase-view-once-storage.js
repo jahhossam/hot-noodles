@@ -59,7 +59,7 @@ export function createSupabaseViewOnceStorage({
     if (typeof jwt !== "string" || jwt.split(".").length !== 3) {
       throw Object.assign(new Error("Scoped Storage token provider returned an invalid JWT."), { code: "storage_token_invalid" });
     }
-    return fetchImpl(url, {
+    return fetchImpl(objectUrl(key), {
       ...init,
       headers: {
         apikey: publishableKey,
