@@ -9,7 +9,7 @@ on:
       - "supabase/migrations/**"
       - ".github/workflows/private-media-local-poc.yml"
   push:
-    branches: [feature/private-media-local-mock, feature/private-media-access-repository-contract, feature/private-media-repository-integration, feature/private-media-postgres-repository-adapter, test/private-media-real-postgres, feature/private-media-supabase-role-boundary, feature/private-media-versioned-migration-v2, feature/view-once-state-machine-poc, integration/view-once-full-stack-v2]
+    branches: [feature/private-media-local-mock, feature/private-media-access-repository-contract, feature/private-media-repository-integration, feature/private-media-postgres-repository-adapter, test/private-media-real-postgres, feature/private-media-supabase-role-boundary, feature/private-media-versioned-migration-v2, feature/view-once-state-machine-poc, integration/view-once-full-stack-v2, feature/view-once-tus-uploads]
     paths:
       - "private-media-local-poc/**"
       - "supabase/migrations/**"
