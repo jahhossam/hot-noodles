@@ -5,7 +5,8 @@ CREATE TABLE private_media.view_once_statuses (
   id uuid PRIMARY KEY,
   owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   created_at timestamptz NOT NULL,
-  state text NOT NULL CHECK (state IN ('active', 'ended', 'removed'))
+  state text NOT NULL CHECK (state IN ('active', 'ended', 'removed')),
+  UNIQUE (id, owner_id)
 );
 
 CREATE UNIQUE INDEX view_once_one_active_status_per_owner_idx
@@ -14,7 +15,7 @@ CREATE UNIQUE INDEX view_once_one_active_status_per_owner_idx
 
 CREATE TABLE private_media.view_once_clips (
   clip_id uuid PRIMARY KEY,
-  status_id uuid NOT NULL REFERENCES private_media.view_once_statuses(id) ON DELETE CASCADE,
+  status_id uuid NOT NULL,
   owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   object_key text NOT NULL CHECK (
     object_key <> '' AND left(object_key, 1) <> '/' AND
@@ -30,7 +31,10 @@ CREATE TABLE private_media.view_once_clips (
   state text NOT NULL CHECK (state IN ('published', 'removed')),
   removed_at timestamptz,
   CHECK (expires_at = published_at + interval '12 hours'),
-  UNIQUE (status_id, clip_id)
+  UNIQUE (status_id, clip_id),
+  UNIQUE (clip_id, owner_id),
+  FOREIGN KEY (status_id, owner_id)
+    REFERENCES private_media.view_once_statuses(id, owner_id) ON DELETE CASCADE
 );
 
 CREATE INDEX view_once_clips_status_expiry_idx
@@ -49,6 +53,8 @@ CREATE TABLE private_media.view_once_claims (
   completed_at timestamptz,
   released_at timestamptz,
   PRIMARY KEY (viewer_id, clip_id),
+  UNIQUE (lease_id),
+  UNIQUE (cookie_token_hash),
   CHECK (
     (state = 'reserved' AND lease_id IS NOT NULL AND cookie_token_hash IS NOT NULL AND
       octet_length(cookie_token_hash) = 32 AND claimed_at IS NOT NULL AND
@@ -67,12 +73,14 @@ CREATE INDEX view_once_claims_clip_state_idx
 
 CREATE TABLE private_media.view_once_replies (
   id uuid PRIMARY KEY,
-  clip_id uuid NOT NULL REFERENCES private_media.view_once_clips(clip_id) ON DELETE CASCADE,
+  clip_id uuid NOT NULL,
   owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   sender_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   body text NOT NULL CHECK (length(btrim(body)) BETWEEN 1 AND 1000),
   created_at timestamptz NOT NULL,
-  CHECK (owner_id <> sender_id)
+  CHECK (owner_id <> sender_id),
+  FOREIGN KEY (clip_id, owner_id)
+    REFERENCES private_media.view_once_clips(clip_id, owner_id) ON DELETE CASCADE
 );
 
 CREATE INDEX view_once_replies_clip_created_idx
