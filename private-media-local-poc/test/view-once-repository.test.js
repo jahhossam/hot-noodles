@@ -206,6 +206,10 @@ test("upload sessions enforce owner scope and compare-and-set lifecycle transiti
     sessionId: session.id, ownerId: "owner-a", now: plus(7),
   });
   assert.equal(publishedClip.id, "asset-a");
+  assert.equal(publishedClip.objectKey, "private/view-once-processed/asset-a.mp4");
+  assert.equal(publishedClip.coverObjectKey, "private/view-once-posters/asset-a.jpg");
+  assert.equal(publishedClip.byteSize, 900);
+  assert.equal(publishedClip.sha256, "b".repeat(64));
   assert.equal((await repository.getUploadSessionByAssetId({ assetId: "asset-a", ownerId: "owner-a" })).state, "published");
 });
 
