@@ -1619,6 +1619,7 @@ async function handle(request, response) {
           return sendJson(response, 200, {
             sessionId: session.id, state: session.state,
             assetId: session.assetId, lifecycleState,
+            processingQueued: session.product === "view_once" && process.env.ACCESS_REPOSITORY === "postgres",
           });
         }
 
@@ -1720,6 +1721,7 @@ async function handle(request, response) {
             return sendJson(response, 201, {
               sessionId: session.id, state: "finalized", assetId,
               lifecycleState: asset.lifecycleState, byteSize: asset.byteSize,
+              processingQueued: true,
               coverSelected: Boolean(coverPromoted),
               note: "Byte integrity verified. Media probing and transcoding remain separate worker responsibilities.",
             });
@@ -1786,6 +1788,7 @@ async function handle(request, response) {
           state: session.state,
           assetId,
           lifecycleState: asset.lifecycleState,
+          processingQueued: false,
           byteSize: asset.byteSize,
           sha256: asset.sha256,
           note: "Byte integrity only. Media probing, transcoding, thumbnails, moderation and publishing are not performed.",
