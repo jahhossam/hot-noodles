@@ -1253,6 +1253,8 @@ async function handle(request, response) {
         if (!metadata) failures.push("storage_object_missing");
         if (!Number.isSafeInteger(asset.byteSize) || asset.byteSize < 1 || asset.byteSize > MAX_UPLOAD_BYTES) failures.push("byte_size_out_of_bounds");
         if (metadata && metadata.size !== asset.byteSize) failures.push("stored_size_mismatch");
+        if (asset.product === "view_once" && metadata?.contentType &&
+            metadata.contentType !== asset.contentType) failures.push("stored_content_type_mismatch");
         const viewOnceDurationMs = asset.durationMs || asset.durationSeconds * 1000;
         if ((asset.product === "view_once" &&
               (!Number.isInteger(viewOnceDurationMs) || viewOnceDurationMs < 1 || viewOnceDurationMs > 10_000)) ||
