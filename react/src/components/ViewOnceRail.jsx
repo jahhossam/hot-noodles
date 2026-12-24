@@ -473,10 +473,11 @@ export default function ViewOnceRail({ userId, profile, enabled = true }) {
   const handleCloseViewer = useCallback(() => setActiveStatus(null), [])
   const handleConsumed = useCallback(async () => { await refreshRail() }, [refreshRail])
 
-  if (!enabled || (!orderedStatuses.length && !loading && !error)) return null
+  if (!enabled || (!orderedStatuses.length && !loading && !error && !activeStatus && !ownerStatus)) return null
 
   return (
     <>
+      {(orderedStatuses.length > 0 || loading || error) && (
       <aside className="hn-view-once-rail" aria-label="View Once statuses" data-no-page-swipe onWheel={event => event.stopPropagation()}>
         {orderedStatuses.map(status => {
           const own = status.ownerId === userId
@@ -499,6 +500,7 @@ export default function ViewOnceRail({ userId, profile, enabled = true }) {
         {loading && !orderedStatuses.length && <span className="hn-view-once-rail-loading" aria-label="Loading statuses" />}
         {error && <span className="hn-view-once-rail-error" role="status">!</span>}
       </aside>
+      )}
 
       {activeStatus && (
         <ViewOnceViewer
