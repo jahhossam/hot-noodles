@@ -1,6 +1,6 @@
 # View Once processing worker — queue foundation
 
-**Status:** queue primitives only; not connected to uploads or production media processing.
+**Status:** durable queue plus a dependency-injected worker orchestration layer; production database and Storage adapters are still not connected.
 
 ## Durable job lifecycle
 
@@ -17,6 +17,19 @@ The queue migration adds one idempotent processing job per upload session. The t
 
 A separate `private_media_worker` NOLOGIN role is created. Provision a distinct backend-only login in the deployment environment and grant it this role; do not reuse the gateway's credentials or Supabase service-role key. The worker role can only select/update queue rows under RLS. The gateway role can only insert queue rows. This reference SQL must be reviewed against the exact hosted Supabase roles and deployed by a database owner; it is not auto-applied.
 
+## Worker orchestration added
+
+`src/view-once-processing-worker.js` implements one-job orchestration with injected adapters. It reloads authoritative metadata by upload-session ID, validates session state/expiry/object-key prefix/expected size/hash, downloads the quarantine object to a private temporary directory, verifies its actual SHA-256, invokes the isolated media processor, independently verifies the rendition/poster sizes and hashes, uploads to deterministic private keys, and calls one atomic completion method.
+
+The completion adapter contract is intentionally strict: `completeValidatedJob()` must in one PostgreSQL transaction verify the current unexpired job lease token, persist the rendition and poster metadata, transition the upload session from `finalized` to `validated`, and mark the job `completed`. A separate queue completion call is not safe because a lease could expire between session validation and job completion. If the fence fails, uploaded outputs remain private and a retry can reconcile them by deterministic key.
+
+The worker heartbeats during processing, stops before further writes when the lease is lost, uses normalized error codes only, and removes its temporary work directory. Unit tests use synthetic bytes and fake adapters only.
+
 ## Not yet implemented
 
-This commit does not start a worker process, download quarantine media, invoke FFmpeg, scan malware, upload renditions, or change upload-session states. Those steps require a separately isolated container/runtime with CPU, memory, disk, wall-clock, process-count and output-size limits, pinned patched FFmpeg, read-only input mount, non-root UID, no network egress except narrowly scoped Storage access, and cleanup on termination. A worker must only transition an upload to `validated` after all checks pass; failures stay private and cannot be published.
+- Production PostgreSQL methods for authoritative input loading and atomic fenced completion.
+- Supabase Storage adapter using a dedicated custom JWT role with exact-object RLS claims; do not use the service-role key for this worker.
+- Malware/parser-risk screening and moderation/rights workflows. FFmpeg technical validation does not prove consent, copyright ownership or legality.
+- Actual worker process startup or deployment.
+
+The runtime must be a separate container with CPU, memory, disk, wall-clock, process-count and output-size limits, pinned patched FFmpeg/FFprobe, non-root UID, read-only source input, no network egress except the narrowly scoped Storage API, and termination cleanup. Until the missing adapters and runtime controls exist, this orchestration is testable code but cannot process production uploads.
