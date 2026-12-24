@@ -559,20 +559,8 @@ test('owner can upload a short MP4 View Once clip into the private processing qu
   const publish = page.getByRole('button', { name: 'Publish clip' })
   await expect(publish).toBeEnabled()
   await publish.click()
-  try {
-    await expect.poll(async () => {
-      const success = await page.locator('.hn-view-once-manager-success').textContent().catch(() => null)
-      const error = await page.locator('.hn-view-once-manager-error').textContent().catch(() => null)
-      return success || error || 'pending'
-    }, { timeout: 45000 }).not.toBe('pending')
-  } catch {
-    const managerState = await page.getByRole('dialog', { name: 'Your View Once' }).innerText().catch(() => 'dialog unmounted')
-    const publishState = await page.getByRole('button', { name: /Publish clip|Preparing|Uploading|Verifying|Finalizing/ }).innerText().catch(() => 'publish button unavailable')
-    throw new Error('View Once upload did not finish. Manager: ' + managerState + ' | Action: ' + publishState)
-  }
-  const uploadError = await page.locator('.hn-view-once-manager-error').textContent().catch(() => null)
-  expect(uploadError, uploadError || 'View Once upload should complete and enter the private processing queue').toBeNull()
-  const successMessage = await page.locator('.hn-view-once-manager-success').textContent().catch(() => null)
-  expect(successMessage).toContain('safely uploaded')
-  expect(successMessage).toContain('processing and approval are complete')
+  const manager = page.getByRole('dialog', { name: 'Your View Once' })
+  await expect(manager).toContainText(/Your clip is safely uploaded/, { timeout: 45000 })
+  await expect(page.locator('.hn-view-once-manager-error')).toHaveCount(0)
+  await expect(manager).toContainText('processing and approval are complete')
 })
