@@ -32,6 +32,15 @@ async function storageRequest(url, method, file, headers = {}, signal) {
   })
 }
 
+function validateTusLocation(location, endpoint) {
+  const base = new URL(endpoint)
+  const target = new URL(location, base)
+  if (target.origin !== base.origin || !target.pathname.startsWith(base.pathname + '/')) {
+    throw new Error('Supabase returned an unsafe resumable upload location.')
+  }
+  return target.toString()
+}
+
 async function createTusUpload(upload, file, signal) {
   const metadata = [
     ['bucketName', upload.bucketName],
@@ -49,7 +58,7 @@ async function createTusUpload(upload, file, signal) {
   }
   const location = response.headers.get('Location')
   if (!location) throw new Error('Supabase did not return a resumable upload location.')
-  return new URL(location, upload.tusEndpoint).toString()
+  return validateTusLocation(location, upload.tusEndpoint)
 }
 
 async function readTusOffset(uploadUrl, signal, expectedLength) {
@@ -77,6 +86,7 @@ async function uploadTus(upload, file, onProgress, signal) {
   try { uploadUrl = window.localStorage.getItem(resumeKey) } catch {}
   if (uploadUrl) {
     try {
+      uploadUrl = validateTusLocation(uploadUrl, upload.tusEndpoint)
       const offset = await readTusOffset(uploadUrl, signal, file.size)
       if (offset > file.size) throw new Error('The saved upload belongs to a different file.')
       onProgress?.(offset, file.size)
