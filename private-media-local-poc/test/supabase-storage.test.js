@@ -68,3 +68,13 @@ test("typed staging upload and ambiguous Storage move recover from the destinati
   assert.deepEqual(await storage.readRange(destinationKey, 0, bytes.length - 1), bytes);
   assert.equal(await storage.getObjectMetadata(sourceKey), null);
 });
+
+test("Supabase Storage deletion is idempotent when an object is already absent", async () => {
+  const storage = new SupabaseStorageAdapter({
+    supabaseUrl: "https://storage.example.test",
+    secretKey: "test-secret",
+    bucket: "private-media",
+    fetchImpl: async () => new Response("Object not found", { status: 400 }),
+  });
+  await assert.doesNotReject(() => storage.deleteObject("staging/view-once/already-moved.mp4"));
+});
