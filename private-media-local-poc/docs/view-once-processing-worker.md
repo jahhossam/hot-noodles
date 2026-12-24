@@ -18,7 +18,7 @@ The queue migration adds one idempotent processing job per upload session. The t
 The database worker and Storage worker identities must be separate:
 
 - `private_media_worker` is the PostgreSQL `NOLOGIN NOINHERIT NOBYPASSRLS` role. Provision a distinct backend-only database login and grant it this role. It can claim and update queue rows; the processed-state migration grants only the exact upload-session columns needed for source metadata reads and the one-way `finalized → processed` transition. It must not inherit gateway credentials.
-- Supabase Storage uses a separate custom JWT role, provisionally `private_media_storage_worker`. Supabase documents custom Storage roles by granting the role to `authenticator` and granting `anon` to the custom role. The adapter requests a short-lived JWT from an injected token provider for each operation and exact object key. Required claims are `role=private_media_storage_worker`, `storage_operation=select|insert`, `storage_bucket`, and `storage_object_key`; the issuer must sign using the project's supported JWT signing key and keep that key server-side. The reference SQL grants only SELECT/INSERT and uses those claims to restrict each token to one object. The adapter has no list, delete, update, upsert, signed-URL, or service-role path.
+- Supabase Storage uses a separate custom JWT role, provisionally `private_media_storage_worker`. Supabase documents custom Storage roles by granting the role to `authenticator` and granting `anon` to the custom role. The adapter is now composed with `createViewOnceStorageTokenIssuer()`. It supports an imported ES256 P-256 private JWK (preferred) and an explicitly configured legacy HS256 secret for projects that have not migrated. It mints at most 60-second tokens with `role=private_media_storage_worker`, a dedicated service subject UUID, `storage_operation=select|insert`, `storage_bucket`, and one exact `storage_object_key`. It allows reads only under the configured quarantine/rendition/poster prefixes and inserts only under rendition/poster prefixes. The issuer rejects bucket mismatches, traversal, other operations, and longer expiries. Never use the Supabase service-role/secret API key as a JWT signing secret. The reference SQL grants only SELECT/INSERT and uses those claims to restrict each token to one object. The adapter has no list, delete, update, upsert, signed-URL, or service-role path.
 - Do not use signed URLs for worker transfers: Storage documents that signed URLs bypass the object policy after creation. Use authenticated requests with the narrowly scoped custom role instead.
 
 References: [Supabase custom Storage roles](https://supabase.com/docs/guides/storage/schema/custom-roles), [Storage access control](https://supabase.com/docs/guides/storage/security/access-control), and [operation-aware Storage helpers](https://supabase.com/docs/guides/storage/schema/helper-functions).
@@ -39,12 +39,23 @@ The worker heartbeats during processing, stops before further writes when the le
 
 ## Storage adapter added
 
-`src/supabase-view-once-storage.js` uses authenticated Storage HTTP requests with a publishable API key and injected per-operation token provider. Downloads stream to private temporary files with a hard byte cap. Uploads are create-only (`x-upsert: false`); retries first compare the existing object's full byte count and SHA-256, and refuse to overwrite a conflicting object. The adapter does not expose listing or deletion.
+`src/supabase-view-once-storage.js` exposes `createConfiguredSupabaseViewOnceStorage()` to compose the authenticated Storage HTTP adapter with the server-side token issuer. It uses the publishable API key and per-operation, per-object JWTs. Downloads stream to private temporary files with a hard byte cap. Uploads are create-only (`x-upsert: false`); retries first compare the existing object's full byte count and SHA-256, and refuse to overwrite a conflicting object. The adapter does not expose listing or deletion.
 
 `sql/view_once_storage_worker.sql` is a reference-only hosted Supabase SQL script. It creates the custom role and exact-object SELECT/INSERT policies. Review the project's role grants and signing-key configuration before applying it; the local PostgreSQL CI database does not emulate the hosted Storage API/RLS environment.
 
+## Required private runtime configuration
+
+Set these only in the isolated worker's server-side secret/configuration store; never in React/Vite `VITE_*` variables or committed files:
+
+- `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_STORAGE_BUCKET`.
+- `SUPABASE_STORAGE_WORKER_SUBJECT`: dedicated UUID service subject.
+- `SUPABASE_STORAGE_WORKER_SIGNING_JWK`: imported ES256 P-256 private JWK JSON, including `kid` and private `d`; this private key must be generated/imported by the project owner and stored only in the worker secret manager. The issuer also supports `SUPABASE_LEGACY_JWT_SECRET` only for a project still using its legacy HS256 JWT secret; do not configure both.
+- `VIEW_ONCE_QUARANTINE_PREFIX`, `VIEW_ONCE_RENDITION_PREFIX`, `VIEW_ONCE_POSTER_PREFIX`: three distinct, normalized object-key prefixes.
+
+Supabase's current signing-key guidance recommends asymmetric signing keys and explains that private keys imported into the project cannot later be extracted. The worker must retain its own private key copy in a secret manager. A publishable API key belongs in `apikey`; the custom JWT belongs in `Authorization`. The legacy secret is not the `sb_secret_...` API key.
+
 ## Not yet implemented
-- The production JWT token issuer and hosted Supabase Storage RLS integration test. Do not put signing secrets in source control or reuse a service-role key.
+- Hosted Supabase Storage RLS integration test using the actual project's configured role, bucket and signing key. Do not put signing secrets in source control or reuse a service-role key.
 - Malware/parser-risk screening and moderation/rights workflows. FFmpeg technical validation does not prove consent, copyright ownership or legality; the worker's `processed` state must not be treated as publishable.
 - Actual worker process startup or deployment.
 

@@ -3,6 +3,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { stat, unlink } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { createViewOnceStorageTokenIssuer } from "./view-once-storage-token-issuer.js";
 
 const SHA256 = /^[a-f0-9]{64}$/i;
 const MAX_EXISTING_OBJECT_BYTES = 50 * 1024 * 1024;
@@ -132,4 +133,17 @@ export function createSupabaseViewOnceStorage({
       throw storageError(response.status);
     },
   };
+}
+
+
+/** Compose the production HTTP adapter with its server-side, exact-object JWT issuer. */
+export function createConfiguredSupabaseViewOnceStorage({
+  projectUrl = process.env.SUPABASE_URL,
+  bucketId = process.env.SUPABASE_STORAGE_BUCKET,
+  publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY,
+  tokenIssuerOptions = {},
+  fetchImpl = fetch,
+} = {}) {
+  const tokenProvider = createViewOnceStorageTokenIssuer({ bucketId, ...tokenIssuerOptions });
+  return createSupabaseViewOnceStorage({ projectUrl, bucketId, publishableKey, tokenProvider, fetchImpl });
 }
