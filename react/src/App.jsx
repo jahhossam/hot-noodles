@@ -13,6 +13,7 @@ import CommunityFeedPage from './pages/CommunityFeedPage'
 import MemberProfileModal from './components/MemberProfileModal'
 import PostComposerModal from './components/PostComposerModal'
 import ProfileSettingsModal from './components/ProfileSettingsModal'
+import ViewOnceRail from './components/ViewOnceRail'
 import SettingsPage from './pages/SettingsPage'
 
 export default function App() {
@@ -200,6 +201,7 @@ export default function App() {
             : <>
                 {freshnessNotice && <div className="hn-freshness-notice"><span>New activity may be available.</span><button type="button" onClick={handleRefreshCommunity}>Refresh feed</button></div>}
                 <CommunitySectionHeader view={view} loading={loading} onRefresh={handleRefreshCommunity} />
+                <ViewOnceRail userId={user.id} profile={profile} enabled={VIEWS.some(item => item.id === view)} />
                 <ErrorBanner message={error} onDismiss={() => setError('')} />
                 {view === 'discover'
                   ? <DiscoverPage people={people} posts={posts} followingIds={followingIds} search={search} onSearchChange={setSearch} onToggleFollow={toggleFollow} onOpenProfile={handleOpenProfile} userId={user.id} likedIds={likedIds} savedIds={savedIds} onToggleLike={toggleLike} onToggleSave={toggleSave} onBoost={boostPost} onCommentCountChange={updateCommentCount} onEditCaption={editCaption} onEditBoostTarget={editBoostTarget} onDeletePost={deletePost} loading={loading} hasNextPage={hasNextPage} loadingMore={isFetchingNextPage} loadMoreError={isFetchNextPageError} onLoadMore={handleLoadMore} onRetryLoadMore={handleRetryLoadMore} />
