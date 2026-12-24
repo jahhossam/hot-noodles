@@ -282,7 +282,7 @@ test("download grants remain separate and are revoked when the creator disables 
   assert.equal(revoked.response.status, 410);
 });
 
-test("View Once gateway uses an exclusive lease, supports Range, and rejects client-forged completion", async () => {
+test("View Once gateway uses a scoped lease and enforces server-timed completion", async () => {
   const beforeClaim = await request("/media/view-once/clip-a", { actor: "member-1" });
   assert.equal(beforeClaim.response.status, 401);
 
@@ -307,10 +307,10 @@ test("View Once gateway uses an exclusive lease, supports Range, and rejects cli
   assert.equal(media.response.status, 206);
   assert.equal(media.data.length, 10);
 
-  const forgedCompletion = await request("/api/view-once/clip-a/complete", {
-    actor: "member-1", method: "POST",
+  const earlyCompletion = await request("/api/view-once/clip-a/complete", {
+    actor: "member-1", method: "POST", cookie: viewOnceCookie,
   });
-  assert.equal(forgedCompletion.response.status, 403);
+  assert.equal(earlyCompletion.response.status, 409);
 
   const stillAvailable = await request("/media/view-once/clip-a", { cookie: viewOnceCookie });
   assert.equal(stillAvailable.response.status, 200);
