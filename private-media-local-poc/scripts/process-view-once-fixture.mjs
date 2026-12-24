@@ -60,7 +60,7 @@ function run(command, args, { timeoutMs = PROCESS_TIMEOUT_MS, signal } = {}) {
 async function probe(file, { signal } = {}) {
   const result = await run("ffprobe", [
     "-v", "error", "-show_format", "-show_streams", "-of", "json", file,
-  ]);
+  ], { signal });
   try { return JSON.parse(result.stdout); }
   catch { throw new Error("FFprobe returned invalid structured output."); }
 }
@@ -118,7 +118,7 @@ export async function processViewOnce(inputPath, outputDirectory, { signal } = {
     "-c:a", "aac", "-b:a", "96k", "-ac", "2", "-ar", "48000",
     "-map_metadata", "-1", "-map_chapters", "-1", "-movflags", "+faststart",
     outputPath,
-  ]);
+  ], { signal });
 
   const outputProbe = await probe(outputPath, { signal });
   const outputFacts = validateSource(outputProbe);
@@ -135,7 +135,7 @@ export async function processViewOnce(inputPath, outputDirectory, { signal } = {
     "-nostdin", "-hide_banner", "-v", "error", "-y", "-ss", "0.5", "-i", outputPath,
     "-frames:v", "1", "-vf", "scale=w='min(720,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease",
     "-map_metadata", "-1", "-q:v", "3", posterPath,
-  ]);
+  ], { signal });
   const posterProbe = await probe(posterPath, { signal });
   if (!posterProbe.streams?.some(stream => stream.codec_type === "video")) {
     throw new Error("Generated poster failed image verification.");
