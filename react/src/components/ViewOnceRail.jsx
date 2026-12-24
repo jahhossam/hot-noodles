@@ -430,7 +430,7 @@ export default function ViewOnceRail({ userId, profile, enabled = true }) {
       if (profileError) throw profileError
       const map = Object.fromEntries((data || []).map(item => [item.id, item]))
       if (profile?.id) map[profile.id] = { ...map[profile.id], ...profile }
-      setProfiles(map)
+      setProfiles(current => ({ ...current, ...map }))
     } else {
       setProfiles({})
     }
