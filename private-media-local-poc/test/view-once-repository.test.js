@@ -127,12 +127,12 @@ test("expired reservations cannot send replies, but completed viewers retain pri
   const repository = await fixture();
   const expired = await repository.claimClip({
     viewerId: "viewer-a", clipId: "clip-a", leaseId: "expired-lease",
-    cookieTokenHash: "e".repeat(64), now: T0, leaseMs: 100,
+    cookieTokenHash: "e".repeat(64), now: T0, leaseMs: 1_000,
   });
   assert.ok(expired);
   assert.equal(await repository.sendPrivateReply({
     clipId: "clip-a", senderId: "viewer-a", replyId: "expired-reply",
-    text: "Too late", now: plus(101),
+    text: "Too late", now: plus(1_001),
   }), null);
 
   const completed = await repository.claimClip({
