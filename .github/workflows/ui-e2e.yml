@@ -50,6 +50,7 @@ jobs:
         run: node --test
         working-directory: private-media-local-poc
       - name: Install PostgreSQL client and gateway driver
+        id: install-postgres-driver
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client
@@ -61,6 +62,7 @@ jobs:
         env:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/private_media_test
       - name: Seed synthetic View Once records
+        id: seed-e2e
         run: node scripts/seed-react-postgres-e2e.mjs
         working-directory: private-media-local-poc
         env:
@@ -78,7 +80,7 @@ jobs:
         env:
           CI: true
       - name: Clean up isolated React E2E Storage objects
-        if: always()
+        if: always() && steps.install-postgres-driver.outcome == 'success'
         run: node scripts/cleanup-react-postgres-e2e.mjs
         working-directory: private-media-local-poc
         env:

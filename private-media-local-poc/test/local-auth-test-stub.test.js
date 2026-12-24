@@ -21,7 +21,7 @@ test("local test bearer tokens resolve only to their configured identities", asy
 });
 
 test("local Auth test adapter refuses production and incomplete identities", () => {
-  assert.throws(() => createLocalAuthTestVerifier({ ...config, nodeEnv: "production" }), /forbidden in production/);
+  assert.throws(() => createLocalAuthTestVerifier({ ...config, nodeEnv: "production" }), /only allowed when NODE_ENV=test/);
   assert.throws(() => createLocalAuthTestVerifier({ ...config, viewerToken: "short" }), /24-character token/);
   assert.throws(() => createLocalAuthTestVerifier({ ...config, secondViewerId: "member-1" }), /must be unique/);
 });
