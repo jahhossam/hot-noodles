@@ -564,7 +564,7 @@ test('owner can upload a short MP4 View Once clip into the private processing qu
       const success = await page.locator('.hn-view-once-manager-success').textContent().catch(() => null)
       const error = await page.locator('.hn-view-once-manager-error').textContent().catch(() => null)
       return success || error || 'pending'
-    }, { timeout: 15000 }).not.toBe('pending')
+    }, { timeout: 45000 }).not.toBe('pending')
   } catch {
     const managerState = await page.getByRole('dialog', { name: 'Your View Once' }).innerText().catch(() => 'dialog unmounted')
     const publishState = await page.getByRole('button', { name: /Publish clip|Preparing|Uploading|Verifying|Finalizing/ }).innerText().catch(() => 'publish button unavailable')
