@@ -55,6 +55,32 @@ function claimFromRow(row) {
   } : null;
 }
 
+function uploadSessionFromRow(row) {
+  return row ? {
+    id: row.id,
+    assetId: row.asset_id,
+    ownerId: row.owner_id,
+    statusId: row.status_id,
+    expectedSize: Number(row.expected_size),
+    expectedSha256: row.expected_sha256,
+    durationMs: row.duration_ms,
+    contentType: row.content_type,
+    stagingObjectKey: row.staging_object_key,
+    coverStagingObjectKey: row.cover_staging_object_key,
+    finalObjectKey: row.final_object_key,
+    coverObjectKey: row.cover_object_key,
+    uploadedSize: row.uploaded_size == null ? null : Number(row.uploaded_size),
+    actualSha256: row.actual_sha256,
+    state: row.state,
+    publishedClipId: row.published_clip_id,
+    createdAt: iso(row.created_at),
+    expiresAt: iso(row.expires_at),
+    finalizedAt: iso(row.finalized_at),
+    publishedAt: iso(row.published_at),
+    updatedAt: iso(row.updated_at),
+  } : null;
+}
+
 function replyFromRow(row) {
   return row ? {
     id: row.id,
@@ -127,6 +153,105 @@ export class PostgresViewOnceRepository {
         [statusId, ownerId, instant.toISOString()],
       );
       return statusFromRow(inserted.rows[0]);
+    });
+  }
+
+  async createUploadSession({
+    sessionId, assetId, ownerId, statusId, expectedSize, expectedSha256,
+    durationMs, contentType = "video/mp4", stagingObjectKey, now, expiresAt,
+  }) {
+    validateObjectKey(stagingObjectKey);
+    const created = new Date(now);
+    const expires = new Date(expiresAt);
+    if (!sessionId || !assetId || !ownerId || !statusId ||
+        !Number.isSafeInteger(expectedSize) || expectedSize < 1 || expectedSize > 50 * 1024 * 1024 ||
+        !/^[a-f0-9]{64}$/i.test(expectedSha256 || "") ||
+        !Number.isInteger(durationMs) || durationMs < 1 || durationMs > 10_000 ||
+        contentType !== "video/mp4" || !Number.isFinite(created.getTime()) ||
+        !Number.isFinite(expires.getTime()) || expires <= created) {
+      throw new Error("View Once upload session metadata is invalid.");
+    }
+    return this.#transaction(async client => {
+      const status = await client.query(
+        `SELECT id, owner_id, state FROM private_media.view_once_statuses
+         WHERE id = $1 FOR UPDATE`,
+        [statusId],
+      );
+      if (!status.rows[0] || status.rows[0].owner_id !== ownerId || status.rows[0].state !== "active") return null;
+      const inserted = await client.query(
+        `INSERT INTO private_media.view_once_upload_sessions
+          (id, asset_id, owner_id, status_id, expected_size, expected_sha256, duration_ms,
+           content_type, staging_object_key, state, created_at, expires_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'created',$10,$11,$10)
+         RETURNING *`,
+        [sessionId, assetId, ownerId, statusId, expectedSize, expectedSha256.toLowerCase(),
+          durationMs, contentType, stagingObjectKey, created.toISOString(), expires.toISOString()],
+      );
+      return uploadSessionFromRow(inserted.rows[0]);
+    });
+  }
+
+  async getUploadSession({ sessionId, ownerId }) {
+    return this.#transaction(async client => {
+      const result = await client.query(
+        `SELECT * FROM private_media.view_once_upload_sessions
+         WHERE id = $1 AND ($2::uuid IS NULL OR owner_id = $2)`,
+        [sessionId, ownerId || null],
+      );
+      return uploadSessionFromRow(result.rows[0]);
+    });
+  }
+
+  async getUploadSessionByAssetId({ assetId, ownerId }) {
+    return this.#transaction(async client => {
+      const result = await client.query(
+        `SELECT * FROM private_media.view_once_upload_sessions
+         WHERE asset_id = $1 AND ($2::uuid IS NULL OR owner_id = $2)`,
+        [assetId, ownerId || null],
+      );
+      return uploadSessionFromRow(result.rows[0]);
+    });
+  }
+
+  async transitionUploadSession({ sessionId, ownerId, fromState, toState, patch = {}, now }) {
+    const transitions = {
+      created: ["receiving", "cancelled", "expired", "rejected"],
+      receiving: ["created", "uploaded", "rejected"],
+      uploaded: ["finalized", "expired", "rejected"],
+      finalized: ["published", "rejected"],
+    };
+    if (!transitions[fromState]?.includes(toState)) return null;
+    const columns = {
+      uploadedSize: "uploaded_size",
+      actualSha256: "actual_sha256",
+      coverStagingObjectKey: "cover_staging_object_key",
+      finalObjectKey: "final_object_key",
+      coverObjectKey: "cover_object_key",
+      finalizedAt: "finalized_at",
+      publishedClipId: "published_clip_id",
+      publishedAt: "published_at",
+    };
+    const entries = Object.entries(patch);
+    if (entries.some(([key]) => !Object.hasOwn(columns, key))) {
+      throw new Error("Upload session patch contains an unsupported field.");
+    }
+    const instant = new Date(now);
+    if (!Number.isFinite(instant.getTime())) throw new Error("A valid upload session timestamp is required.");
+    return this.#transaction(async client => {
+      const values = [sessionId, ownerId, fromState, toState, instant.toISOString()];
+      const assignments = ["state = $4", "updated_at = $5"];
+      for (const [key, value] of entries) {
+        values.push(value);
+        assignments.push(columns[key] + " = $" + values.length);
+      }
+      const result = await client.query(
+        `UPDATE private_media.view_once_upload_sessions
+         SET ${assignments.join(", ")}
+         WHERE id = $1 AND owner_id = $2 AND state = $3
+         RETURNING *`,
+        values,
+      );
+      return uploadSessionFromRow(result.rows[0]);
     });
   }
 
