@@ -49,12 +49,11 @@ export class PostgresViewOnceJobQueue {
       `INSERT INTO private_media.view_once_processing_jobs
         (id, upload_session_id, state, attempts, available_at, created_at, updated_at)
        VALUES ($1, $2, 'queued', 0, $3, $3, $3)
-       ON CONFLICT (upload_session_id) DO UPDATE
-         SET upload_session_id = EXCLUDED.upload_session_id
+       ON CONFLICT (upload_session_id) DO NOTHING
        RETURNING id, upload_session_id, state, attempts, available_at`,
       [jobId, uploadSessionId, instant],
     );
-    return result.rows[0];
+    return result.rows[0] || { duplicate: true, upload_session_id: uploadSessionId };
   }
 
   async claimNext({ workerId, now, leaseMs = 90_000 }) {
@@ -66,10 +65,17 @@ export class PostgresViewOnceJobQueue {
     const leaseToken = randomUUID();
     return this.#transaction(async client => {
       const result = await client.query(
-        `WITH candidate AS (
+        `WITH exhausted AS (
+           UPDATE private_media.view_once_processing_jobs
+           SET state = 'dead', lease_token = NULL, leased_until = NULL,
+               last_error_code = COALESCE(last_error_code, 'lease_exhausted'), updated_at = $1
+           WHERE state = 'processing' AND leased_until <= $1 AND attempts >= max_attempts
+           RETURNING id
+         ), candidate AS (
            SELECT id FROM private_media.view_once_processing_jobs
-           WHERE (state = 'queued' AND available_at <= $1)
-              OR (state = 'processing' AND leased_until <= $1)
+           WHERE attempts < max_attempts AND
+             ((state = 'queued' AND available_at <= $1)
+              OR (state = 'processing' AND leased_until <= $1))
            ORDER BY available_at, created_at
            FOR UPDATE SKIP LOCKED LIMIT 1
          )

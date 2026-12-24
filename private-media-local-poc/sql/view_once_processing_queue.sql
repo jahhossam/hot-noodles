@@ -9,6 +9,7 @@ BEGIN
 END
 $roles$;
 ALTER ROLE private_media_worker NOLOGIN NOINHERIT NOBYPASSRLS;
+GRANT USAGE ON SCHEMA private_media TO private_media_worker;
 
 CREATE TABLE IF NOT EXISTS private_media.view_once_processing_jobs (
   id uuid PRIMARY KEY,
