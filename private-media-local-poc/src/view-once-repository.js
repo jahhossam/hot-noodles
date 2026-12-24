@@ -14,6 +14,7 @@ export class InMemoryViewOnceRepository {
   #clips = new Map();
   #claims = new Map();
   #replies = new Map();
+  #uploadSessions = new Map();
   #tail = Promise.resolve();
 
   #exclusive(operation) {
@@ -251,6 +252,84 @@ export class InMemoryViewOnceRepository {
       };
       this.#replies.set(replyId, reply);
       return clone(reply);
+    });
+  }
+
+  async createUploadSession({
+    sessionId, assetId, ownerId, statusId, expectedSize, expectedSha256,
+    durationMs, contentType = "video/mp4", stagingObjectKey, now, expiresAt,
+  }) {
+    return this.#exclusive(() => {
+      const status = this.#statuses.get(statusId);
+      const created = new Date(now).getTime();
+      const expires = new Date(expiresAt).getTime();
+      if (!status || status.ownerId !== ownerId || status.state !== "active" ||
+          !sessionId || this.#uploadSessions.has(sessionId) || !assetId ||
+          !Number.isSafeInteger(expectedSize) || expectedSize < 1 || expectedSize > 50 * 1024 * 1024 ||
+          !/^[a-f0-9]{64}$/.test(expectedSha256 || "") ||
+          !Number.isInteger(durationMs) || durationMs < 1 || durationMs > MAX_CLIP_DURATION_MS ||
+          contentType !== "video/mp4" || !stagingObjectKey || stagingObjectKey.startsWith("/") ||
+          stagingObjectKey.split("/").some(part => !part || part === "." || part === "..") ||
+          !Number.isFinite(created) || !Number.isFinite(expires) || expires <= created) {
+        throw new Error("View Once upload session metadata is invalid.");
+      }
+      const session = {
+        id: sessionId, assetId, ownerId, statusId, expectedSize,
+        expectedSha256: expectedSha256.toLowerCase(), durationMs, contentType,
+        stagingObjectKey, coverStagingObjectKey: null, finalObjectKey: null,
+        coverObjectKey: null, uploadedSize: null, actualSha256: null,
+        state: "created", publishedClipId: null,
+        createdAt: new Date(created).toISOString(), expiresAt: new Date(expires).toISOString(),
+        finalizedAt: null, publishedAt: null, updatedAt: new Date(created).toISOString(),
+      };
+      this.#uploadSessions.set(sessionId, session);
+      return clone(session);
+    });
+  }
+
+  async getUploadSession({ sessionId, ownerId }) {
+    const session = this.#uploadSessions.get(sessionId);
+    return session && (!ownerId || session.ownerId === ownerId) ? clone(session) : null;
+  }
+
+  async getUploadSessionByAssetId({ assetId, ownerId }) {
+    const session = [...this.#uploadSessions.values()].find(item =>
+      item.assetId === assetId && (!ownerId || item.ownerId === ownerId));
+    return clone(session || null);
+  }
+
+  async transitionUploadSession({ sessionId, ownerId, fromState, toState, patch = {}, now }) {
+    return this.#exclusive(() => {
+      const session = this.#uploadSessions.get(sessionId);
+      const transitions = {
+        created: ["receiving", "cancelled", "expired", "rejected"],
+        receiving: ["created", "uploaded", "rejected"],
+        uploaded: ["finalized", "expired", "rejected"],
+        finalized: ["published", "rejected"],
+      };
+      if (!session || session.ownerId !== ownerId || session.state !== fromState ||
+          !transitions[fromState]?.includes(toState)) return null;
+      const allowedPatch = new Set([
+        "uploadedSize", "actualSha256", "coverStagingObjectKey", "finalObjectKey",
+        "coverObjectKey", "finalizedAt", "publishedClipId", "publishedAt",
+      ]);
+      for (const key of Object.keys(patch)) {
+        if (!allowedPatch.has(key)) throw new Error("Upload session patch contains an unsupported field.");
+      }
+      const next = { ...session, ...patch, state: toState, updatedAt: new Date(now).toISOString() };
+      if (toState === "uploaded" &&
+          (next.uploadedSize !== session.expectedSize || next.actualSha256 !== session.expectedSha256)) {
+        throw new Error("Uploaded View Once bytes must match the expected size and checksum.");
+      }
+      if (toState === "finalized" && (!next.finalObjectKey || !next.finalizedAt)) {
+        throw new Error("Finalized upload sessions require a final object key and timestamp.");
+      }
+      if (toState === "published" &&
+          (next.publishedClipId !== session.assetId || !next.publishedAt)) {
+        throw new Error("Published upload sessions must point to their durable clip.");
+      }
+      this.#uploadSessions.set(sessionId, next);
+      return clone(next);
     });
   }
 
