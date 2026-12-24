@@ -68,13 +68,13 @@ export function createSupabaseViewOnceStorage({
     });
   }
 
-  async function verifyExisting(key, expectedSize, expectedSha256) {
+  async function verifyExisting(key, expectedSize, expectedSha256, maxBytes) {
     const response = await request("select", key, { method: "GET" });
     if (!response.ok) {
       if (response.status === 404) return false;
       throw storageError(response.status);
     }
-    const digest = digestStream(MAX_EXISTING_OBJECT_BYTES);
+    const digest = digestStream(maxBytes);
     await pipeline(Readable.fromWeb(response.body), digest);
     const facts = digest.facts();
     if (facts.size !== expectedSize || facts.sha256 !== expectedSha256.toLowerCase()) {
@@ -103,7 +103,7 @@ export function createSupabaseViewOnceStorage({
           !SHA256.test(expectedSha256 || "") || !["video/mp4", "image/jpeg"].includes(contentType)) {
         throw Object.assign(new Error("Invalid deterministic Storage output metadata."), { code: "worker_storage_output_invalid" });
       }
-      const existing = await verifyExisting(key, expectedSize, expectedSha256);
+      const maxBytes = contentType === "image/jpeg" ? 2 * 1024 * 1024 : MAX_EXISTING_OBJECT_BYTES;\n      const existing = await verifyExisting(key, expectedSize, expectedSha256, maxBytes);
       if (existing) return { existing: true };
 
       const info = await stat(filePath);
@@ -123,7 +123,7 @@ export function createSupabaseViewOnceStorage({
       });
       if (response.ok) return { existing: false };
       if (response.status === 409) {
-        if (await verifyExisting(key, expectedSize, expectedSha256)) return { existing: true };
+        if (await verifyExisting(key, expectedSize, expectedSha256, maxBytes)) return { existing: true };
         throw Object.assign(new Error("Storage object conflict could not be reconciled."), { code: "storage_idempotency_conflict" });
       }
       throw storageError(response.status);
