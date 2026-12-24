@@ -268,7 +268,7 @@ export class InMemoryViewOnceRepository {
           !Number.isSafeInteger(expectedSize) || expectedSize < 1 || expectedSize > 50 * 1024 * 1024 ||
           !/^[a-f0-9]{64}$/.test(expectedSha256 || "") ||
           !Number.isInteger(durationMs) || durationMs < 1 || durationMs > MAX_CLIP_DURATION_MS ||
-          contentType !== "video/mp4" || !stagingObjectKey || stagingObjectKey.startsWith("/") ||
+          contentType !== "video/mp4" || !stagingObjectKey || !stagingObjectKey.startsWith("staging/view-once/") || stagingObjectKey.startsWith("/") ||
           stagingObjectKey.split("/").some(part => !part || part === "." || part === "..") ||
           !Number.isFinite(created) || !Number.isFinite(expires) || expires <= created) {
         throw new Error("View Once upload session metadata is invalid.");
@@ -315,10 +315,17 @@ export class InMemoryViewOnceRepository {
       ]);
       for (const [key, value] of Object.entries(patch)) {
         if (!allowedPatch.has(key)) throw new Error("Upload session patch contains an unsupported field.");
-        if (key.endsWith("ObjectKey") && value !== null &&
-            (typeof value !== "string" || !value || value.startsWith("/") ||
-              value.split("/").some(part => !part || part === "." || part === ".."))) {
-          throw new Error("Upload session object keys must be normalized relative paths.");
+        if (key.endsWith("ObjectKey") && value !== null) {
+          if (typeof value !== "string" || !value || value.startsWith("/") ||
+              value.split("/").some(part => !part || part === "." || part === "..")) {
+            throw new Error("Upload session object keys must be normalized relative paths.");
+          }
+          const prefix = key === "coverStagingObjectKey" ? "staging/view-once-covers/"
+            : key === "finalObjectKey" ? "private/view-once/"
+            : key === "coverObjectKey" ? "private/view-once-covers/" : null;
+          if (prefix && !value.startsWith(prefix)) {
+            throw new Error("Upload session object key does not use its dedicated private prefix.");
+          }
         }
       }
       const next = { ...session, ...patch, state: toState, updatedAt: new Date(now).toISOString() };
