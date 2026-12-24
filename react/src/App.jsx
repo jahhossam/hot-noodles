@@ -16,6 +16,7 @@ import ProfileSettingsModal from './components/ProfileSettingsModal'
 import SettingsPage from './pages/SettingsPage'
 import ViewOnceRail from './components/ViewOnceRail'
 import ViewOnceViewer from './components/ViewOnceViewer'
+import ViewOnceManager from './components/ViewOnceManager'
 
 export default function App() {
   const { user, profile, authReady, recoveryMode, clearRecoveryMode, signOut } = useAuth()
@@ -36,6 +37,7 @@ export default function App() {
   const [swipeDirection, setSwipeDirection] = useState('')
   const [freshnessNotice, setFreshnessNotice] = useState(false)
   const [viewOnceViewer, setViewOnceViewer] = useState(null)
+  const [viewOnceManager, setViewOnceManager] = useState(null)
   const [viewOnceRefreshKey, setViewOnceRefreshKey] = useState(0)
   const handleViewOnceError = useCallback(message => setError(message), [])
   const refreshViewOnce = useCallback(() => setViewOnceRefreshKey(value => value + 1), [])
@@ -182,6 +184,7 @@ export default function App() {
       setComposerOpen(false)
       setProfileSettingsOpen(false)
       setViewOnceViewer(null)
+      setViewOnceManager(null)
       setSearch('')
       setDebouncedSearch('')
       navigate('/feed', { replace: true })
@@ -203,6 +206,7 @@ export default function App() {
       profile={profile}
       refreshKey={viewOnceRefreshKey}
       onOpenViewer={setViewOnceViewer}
+      onOpenManager={setViewOnceManager}
       onError={handleViewOnceError}
     />}
     <div className="hn-app-frame">
@@ -227,5 +231,6 @@ export default function App() {
     {composerOpen && <PostComposerModal userId={user.id} onClose={() => setComposerOpen(false)} />}
     {profileSettingsOpen && <ProfileSettingsModal onClose={() => setProfileSettingsOpen(false)} />}
     {viewOnceViewer && <ViewOnceViewer status={viewOnceViewer} onClose={closeViewOnceViewer} onRefresh={refreshViewOnce} />}
+    {viewOnceManager && <ViewOnceManager status={viewOnceManager} onClose={() => setViewOnceManager(null)} onRefresh={refreshViewOnce} />}
   </div>
 }
