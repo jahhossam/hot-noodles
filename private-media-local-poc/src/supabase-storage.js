@@ -119,6 +119,10 @@ export class SupabaseStorageAdapter {
     }
   }
 
+  async getStagingMetadata(key) {
+    return this.getObjectMetadata(key);
+  }
+
   async getObjectMetadata(key) {
     const response = await this.#fetch(this.#url(key), {
       method: "HEAD",
