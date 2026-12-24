@@ -67,7 +67,7 @@ async function mockBackend(page, viewOnceState = {}) {
       return json(201, {
         claimId, state: 'reserved',
         leaseExpiresAt: new Date(Date.now() + 30_000).toISOString(),
-      }, { 'Set-Cookie': 'hn_view_once=mock-token-' + clipId + '; Path=/media/view-once/' + clipId + '; HttpOnly; SameSite=Lax; Max-Age=30' })
+      }, { 'Set-Cookie': 'hn_view_once_mock=mock-token-' + clipId + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=30' })
     }
     if (action === 'start' && method === 'POST') {
       viewOnceState.started.push(clipId)
@@ -81,7 +81,7 @@ async function mockBackend(page, viewOnceState = {}) {
         clipIds: (status.clipIds || []).filter(id => id !== clipId),
       })).filter(status => (status.clips || []).length)
       return json(200, { state: 'completed', completedAt: new Date().toISOString() }, {
-        'Set-Cookie': 'hn_view_once=; Path=/media/view-once/' + clipId + '; HttpOnly; SameSite=Lax; Max-Age=0',
+        'Set-Cookie': 'hn_view_once_mock=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0',
       })
     }
     if (action === 'claim' && method === 'DELETE') {
