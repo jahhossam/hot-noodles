@@ -608,32 +608,66 @@ async function handle(request, response) {
       const sessionId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)$/);
       if (sessionId) {
         const session = await getOwnedUploadSession(request, sessionId);
+        const isViewOnce = session.product === "view_once";
         if (session.state !== "created") throw new HttpError(409, "This upload session cannot accept another upload.");
-        // Reserve the session before awaiting the request stream so parallel PUTs cannot append bytes.
-        session.state = "receiving";
+        // A database compare-and-set reserves durable sessions before reading bytes.
+        if (isViewOnce) {
+          const reserved = await viewOnceRepository.transitionUploadSession({
+            sessionId, ownerId: session.ownerId, fromState: "created", toState: "receiving",
+            now: viewOnceNow().toISOString(),
+          });
+          if (!reserved) throw new HttpError(409, "This upload session is already being used or is unavailable.");
+        } else {
+          session.state = "receiving";
+        }
         let bytes;
         try {
           bytes = await readBody(request, MAX_UPLOAD_BYTES);
           if (bytes.length !== session.expectedSize) {
+            if (isViewOnce) {
+              await viewOnceRepository.transitionUploadSession({
+                sessionId, ownerId: session.ownerId, fromState: "receiving", toState: "rejected",
+                now: viewOnceNow().toISOString(),
+              });
+            } else session.state = "rejected";
+            await storage.deleteStagingObject(session.stagingObjectKey || session.stagingKey).catch(() => {});
             throw new HttpError(400, "Uploaded byte count does not match expectedSize.");
           }
-          const result = storage.writeStagingObject(session.stagingKey, bytes, MAX_UPLOAD_BYTES);
-          if (result.size !== session.expectedSize) {
-            storage.deleteStagingObject(session.stagingKey);
-            session.state = "rejected";
-            throw new HttpError(400, "Staged byte count mismatch; staging data was discarded.");
+          const stagingKey = session.stagingObjectKey || session.stagingKey;
+          const result = await storage.writeStagingObject(stagingKey, bytes, MAX_UPLOAD_BYTES);
+          const actualSha256 = sha256(bytes);
+          if (result.size !== session.expectedSize || actualSha256 !== session.expectedSha256) {
+            await storage.deleteStagingObject(stagingKey).catch(() => {});
+            if (isViewOnce) {
+              await viewOnceRepository.transitionUploadSession({
+                sessionId, ownerId: session.ownerId, fromState: "receiving", toState: "rejected",
+                now: viewOnceNow().toISOString(),
+              });
+            } else session.state = "rejected";
+            throw new HttpError(422, "Staged byte count or checksum mismatch; staging data was discarded.");
           }
-          session.state = "uploaded";
-          session.uploadedSize = result.size;
-          session.actualSha256 = sha256(bytes);
+          if (isViewOnce) {
+            const uploaded = await viewOnceRepository.transitionUploadSession({
+              sessionId, ownerId: session.ownerId, fromState: "receiving", toState: "uploaded",
+              patch: { uploadedSize: result.size, actualSha256 },
+              now: viewOnceNow().toISOString(),
+            });
+            if (!uploaded) throw new HttpError(409, "Upload session changed before finalization.");
+          } else {
+            session.state = "uploaded";
+            session.uploadedSize = result.size;
+            session.actualSha256 = actualSha256;
+          }
           return sendJson(response, 200, {
-            sessionId,
-            state: session.state,
-            uploadedSize: session.uploadedSize,
-            checksumMatches: session.actualSha256 === session.expectedSha256,
+            sessionId, state: "uploaded", uploadedSize: result.size, checksumMatches: true,
           });
         } catch (error) {
-          if (session.state === "receiving") session.state = "created";
+          if (isViewOnce) {
+            await viewOnceRepository.transitionUploadSession({
+              sessionId, ownerId: session.ownerId, fromState: "receiving", toState: "created",
+              now: viewOnceNow().toISOString(),
+            }).catch(() => {});
+          } else if (session.state === "receiving") session.state = "created";
           throw error;
         }
       }
