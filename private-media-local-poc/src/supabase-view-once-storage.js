@@ -4,7 +4,8 @@ import { stat, unlink } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-const SHA256 = /^[a-f0-9]{64}$/i;\nconst MAX_EXISTING_OBJECT_BYTES = 50 * 1024 * 1024;
+const SHA256 = /^[a-f0-9]{64}$/i;
+const MAX_EXISTING_OBJECT_BYTES = 50 * 1024 * 1024;
 const SAFE_KEY = key => typeof key === "string" && key.length > 0 && !key.startsWith("/") &&
   key.split("/").every(part => part && part !== "." && part !== "..");
 
@@ -103,7 +104,8 @@ export function createSupabaseViewOnceStorage({
           !SHA256.test(expectedSha256 || "") || !["video/mp4", "image/jpeg"].includes(contentType)) {
         throw Object.assign(new Error("Invalid deterministic Storage output metadata."), { code: "worker_storage_output_invalid" });
       }
-      const maxBytes = contentType === "image/jpeg" ? 2 * 1024 * 1024 : MAX_EXISTING_OBJECT_BYTES;\n      const existing = await verifyExisting(key, expectedSize, expectedSha256, maxBytes);
+      const maxBytes = contentType === "image/jpeg" ? 2 * 1024 * 1024 : MAX_EXISTING_OBJECT_BYTES;
+      const existing = await verifyExisting(key, expectedSize, expectedSha256, maxBytes);
       if (existing) return { existing: true };
 
       const info = await stat(filePath);
