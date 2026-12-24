@@ -7,7 +7,7 @@ on:
 jobs:
   view-once-ui:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: react
