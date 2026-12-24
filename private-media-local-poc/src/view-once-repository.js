@@ -167,13 +167,13 @@ export class InMemoryViewOnceRepository {
       if (!claim || claim.state !== "reserved" || claim.leaseId !== leaseId ||
           !Number.isFinite(instant) || Date.parse(claim.leaseExpiresAt) <= instant ||
           !clip || clip.state !== "published" || Date.parse(clip.expiresAt) <= instant ||
+          !claim.playbackStartedAt || instant - Date.parse(claim.playbackStartedAt) < clip.durationMs * 0.9 ||
           playbackCompleted !== true) return null;
       claim.state = "completed";
       claim.completedAt = new Date(instant).toISOString();
       delete claim.leaseId;
       delete claim.leaseExpiresAt;
       delete claim.cookieTokenHash;
-      claim.playbackStartedAt = null;
       return clone(claim);
     });
   }
