@@ -17,7 +17,7 @@ SQL
 for migration_file in \
   supabase/migrations/20261223211148_private_media_gateway_access.sql \
   supabase/migrations/20261224000215_view_once_state_machine.sql \
-  supabase/migrations/20261224005218_view_once_upload_sessions.sql \\
+  supabase/migrations/20261224005218_view_once_upload_sessions.sql \
   supabase/migrations/20261224120000_view_once_processing_queue.sql
 do
   echo "Applying $migration_file"

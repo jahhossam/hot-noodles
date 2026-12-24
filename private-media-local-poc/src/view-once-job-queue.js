@@ -77,7 +77,7 @@ export class PostgresViewOnceJobQueue {
              ((state = 'queued' AND available_at <= $1)
               OR (state = 'processing' AND leased_until <= $1))
            ORDER BY available_at, created_at
-           FOR UPDATE SKIP LOCKED LIMIT 1
+           LIMIT 1 FOR UPDATE SKIP LOCKED
          )
          UPDATE private_media.view_once_processing_jobs job
          SET state = 'processing', attempts = job.attempts + 1,
