@@ -56,7 +56,6 @@ BEGIN
       'private_media.view_once_statuses',
       'private_media.view_once_clips',
       'private_media.view_once_claims',
-      'private_media.view_once_replies'
     ]) AS table_name
     WHERE has_table_privilege('anon', table_name, 'SELECT')
        OR has_table_privilege('authenticated', table_name, 'SELECT')
@@ -73,8 +72,8 @@ BEGIN
     RAISE EXCEPTION 'gateway table privileges do not match SELECT/INSERT/UPDATE only';
   END IF;
 
-  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 18 THEN
-    RAISE EXCEPTION 'expected exactly eighteen gateway-only RLS policies';
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 17 THEN
+    RAISE EXCEPTION 'expected exactly seventeen gateway-only RLS policies';
   END IF;
 
   IF EXISTS (
@@ -90,7 +89,15 @@ BEGIN
        OR has_table_privilege('private_media_gateway', table_name, 'DELETE')
        OR has_table_privilege('private_media_gateway', table_name, 'TRUNCATE')
   ) THEN
-    RAISE EXCEPTION 'View Once gateway privileges must be SELECT/INSERT/UPDATE only';
+    RAISE EXCEPTION 'View Once state tables must grant SELECT/INSERT/UPDATE only';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.view_once_replies', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.view_once_replies', 'INSERT')
+     OR has_table_privilege('private_media_gateway', 'private_media.view_once_replies', 'UPDATE')
+     OR has_table_privilege('private_media_gateway', 'private_media.view_once_replies', 'DELETE')
+     OR has_table_privilege('private_media_gateway', 'private_media.view_once_replies', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'View Once replies must grant SELECT/INSERT only';
   END IF;
 END
 $verify$;
