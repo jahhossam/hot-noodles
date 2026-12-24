@@ -380,6 +380,21 @@ test("newly published View Once uploads enter the same rail and lease gateway", 
   assert.equal(media.response.status, 200);
   assert.equal(media.data.toString(), bytes.toString());
 
+  const sentReply = await request("/api/view-once/" + finalized.data.assetId + "/replies", {
+    actor: "member-1", method: "POST", body: { text: "Really enjoyed this clip." },
+  });
+  assert.equal(sentReply.response.status, 201);
+  assert.equal(sentReply.data.reply.text, "Really enjoyed this clip.");
+
+  const viewerReplies = await request("/api/view-once/" + finalized.data.assetId + "/replies", { actor: "member-1" });
+  const ownerReplies = await request("/api/view-once/" + finalized.data.assetId + "/replies", { actor: "owner-1" });
+  const strangerReplies = await request("/api/view-once/" + finalized.data.assetId + "/replies", { actor: "member-2" });
+  assert.equal(viewerReplies.response.status, 200);
+  assert.equal(ownerReplies.response.status, 200);
+  assert.equal(viewerReplies.data.replies.length, 1);
+  assert.equal(ownerReplies.data.replies.length, 1);
+  assert.equal(strangerReplies.response.status, 403);
+
   const unauthorizedRemoval = await request("/api/view-once/" + finalized.data.assetId, {
     actor: "member-1", method: "DELETE",
   });
