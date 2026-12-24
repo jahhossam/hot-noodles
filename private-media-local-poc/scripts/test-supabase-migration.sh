@@ -21,7 +21,7 @@ CREATE TABLE storage.objects (
 );
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA storage TO authenticated;
-GRANT SELECT, INSERT, UPDATE ON storage.objects TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON storage.objects TO authenticated, anon;
 -- Simulate an existing broad permissive policy; restrictive guards must
 -- prevent it from widening View Once staging access.
 CREATE POLICY test_existing_public_insert ON storage.objects
@@ -295,6 +295,22 @@ BEGIN
   END;
 END
 $revocation$;
+RESET ROLE;
+
+-- Even an existing PUBLIC Storage policy must not allow anonymous staging writes.
+SET ROLE anon;
+SET request.jwt.claim.sub = '';
+DO $anon$
+BEGIN
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name, metadata)
+    VALUES ('private-media', 'staging/view-once/44444444-4444-4444-8444-444444444444', '{"size":"1024","mimetype":"video/mp4"}');
+    RAISE EXCEPTION 'anonymous TUS upload unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END
+$anon$;
 RESET ROLE;
 SQL
 
