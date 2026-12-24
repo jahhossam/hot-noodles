@@ -27,5 +27,5 @@ test("restrictive guards stop broad existing Storage policies from bypassing ses
   assert.match(sql, /AS RESTRICTIVE FOR UPDATE TO authenticated/i);
   assert.match(sql, /REVOKE ALL ON FUNCTION storage\.view_once_upload_session_allows[\s\S]*?FROM PUBLIC, anon, service_role/i);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION storage\.view_once_upload_session_allows[\s\S]*?TO authenticated/i);
-  assert.doesNotMatch(sql, /service_role|sb_secret_/i);
+  assert.doesNotMatch(sql, /GRANT[^;]*service_role|sb_secret_/i);
 });
