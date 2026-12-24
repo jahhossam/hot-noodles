@@ -158,6 +158,16 @@ try {
   await stopGateway();
   base = await startGateway(port);
 
+  const playbackStarted = await fetch(base + `/api/view-once/${viewOnceClipId}/start`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + testBearer(memberId),
+      apikey: publishableKey,
+      Cookie: viewOnceCookie,
+    },
+  });
+  await expectStatus(playbackStarted, 200);
+
   const viewOnceMedia = await fetch(base + `/media/view-once/${viewOnceClipId}`, {
     headers: {
       Cookie: viewOnceCookie,
