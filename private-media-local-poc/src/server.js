@@ -1355,6 +1355,72 @@ async function handle(request, response) {
           throw new HttpError(422, "SHA-256 checksum mismatch; staged bytes were discarded.");
         }
 
+        if (session.product === "view_once") {
+          const stagingKey = session.stagingObjectKey || session.stagingKey;
+          if (session.actualSha256 !== session.expectedSha256) {
+            await viewOnceRepository.transitionUploadSession({
+              sessionId: session.id, ownerId: session.ownerId, fromState: "uploaded", toState: "rejected",
+              now: viewOnceNow().toISOString(),
+            });
+            await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
+            throw new HttpError(422, "SHA-256 checksum mismatch; staged data was discarded.");
+          }
+          const finalizing = await viewOnceRepository.transitionUploadSession({
+            sessionId: session.id, ownerId: session.ownerId, fromState: "uploaded", toState: "finalizing",
+            now: viewOnceNow().toISOString(),
+          });
+          if (!finalizing) throw new HttpError(409, "Another request is already finalizing this upload.");
+          const assetId = session.assetId;
+          const finalKey = "private/view-once/" + assetId;
+          const coverStagingKey = session.coverStagingObjectKey || session.coverStagingKey;
+          const coverFinalKey = coverStagingKey ? "private/view-once-covers/" + assetId + ".jpg" : null;
+          let promoted = null;
+          let coverPromoted = null;
+          try {
+            promoted = await storage.promoteStagingObject(stagingKey, finalKey, session.expectedSize);
+            if (coverStagingKey) {
+              const coverMetadata = await storage.getMetadata(coverStagingKey);
+              if (!coverMetadata || !Number.isSafeInteger(coverMetadata.size) || coverMetadata.size < 3 ||
+                  coverMetadata.size > MAX_COVER_BYTES) {
+                throw new HttpError(422, "Stored cover frame failed its size check.");
+              }
+              coverPromoted = await storage.promoteStagingObject(coverStagingKey, coverFinalKey, coverMetadata.size);
+            }
+            const finalizedAt = viewOnceNow().toISOString();
+            const finalized = await viewOnceRepository.transitionUploadSession({
+              sessionId: session.id, ownerId: session.ownerId, fromState: "finalizing", toState: "finalized",
+              patch: { finalObjectKey: finalKey, coverObjectKey: coverFinalKey, finalizedAt },
+              now: finalizedAt,
+            });
+            if (!finalized) throw new HttpError(409, "Upload session changed during object promotion.");
+            const asset = {
+              id: assetId, objectKey: finalKey, coverObjectKey: coverFinalKey,
+              product: "view_once", ownerId: session.ownerId, statusId: session.statusId,
+              publishedAt: null, expiresAt: null, removedAt: null, downloadsEnabled: false,
+              durationMs: session.durationMs, durationSeconds: session.durationMs / 1000,
+              byteSize: promoted.size, sha256: session.actualSha256,
+              contentType: session.contentType, lifecycleState: "awaiting_validation",
+              moderationStatus: "not_required",
+            };
+            assets.push(asset);
+            assetById.set(assetId, asset);
+            return sendJson(response, 201, {
+              sessionId: session.id, state: "finalized", assetId,
+              lifecycleState: asset.lifecycleState, byteSize: asset.byteSize,
+              coverSelected: Boolean(coverPromoted),
+              note: "Byte integrity verified. Media probing and transcoding remain separate worker responsibilities.",
+            });
+          } catch (error) {
+            await Promise.resolve(storage.deleteStagingObject(finalKey)).catch(() => {});
+            if (coverFinalKey) await Promise.resolve(storage.deleteStagingObject(coverFinalKey)).catch(() => {});
+            await viewOnceRepository.transitionUploadSession({
+              sessionId: session.id, ownerId: session.ownerId, fromState: "finalizing", toState: "rejected",
+              now: viewOnceNow().toISOString(),
+            }).catch(() => {});
+            throw error;
+          }
+        }
+
         const assetId = randomUUID();
         const finalKey = "private/" + session.product + "/" + randomUUID();
         const promoted = storage.promoteStagingObject(session.stagingKey, finalKey, session.expectedSize);
