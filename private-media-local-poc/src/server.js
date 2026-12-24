@@ -1230,7 +1230,7 @@ async function handle(request, response) {
       const validateAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\/validate$/);
       if (validateAssetId) {
         const actor = resolveActor(request);
-        const asset = assetById.get(validateAssetId);
+        const asset = await getOwnedAsset(request, validateAssetId);
         if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
         if (asset.lifecycleState === "published") throw new HttpError(409, "Published media cannot be revalidated.");
         if (asset.lifecycleState === "rejected") throw new HttpError(409, "Rejected media cannot be validated.");
@@ -1239,18 +1239,28 @@ async function handle(request, response) {
         }
         if (asset.lifecycleState !== "awaiting_validation") throw new HttpError(409, "Asset is not awaiting validation.");
 
-        const metadata = storage.getMetadata(asset.objectKey);
+        const metadata = await storage.getMetadata(asset.objectKey);
         const failures = [];
         if (!metadata) failures.push("storage_object_missing");
         if (!Number.isSafeInteger(asset.byteSize) || asset.byteSize < 1 || asset.byteSize > MAX_UPLOAD_BYTES) failures.push("byte_size_out_of_bounds");
         if (metadata && metadata.size !== asset.byteSize) failures.push("stored_size_mismatch");
-        if (!Number.isInteger(asset.durationSeconds) ||
-            (asset.product === "view_once" && (asset.durationSeconds < 1 || asset.durationSeconds > 10)) ||
-            (asset.product === "creator_library" && (asset.durationSeconds < 1 || asset.durationSeconds > 3600))) {
+        const viewOnceDurationMs = asset.durationMs || asset.durationSeconds * 1000;
+        if ((asset.product === "view_once" &&
+              (!Number.isInteger(viewOnceDurationMs) || viewOnceDurationMs < 1 || viewOnceDurationMs > 10_000)) ||
+            (asset.product === "creator_library" &&
+              (!Number.isInteger(asset.durationSeconds) || asset.durationSeconds < 1 || asset.durationSeconds > 3600))) {
           failures.push("duration_out_of_bounds");
         }
-        if (metadata && sha256(storage.readRange(asset.objectKey, 0, metadata.size - 1)) !== asset.sha256) {
+        if (asset.product === "view_once" && asset.contentType !== "video/mp4") {
+          failures.push("unsupported_video_content_type");
+        }
+        if (metadata && metadata.size > 0 &&
+            sha256(await storage.readRange(asset.objectKey, 0, metadata.size - 1)) !== asset.sha256) {
           failures.push("stored_checksum_mismatch");
+        }
+        if (asset.product === "view_once" && metadata && metadata.size >= 8) {
+          const header = await storage.readRange(asset.objectKey, 0, 11);
+          if (header.subarray(4, 8).toString("ascii") !== "ftyp") failures.push("invalid_mp4_container");
         }
         asset.validation = {
           checkedAt: new Date().toISOString(),
@@ -1260,6 +1270,17 @@ async function handle(request, response) {
         };
         if (failures.length) {
           asset.lifecycleState = "rejected";
+          if (asset.product === "view_once") {
+            const uploadSession = await viewOnceRepository.getUploadSessionByAssetId({
+              assetId: asset.id, ownerId: actor,
+            });
+            if (uploadSession?.state === "finalized") {
+              await viewOnceRepository.transitionUploadSession({
+                sessionId: uploadSession.id, ownerId: actor, fromState: "finalized", toState: "rejected",
+                now: viewOnceNow().toISOString(),
+              });
+            }
+          }
           return sendJson(response, 422, { assetId: asset.id, lifecycleState: asset.lifecycleState, validation: asset.validation });
         }
         asset.lifecycleState = "validation_passed";
@@ -1283,7 +1304,7 @@ async function handle(request, response) {
       const publishAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)\/publish$/);
       if (publishAssetId) {
         const actor = resolveActor(request);
-        const asset = assetById.get(publishAssetId);
+        const asset = await getOwnedAsset(request, publishAssetId);
         if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
         if (asset.lifecycleState === "published") {
           return sendJson(response, 200, { assetId: asset.id, lifecycleState: asset.lifecycleState, publishedAt: asset.publishedAt, expiresAt: asset.expiresAt });
@@ -1292,7 +1313,7 @@ async function handle(request, response) {
         if (asset.product === "creator_library" && asset.moderationStatus !== "approved") {
           throw new HttpError(409, "Creator Library media requires moderator approval before publication.");
         }
-        if (!storage.getMetadata(asset.objectKey)) throw new HttpError(409, "Validated storage object is no longer available.");
+        if (!await storage.getMetadata(asset.objectKey)) throw new HttpError(409, "Validated storage object is no longer available.");
 
         const publishedAt = new Date(viewOnceNow());
         const expiresAt = asset.product === "view_once"
