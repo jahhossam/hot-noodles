@@ -568,9 +568,13 @@ async function handle(request, response) {
       if (typeof input.expectedSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(input.expectedSha256)) {
         throw new HttpError(400, "expectedSha256 must be a 64-character SHA-256 hex digest.");
       }
-      if (input.product === "view_once" &&
-          (!Number.isInteger(input.durationSeconds) || input.durationSeconds < 1 || input.durationSeconds > 10)) {
-        throw new HttpError(400, "View Once durationSeconds must be between 1 and 10.");
+      if (input.product === "view_once") {
+        const requestedDurationMs = Number.isInteger(input.durationMs)
+          ? input.durationMs
+          : Number.isFinite(input.durationSeconds) ? Math.round(input.durationSeconds * 1000) : 0;
+        if (!Number.isInteger(requestedDurationMs) || requestedDurationMs < 1 || requestedDurationMs > 10_000) {
+          throw new HttpError(400, "View Once duration must be between 1 ms and 10000 ms.");
+        }
       }
       if (input.product === "creator_library" &&
           (!Number.isInteger(input.durationSeconds) || input.durationSeconds < 1 || input.durationSeconds > 3600)) {
