@@ -53,6 +53,7 @@ jobs:
         working-directory: private-media-local-poc
       - name: Apply private-media migrations to disposable PostgreSQL 17
         run: bash private-media-local-poc/scripts/test-supabase-migration.sh
+        working-directory: .
         env:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/private_media_test
       - name: Seed synthetic View Once records
