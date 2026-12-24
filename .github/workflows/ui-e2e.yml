@@ -16,6 +16,20 @@ on:
 jobs:
   navigation-e2e:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: private_media_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d private_media_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     defaults:
       run:
         working-directory: react
@@ -31,6 +45,23 @@ jobs:
       - name: Run private-media gateway unit tests
         run: node --test
         working-directory: private-media-local-poc
+      - name: Install PostgreSQL client and gateway driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          npm install --no-save --no-audit --no-fund pg
+        working-directory: private-media-local-poc
+      - name: Apply private-media migrations to disposable PostgreSQL 17
+        run: bash private-media-local-poc/scripts/test-supabase-migration.sh
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/private_media_test
+      - name: Seed synthetic View Once records
+        run: node scripts/seed-react-postgres-e2e.mjs
+        working-directory: private-media-local-poc
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/private_media_test
+      - name: Export disposable PostgreSQL URL for the gateway process
+        run: echo "DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/private_media_test" >> "$GITHUB_ENV"
       - run: npm run build
         env:
           VITE_BASE_PATH: /
