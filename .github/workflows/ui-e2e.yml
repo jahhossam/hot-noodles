@@ -46,6 +46,10 @@ jobs:
           cache-dependency-path: react/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm install --no-save --no-audit --no-fund @playwright/test
+      - name: Install FFmpeg for synthetic media fixtures
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ffmpeg
       - name: Run private-media gateway unit tests
         run: npm test
         working-directory: private-media-local-poc
