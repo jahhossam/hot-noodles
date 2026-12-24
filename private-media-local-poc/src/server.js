@@ -261,31 +261,44 @@ function clearPlaybackCookie(session) {
     "; HttpOnly; SameSite=Lax; Max-Age=0";
 }
 
-const VIEW_ONCE_COOKIE_NAME = "hn_view_once";
+const VIEW_ONCE_API_COOKIE_NAME = "hn_view_once_api";
+const VIEW_ONCE_MEDIA_COOKIE_NAME = "hn_view_once_media";
 
-function viewOnceCookiePath(clipId) {
+function viewOnceApiCookiePath(clipId) {
+  return "/api/view-once/" + encodeURIComponent(clipId);
+}
+
+function viewOnceMediaCookiePath(clipId) {
   return "/media/view-once/" + encodeURIComponent(clipId);
 }
 
-function issueViewOnceCookie(clipId, token, maxAgeSeconds = 30) {
+function issueViewOnceCookies(clipId, token, maxAgeSeconds = 30) {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return VIEW_ONCE_COOKIE_NAME + "=" + token + "; Path=" + viewOnceCookiePath(clipId) +
-    "; HttpOnly; SameSite=Lax; Max-Age=" + maxAgeSeconds + secure;
+  return [
+    VIEW_ONCE_API_COOKIE_NAME + "=" + token + "; Path=" + viewOnceApiCookiePath(clipId) +
+      "; HttpOnly; SameSite=Lax; Max-Age=" + maxAgeSeconds + secure,
+    VIEW_ONCE_MEDIA_COOKIE_NAME + "=" + token + "; Path=" + viewOnceMediaCookiePath(clipId) +
+      "; HttpOnly; SameSite=Lax; Max-Age=" + maxAgeSeconds + secure,
+  ];
 }
 
-function clearViewOnceCookie(clipId) {
+function clearViewOnceCookies(clipId) {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return VIEW_ONCE_COOKIE_NAME + "=; Path=" + viewOnceCookiePath(clipId) +
-    "; HttpOnly; SameSite=Lax; Max-Age=0" + secure;
+  return [
+    VIEW_ONCE_API_COOKIE_NAME + "=; Path=" + viewOnceApiCookiePath(clipId) +
+      "; HttpOnly; SameSite=Lax; Max-Age=0" + secure,
+    VIEW_ONCE_MEDIA_COOKIE_NAME + "=; Path=" + viewOnceMediaCookiePath(clipId) +
+      "; HttpOnly; SameSite=Lax; Max-Age=0" + secure,
+  ];
 }
 
-function readViewOnceCookie(request) {
+function readViewOnceCookie(request, cookieName) {
   const header = request.headers.cookie;
   if (typeof header !== "string") return null;
   for (const part of header.split(";")) {
     const separator = part.indexOf("=");
     if (separator < 0) continue;
-    if (part.slice(0, separator).trim() === VIEW_ONCE_COOKIE_NAME) {
+    if (part.slice(0, separator).trim() === cookieName) {
       return part.slice(separator + 1).trim() || null;
     }
   }
@@ -1254,13 +1267,13 @@ async function handle(request, response) {
         }
         return sendJson(response, 201, {
           claimId: claim.leaseId, state: claim.state, leaseExpiresAt: claim.leaseExpiresAt,
-        }, { "Set-Cookie": issueViewOnceCookie(clipId, cookieToken, 30) });
+        }, { "Set-Cookie": issueViewOnceCookies(clipId, cookieToken, 30) });
       }
 
       const startClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/start$/);
       if (startClipId) {
         const actor = resolveActor(request);
-        const cookieToken = readViewOnceCookie(request);
+        const cookieToken = readViewOnceCookie(request, VIEW_ONCE_MEDIA_COOKIE_NAME);
         if (!cookieToken) throw new HttpError(401, "A scoped View Once playback cookie is required.");
         const started = await viewOnceRepository.startPlaybackByCookie({
           clipId: startClipId, cookieTokenHash: hashPlaybackToken(cookieToken),
@@ -1295,7 +1308,7 @@ async function handle(request, response) {
         return sendJson(response, 200, {
           state: completed.state, completedAt: completed.completedAt,
           minimumElapsedPlaybackRatio: 0.9,
-        }, { "Set-Cookie": clearViewOnceCookie(completeClipId) });
+        }, { "Set-Cookie": clearViewOnceCookies(completeClipId) });
       }
     }
 
@@ -1315,7 +1328,7 @@ async function handle(request, response) {
           viewerId: actor, clipId: releaseClipId, leaseId, now: viewOnceNow().toISOString(),
         });
         return sendJson(response, released ? 200 : 409, { released }, {
-          "Set-Cookie": clearViewOnceCookie(releaseClipId),
+          "Set-Cookie": clearViewOnceCookies(releaseClipId),
         });
       }
 
