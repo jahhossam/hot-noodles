@@ -12,24 +12,24 @@ CREATE TABLE private_media.view_once_upload_sessions (
   duration_ms integer NOT NULL CHECK (duration_ms BETWEEN 1 AND 10000),
   content_type text NOT NULL CHECK (content_type = 'video/mp4'),
   staging_object_key text NOT NULL UNIQUE CHECK (
-    staging_object_key <> '' AND left(staging_object_key, 1) <> '/' AND
+    staging_object_key LIKE 'staging/view-once/%' AND left(staging_object_key, 1) <> '/' AND
     staging_object_key !~ '(^|/)\.\.?(/|$)'
   ),
   cover_staging_object_key text UNIQUE CHECK (
     cover_staging_object_key IS NULL OR (
-      cover_staging_object_key <> '' AND left(cover_staging_object_key, 1) <> '/' AND
+      cover_staging_object_key LIKE 'staging/view-once-covers/%' AND left(cover_staging_object_key, 1) <> '/' AND
       cover_staging_object_key !~ '(^|/)\.\.?(/|$)'
     )
   ),
   final_object_key text UNIQUE CHECK (
     final_object_key IS NULL OR (
-      final_object_key <> '' AND left(final_object_key, 1) <> '/' AND
+      final_object_key LIKE 'private/view-once/%' AND left(final_object_key, 1) <> '/' AND
       final_object_key !~ '(^|/)\.\.?(/|$)'
     )
   ),
   cover_object_key text UNIQUE CHECK (
     cover_object_key IS NULL OR (
-      cover_object_key <> '' AND left(cover_object_key, 1) <> '/' AND
+      cover_object_key LIKE 'private/view-once-covers/%' AND left(cover_object_key, 1) <> '/' AND
       cover_object_key !~ '(^|/)\.\.?(/|$)'
     )
   ),
