@@ -23,6 +23,8 @@ The existing upload/finalize/validate/publish flow now registers newly published
 - `POST /api/view-once/:clipId/start` — verifies the viewer and cookie, then records the server playback-start time after the player actually starts.
 - `DELETE /api/view-once/:clipId/claim?leaseId=...` — releases an interrupted claim.
 - `DELETE /api/view-once/:clipId` — owner-only logical removal; new media requests are denied immediately and byte cleanup is deferred.
+- `POST /api/view-once/:clipId/replies` — a viewer with a live claim or completed view can send a private reply (maximum 1,000 characters).
+- `GET /api/view-once/:clipId/replies` — only the clip owner and its viewer can read the private reply thread.
 - `GET|HEAD /media/view-once/:clipId` — every request requires the current path-scoped lease cookie and retains byte-range support. Neither HEAD nor media preloading starts the playback timer.
 - `POST /api/view-once/:clipId/complete` — consumes the claim only when the same cookie is active and at least 90% of the declared clip duration has elapsed since the explicit play handshake. Early completion attempts return 409; successful completion clears the cookie.
 
