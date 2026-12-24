@@ -40,6 +40,7 @@ const verifySupabaseAccessToken = SUPABASE_AUTH_MODE
       })
   : null;
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
+const MAX_VIEW_ONCE_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_COVER_BYTES = 512 * 1024;
 const MAX_JSON_BYTES = 8 * 1024;
 const UPLOAD_SESSION_TTL_MS = 30 * 60 * 1000;
@@ -50,6 +51,19 @@ const downloadGrants = new Map();
 const accessAudit = [];
 const reports = new Map();
 const MAX_REPORTS = 2000;
+
+function resolveSupabaseTusEndpoint() {
+  const configuredUrl = process.env.SUPABASE_URL || process.env.SUPABASE_AUTH_URL;
+  if (!configuredUrl) return null;
+  const endpoint = new URL(configuredUrl);
+  if (endpoint.hostname.endsWith(".supabase.co")) {
+    endpoint.hostname = endpoint.hostname.replace(/\.supabase\.co$/, ".storage.supabase.co");
+  }
+  endpoint.pathname = "/storage/v1/upload/resumable";
+  endpoint.search = "";
+  endpoint.hash = "";
+  return endpoint.toString();
+}
 let auditSequence = 0;
 const MAX_AUDIT_EVENTS = 5000;
 const memoryStorage = new MemoryStorageAdapter(storageSeed);
@@ -631,9 +645,11 @@ async function handle(request, response) {
       if (!input || !["view_once", "creator_library"].includes(input.product)) {
         throw new HttpError(400, "product must be view_once or creator_library.");
       }
+      const maximumUploadBytes = input.product === "view_once"
+        ? MAX_VIEW_ONCE_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
       if (!Number.isSafeInteger(input.expectedSize) || input.expectedSize < 1 ||
-          input.expectedSize > MAX_UPLOAD_BYTES) {
-        throw new HttpError(400, "expectedSize must be between 1 byte and 2 MiB.");
+          input.expectedSize > maximumUploadBytes) {
+        throw new HttpError(400, "expectedSize exceeds the configured upload safety ceiling.");
       }
       if (typeof input.expectedSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(input.expectedSha256)) {
         throw new HttpError(400, "expectedSha256 must be a 64-character SHA-256 hex digest.");
@@ -686,10 +702,15 @@ async function handle(request, response) {
         if (!session) throw new HttpError(409, "The owner's View Once status is unavailable.");
         return sendJson(response, 201, {
           sessionId, state: session.state, uploadMethod: "PUT",
+          uploadMethod: "TUS",
+          tusEndpoint: resolveSupabaseTusEndpoint(),
+          bucketName: process.env.SUPABASE_STORAGE_BUCKET || "private-media",
+          objectName: stagingKey,
+          completePath: "/api/uploads/" + sessionId + "/complete",
           uploadPath: "/api/uploads/" + sessionId,
           coverPath: "/api/uploads/" + sessionId + "/cover",
           finalizePath: "/api/uploads/" + sessionId + "/finalize",
-          maximumBytes: MAX_UPLOAD_BYTES, expiresAt: session.expiresAt,
+          maximumBytes: MAX_VIEW_ONCE_UPLOAD_BYTES, expiresAt: session.expiresAt,
         });
       }
 
@@ -1324,7 +1345,7 @@ async function handle(request, response) {
         const metadata = await storage.getMetadata(asset.objectKey);
         const failures = [];
         if (!metadata) failures.push("storage_object_missing");
-        if (!Number.isSafeInteger(asset.byteSize) || asset.byteSize < 1 || asset.byteSize > MAX_UPLOAD_BYTES) failures.push("byte_size_out_of_bounds");
+        if (!Number.isSafeInteger(asset.byteSize) || asset.byteSize < 1 || asset.byteSize > MAX_VIEW_ONCE_UPLOAD_BYTES) failures.push("byte_size_out_of_bounds");
         if (metadata && metadata.size !== asset.byteSize) failures.push("stored_size_mismatch");
         if (asset.product === "view_once" && metadata?.contentType &&
             metadata.contentType !== asset.contentType) failures.push("stored_content_type_mismatch");
