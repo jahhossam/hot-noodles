@@ -36,6 +36,10 @@ export default function App() {
   const [swipeDirection, setSwipeDirection] = useState('')
   const [freshnessNotice, setFreshnessNotice] = useState(false)
   const [viewOnceViewer, setViewOnceViewer] = useState(null)
+  const [viewOnceRefreshKey, setViewOnceRefreshKey] = useState(0)
+  const handleViewOnceError = useCallback(message => setError(message), [])
+  const refreshViewOnce = useCallback(() => setViewOnceRefreshKey(value => value + 1), [])
+  const closeViewOnceViewer = useCallback(() => setViewOnceViewer(null), [])
   const lastFreshnessCheck = useRef(0)
 
   useEffect(() => {
@@ -197,8 +201,9 @@ export default function App() {
     {!isSettingsRoute && !profileRouteId && <ViewOnceRail
       userId={user.id}
       profile={profile}
+      refreshKey={viewOnceRefreshKey}
       onOpenViewer={setViewOnceViewer}
-      onError={message => setError(message)}
+      onError={handleViewOnceError}
     />}
     <div className="hn-app-frame">
       <SidebarNavigation profile={profile} displayName={displayName} view={isSettingsRoute ? 'settings' : view} onNavigate={handleNavigate} onOpenProfile={() => handleOpenProfile(user.id)} />
@@ -221,6 +226,6 @@ export default function App() {
     </div>
     {composerOpen && <PostComposerModal userId={user.id} onClose={() => setComposerOpen(false)} />}
     {profileSettingsOpen && <ProfileSettingsModal onClose={() => setProfileSettingsOpen(false)} />}
-    {viewOnceViewer && <ViewOnceViewer status={viewOnceViewer} onClose={() => setViewOnceViewer(null)} />}
+    {viewOnceViewer && <ViewOnceViewer status={viewOnceViewer} onClose={closeViewOnceViewer} onRefresh={refreshViewOnce} />}
   </div>
 }
