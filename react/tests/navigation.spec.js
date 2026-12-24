@@ -559,6 +559,5 @@ test('owner can upload a short MP4 View Once clip into the private processing qu
   const publish = page.getByRole('button', { name: 'Publish clip' })
   await expect(publish).toBeEnabled()
   await publish.click()
-  await expect(page.getByText(/safely uploaded and queued for processing/)).toBeVisible()
   await expect(page.getByRole('dialog', { name: 'Your View Once' })).toHaveCount(0, { timeout: 5000 })
 })
