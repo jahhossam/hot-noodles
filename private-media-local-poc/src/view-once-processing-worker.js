@@ -47,7 +47,7 @@ function normalizedErrorCode(error) {
  * Orchestrates one durable job. Adapters are intentionally injected:
  * - repository.loadProcessingInput() reloads authoritative DB metadata.
  * - repository.completeProcessingJob() must atomically fence the lease, persist
- *   rendition metadata, set the session to validated, and complete the job.
+ *   rendition metadata, set the session to a non-publishable processed state, and complete the job.
  * - storage methods must stream and enforce exact-object authorization.
  * This module does not create an HTTP endpoint or start itself on import.
  */

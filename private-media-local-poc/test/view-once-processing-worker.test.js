@@ -36,7 +36,7 @@ async function harness(overrides = {}) {
     },
     async completeProcessingJob(args) {
       calls.complete.push(args);
-      return overrides.completeFalse ? null : { state: "validated" };
+      return overrides.completeFalse ? null : { state: "processed" };
     },
   };
   const storage = {
@@ -67,7 +67,7 @@ async function harness(overrides = {}) {
   return { root, worker, calls, source, rendition, poster };
 }
 
-test("processes a validated synthetic job and atomically completes its lease", async () => {
+test("processes a finalized synthetic upload and atomically completes its lease", async () => {
   const h = await harness();
   try {
     const result = await h.worker.runOnce();
@@ -135,7 +135,7 @@ test("normalizes processor errors and never logs or persists raw error messages"
   } finally { await rm(h.root, { recursive: true, force: true }); }
 });
 
-test("does not mark the upload validated if the atomic fenced completion rejects the lease", async () => {
+test("does not mark the upload processed if the atomic fenced completion rejects the lease", async () => {
   const h = await harness({ completeFalse: true });
   try {
     const result = await h.worker.runOnce();
