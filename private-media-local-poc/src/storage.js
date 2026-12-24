@@ -21,6 +21,11 @@ export class MemoryStorageAdapter {
     return { size: bytes.length };
   }
 
+  getStagingMetadata(key) {
+    const bytes = this.#staging.get(key);
+    return bytes ? { size: bytes.length } : null;
+  }
+
   readRange(key, start, end) {
     const bytes = this.#objects.get(key);
     if (!bytes) throw new Error("Storage object not found.");
@@ -35,7 +40,7 @@ export class MemoryStorageAdapter {
     return internalKey;
   }
 
-  writeStagingObject(internalKey, bytes, maximumBytes) {
+  writeStagingObject(internalKey, bytes, maximumBytes, contentType = "application/octet-stream") {
     if (!this.#staging.has(internalKey)) throw new Error("Staging object not found.");
     const current = this.#staging.get(internalKey);
     const next = Buffer.concat([current, Buffer.from(bytes)]);
@@ -86,6 +91,10 @@ export class FileFixtureStorageAdapter {
     return this.#memory.getMetadata(key);
   }
 
+  getStagingMetadata(key) {
+    return this.#memory.getStagingMetadata(key);
+  }
+
   readRange(key, start, end) {
     return this.#memory.readRange(key, start, end);
   }
@@ -116,8 +125,8 @@ export class FileFixtureStorageAdapter {
     return this.#memory.createStagingObject(key);
   }
 
-  writeStagingObject(key, bytes, maximumBytes) {
-    return this.#memory.writeStagingObject(key, bytes, maximumBytes);
+  writeStagingObject(key, bytes, maximumBytes, contentType = "application/octet-stream") {
+    return this.#memory.writeStagingObject(key, bytes, maximumBytes, contentType);
   }
 
   promoteStagingObject(key, finalKey, expectedSize) {

@@ -9,7 +9,7 @@ on:
       - "supabase/migrations/**"
       - ".github/workflows/private-media-local-poc.yml"
   push:
-    branches: [feature/private-media-local-mock, feature/private-media-access-repository-contract, feature/private-media-repository-integration, feature/private-media-postgres-repository-adapter, test/private-media-real-postgres, feature/private-media-supabase-role-boundary, feature/private-media-versioned-migration-v2]
+    branches: [feature/private-media-local-mock, feature/private-media-access-repository-contract, feature/private-media-repository-integration, feature/private-media-postgres-repository-adapter, test/private-media-real-postgres, feature/private-media-supabase-role-boundary, feature/private-media-versioned-migration-v2, feature/view-once-state-machine-poc]
     paths:
       - "private-media-local-poc/**"
       - "supabase/migrations/**"
@@ -53,16 +53,14 @@ jobs:
       - name: Verify live Supabase Auth rejects invalid tokens and fails closed
         run: node scripts/smoke-supabase-auth.mjs
         working-directory: private-media-local-poc
-      - name: Ensure FFmpeg is available for real-media integration smoke test
+      - name: Ensure FFmpeg and PostgreSQL client are available
         run: |
-          if command -v ffmpeg >/dev/null 2>&1; then
-            ffmpeg -version | head -n 1
-          else
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v psql >/dev/null 2>&1; then
             sudo apt-get update
-            sudo apt-get install --yes ffmpeg
+            sudo apt-get install --yes ffmpeg postgresql-client
           fi
-      - name: Install PostgreSQL client
-        run: sudo apt-get update && sudo apt-get install --yes postgresql-client
+          ffmpeg -version | head -n 1
+          psql --version
       - name: Validate versioned Supabase migration on a clean PostgreSQL database
         run: bash private-media-local-poc/scripts/test-supabase-migration.sh
       - name: Install pinned PostgreSQL test driver

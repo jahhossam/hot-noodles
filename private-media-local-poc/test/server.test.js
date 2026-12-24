@@ -282,26 +282,142 @@ test("download grants remain separate and are revoked when the creator disables 
   assert.equal(revoked.response.status, 410);
 });
 
-test("View Once is claim-gated, supports Range, and is consumed only on completion", async () => {
+test("View Once gateway uses a scoped lease and enforces server-timed completion", async () => {
   const beforeClaim = await request("/media/view-once/clip-a", { actor: "member-1" });
-  assert.equal(beforeClaim.response.status, 403);
+  assert.equal(beforeClaim.response.status, 401);
+
+  const rail = await request("/api/view-once/rail", { actor: "member-1" });
+  assert.equal(rail.response.status, 200);
+  assert.equal(rail.data.statuses[0].availableClipCount, 1);
 
   const claim = await request("/api/view-once/clip-a/claim", { actor: "member-1", method: "POST" });
   assert.equal(claim.response.status, 201);
+  assert.equal(claim.data.state, "reserved");
+  const setCookies = claim.response.headers.get("set-cookie") || "";
+  const apiCookie = setCookies.match(/hn_view_once_api=[^;]+/)?.[0];
+  const mediaCookie = setCookies.match(/hn_view_once_media=[^;]+/)?.[0];
+  assert.ok(apiCookie && mediaCookie);
+  assert.match(setCookies, /HttpOnly/);
+  assert.match(setCookies, /SameSite=Lax/);
+  assert.match(setCookies, /Path=\/api\/view-once\/clip-a/);
+  assert.match(setCookies, /Path=\/media\/view-once\/clip-a/);
+
+  const secondDevice = await request("/api/view-once/clip-a/claim", { actor: "member-1", method: "POST" });
+  assert.equal(secondDevice.response.status, 409);
+
+  const beforePlay = await request("/api/view-once/clip-a/complete", {
+    actor: "member-1", method: "POST", cookie: apiCookie,
+  });
+  assert.equal(beforePlay.response.status, 409);
+  const started = await request("/api/view-once/clip-a/start", {
+    actor: "member-1", method: "POST", cookie: apiCookie,
+  });
+  assert.equal(started.response.status, 200);
 
   const media = await request("/media/view-once/clip-a", {
-    actor: "member-1", headers: { Range: "bytes=10-19" },
+    cookie: mediaCookie, headers: { Range: "bytes=10-19" },
   });
   assert.equal(media.response.status, 206);
   assert.equal(media.data.length, 10);
 
-  const completed = await request("/api/view-once/clip-a/complete", {
+  const earlyCompletion = await request("/api/view-once/clip-a/complete", {
+    actor: "member-1", method: "POST", cookie: apiCookie,
+  });
+  assert.equal(earlyCompletion.response.status, 409);
+
+  const stillAvailable = await request("/media/view-once/clip-a", { cookie: mediaCookie });
+  assert.equal(stillAvailable.response.status, 200);
+
+  const released = await request("/api/view-once/clip-a/claim?leaseId=" + encodeURIComponent(claim.data.claimId), {
+    actor: "member-1", method: "DELETE",
+  });
+  assert.equal(released.response.status, 200);
+  const afterRelease = await request("/media/view-once/clip-a", { cookie: mediaCookie });
+  assert.equal(afterRelease.response.status, 403);
+});
+
+test("newly published View Once uploads enter the same rail and lease gateway", async () => {
+  const bytes = Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  const created = await request("/api/uploads", {
+    actor: "owner-1", method: "POST",
+    body: { product: "view_once", expectedSize: bytes.length, expectedSha256: digest, durationSeconds: 7 },
+  });
+  assert.equal(created.response.status, 201);
+
+  const uploaded = await fetch(BASE + created.data.uploadPath, {
+    method: "PUT", headers: { "X-Demo-User": "owner-1", "Content-Type": "application/octet-stream" }, body: bytes,
+  });
+  assert.equal(uploaded.status, 200);
+
+  const coverBytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+  const cover = await fetch(BASE + created.data.coverPath, {
+    method: "POST",
+    headers: { "X-Demo-User": "owner-1", "Content-Type": "image/jpeg" },
+    body: coverBytes,
+  });
+  assert.equal(cover.status, 201, await cover.text());
+
+  const finalized = await request(created.data.finalizePath, { actor: "owner-1", method: "POST" });
+  assert.equal(finalized.response.status, 201);
+  assert.equal(finalized.data.coverSelected, true);
+  const validated = await request("/api/assets/" + finalized.data.assetId + "/validate", {
+    actor: "owner-1", method: "POST",
+  });
+  assert.equal(validated.response.status, 200);
+  const published = await request("/api/assets/" + finalized.data.assetId + "/publish", {
+    actor: "owner-1", method: "POST",
+  });
+  assert.equal(published.response.status, 200);
+  const finalizedAgain = await request(created.data.finalizePath, { actor: "owner-1", method: "POST" });
+  assert.equal(finalizedAgain.response.status, 200);
+  assert.equal(finalizedAgain.data.state, "published");
+
+  const rail = await request("/api/view-once/rail", { actor: "member-1" });
+  assert.equal(rail.response.status, 200);
+  assert.equal(rail.data.statuses[0].availableClipCount, 2);
+  assert.ok(rail.data.statuses[0].clipIds.includes(finalized.data.assetId));
+  const publishedMetadata = rail.data.statuses[0].clips.find(item => item.clipId === finalized.data.assetId);
+  assert.equal(publishedMetadata.durationMs, 7_000);
+  assert.ok(publishedMetadata.expiresAt);
+
+  const claim = await request("/api/view-once/" + finalized.data.assetId + "/claim", {
     actor: "member-1", method: "POST",
   });
-  assert.equal(completed.response.status, 200);
+  assert.equal(claim.response.status, 201);
+  const setCookies = claim.response.headers.get("set-cookie") || "";
+  const mediaCookie = setCookies.match(/hn_view_once_media=[^;]+/)?.[0];
+  assert.ok(mediaCookie);
+  const media = await request("/media/view-once/" + finalized.data.assetId, { cookie: mediaCookie });
+  assert.equal(media.response.status, 200);
+  assert.equal(media.data.toString(), bytes.toString());
 
-  const afterCompletion = await request("/media/view-once/clip-a", { actor: "member-1" });
-  assert.equal(afterCompletion.response.status, 403);
+  const sentReply = await request("/api/view-once/" + finalized.data.assetId + "/replies", {
+    actor: "member-1", method: "POST", body: { text: "Really enjoyed this clip." },
+  });
+  assert.equal(sentReply.response.status, 201);
+  assert.equal(sentReply.data.reply.text, "Really enjoyed this clip.");
+
+  const viewerReplies = await request("/api/view-once/" + finalized.data.assetId + "/replies", { actor: "member-1" });
+  const ownerReplies = await request("/api/view-once/" + finalized.data.assetId + "/replies", { actor: "owner-1" });
+  const strangerReplies = await request("/api/view-once/" + finalized.data.assetId + "/replies", { actor: "non-member-1" });
+  assert.equal(viewerReplies.response.status, 200);
+  assert.equal(ownerReplies.response.status, 200);
+  assert.equal(viewerReplies.data.replies.length, 1);
+  assert.equal(ownerReplies.data.replies.length, 1);
+  assert.equal(strangerReplies.response.status, 403);
+
+  const unauthorizedRemoval = await request("/api/view-once/" + finalized.data.assetId, {
+    actor: "member-1", method: "DELETE",
+  });
+  assert.equal(unauthorizedRemoval.response.status, 404);
+  const removed = await request("/api/view-once/" + finalized.data.assetId, {
+    actor: "owner-1", method: "DELETE",
+  });
+  assert.equal(removed.response.status, 200);
+  assert.equal(removed.data.lifecycleState, "removed");
+  const afterRemoval = await request("/media/view-once/" + finalized.data.assetId, { cookie: mediaCookie });
+  assert.equal(afterRemoval.response.status, 409);
 });
 
 test("upload integrity gate and separate Creator Library moderator approval work", async () => {

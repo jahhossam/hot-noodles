@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
+import { SupabaseStorageAdapter } from "../src/supabase-storage.js";
 
 const required = ["SUPABASE_URL", "SUPABASE_STORAGE_SECRET_KEY", "SUPABASE_STORAGE_BUCKET"];
 for (const name of required) if (!process.env[name]) throw new Error(name + " is required for the isolated Storage transport test.");
@@ -13,18 +14,35 @@ const sha = value => createHash("sha256").update(value).digest("hex");
 const base = process.env.SUPABASE_URL.replace(/\/$/, "");
 const bucket = process.env.SUPABASE_STORAGE_BUCKET;
 const key = "ci-poc/gateway-transport-" + process.env.GITHUB_RUN_ID + "-" + process.env.GITHUB_RUN_ATTEMPT + ".mp4";
+const moveSourceKey = "staging/view-once/transport-" + process.env.GITHUB_RUN_ID + "-" + process.env.GITHUB_RUN_ATTEMPT + ".mp4";
+const moveDestinationKey = "private/view-once/transport-" + process.env.GITHUB_RUN_ID + "-" + process.env.GITHUB_RUN_ATTEMPT + ".mp4";
 const headers = { apikey: process.env.SUPABASE_STORAGE_SECRET_KEY, Authorization: "Bearer " + process.env.SUPABASE_STORAGE_SECRET_KEY };
 const objectUrl = base + "/storage/v1/object/" + encodeURIComponent(bucket) + "/" + key.split("/").map(encodeURIComponent).join("/");
 const authenticatedUrl = base + "/storage/v1/object/authenticated/" + encodeURIComponent(bucket) + "/" + key.split("/").map(encodeURIComponent).join("/");
 const serverPort = Number(process.env.STORAGE_TRANSPORT_TEST_PORT || 4219);
 const gatewayBase = "http://127.0.0.1:" + serverPort;
 let server;
+let storageAdapter;
 let uploaded = false;
+let moveUploaded = false;
+let movePromoted = false;
 
 try {
   const upload = await fetch(objectUrl, { method: "POST", headers: { ...headers, "Content-Type": "video/mp4", "x-upsert": "false" }, body: bytes, cache: "no-store" });
   assert.equal(upload.ok, true, "Storage upload failed: " + upload.status + " " + (await upload.text()).slice(0, 300));
   uploaded = true;
+
+  storageAdapter = new SupabaseStorageAdapter({
+    supabaseUrl: base, secretKey: process.env.SUPABASE_STORAGE_SECRET_KEY, bucket,
+  });
+  await storageAdapter.writeStagingObject(moveSourceKey, bytes, bytes.length, "video/mp4");
+  moveUploaded = true;
+  const promotedMetadata = await storageAdapter.promoteStagingObject(moveSourceKey, moveDestinationKey, bytes.length);
+  movePromoted = true;
+  assert.equal(promotedMetadata.size, bytes.length);
+  assert.equal(promotedMetadata.contentType, "video/mp4");
+  assert.equal(await storageAdapter.getObjectMetadata(moveSourceKey), null, "Storage move did not remove its staging source.");
+  assert.deepEqual(await storageAdapter.readRange(moveDestinationKey, 0, 4095), bytes.subarray(0, 4096));
 
   const metadata = await fetch(authenticatedUrl, { method: "HEAD", headers, cache: "no-store" });
   assert.equal(metadata.status, 200, "Storage HEAD metadata request failed.");
@@ -97,12 +115,15 @@ try {
     sha256: sha(bytes),
     directStorage: { head: metadata.status, fullGet: full.status, verifiedRanges: 4 },
     gateway: { fullGet: delivered.status, verifiedRanges: 3, invalidRange: invalid.status },
+    promotion: { sourceRemoved: true, destinationSize: promotedMetadata.size, verifiedRangeBytes: 4096 },
   }, null, 2));
 } finally {
   if (server) {
     server.kill("SIGTERM");
     await Promise.race([new Promise(resolve => server.once("exit", resolve)), delay(2000)]);
   }
+  if (moveUploaded && !movePromoted) await storageAdapter.deleteObject(moveSourceKey).catch(() => {});
+  if (movePromoted) await storageAdapter.deleteObject(moveDestinationKey).catch(() => {});
   if (uploaded) {
     const cleanup = await fetch(objectUrl, { method: "DELETE", headers, cache: "no-store" });
     if (!cleanup.ok && cleanup.status !== 404) {
