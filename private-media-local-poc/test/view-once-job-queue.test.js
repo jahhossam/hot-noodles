@@ -51,7 +51,7 @@ test("failure records only a normalized error code and releases the lease", asyn
     errorCode: "transcode_failed",
   }), row);
   assert.match(calls.find(x => x.sql?.includes("last_error_code")).sql, /power\(2/);
-  assert.throws(() => queue.fail({
+  await assert.rejects(queue.fail({
     jobId: "job-1", leaseToken: "lease-1", now: "2026-12-24T10:00:00Z",
     errorCode: "secret:raw-error-message",
   }), /normalized/);
