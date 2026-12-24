@@ -1318,6 +1318,34 @@ async function handle(request, response) {
           "Set-Cookie": clearViewOnceCookie(releaseClipId),
         });
       }
+
+      const removeClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)$/);
+      if (removeClipId) {
+        const actor = resolveActor(request);
+        const existing = await viewOnceRepository.getClip(removeClipId);
+        if (!existing || existing.ownerId !== actor) throw new HttpError(404, "View Once clip not found.");
+        if (existing.lifecycleState === "removed") {
+          return sendJson(response, 200, {
+            clipId: removeClipId, lifecycleState: "removed", removedAt: existing.removedAt || null,
+          });
+        }
+        const now = viewOnceNow().toISOString();
+        const removed = await viewOnceRepository.removeClip({
+          ownerId: actor, clipId: removeClipId, now,
+        });
+        if (!removed) throw new HttpError(409, "View Once clip could not be removed.");
+        const asset = assetById.get(removeClipId);
+        if (asset) {
+          asset.lifecycleState = "removed";
+          asset.removedAt = new Date(now);
+        }
+        return sendJson(response, 200, {
+          clipId: removeClipId,
+          lifecycleState: "removed",
+          removedAt: now,
+          storageCleanup: "deferred",
+        });
+      }
     }
 
     if (request.method === "GET") {
