@@ -646,7 +646,8 @@ async function handle(request, response) {
         throw new HttpError(400, "product must be view_once or creator_library.");
       }
       const tusEndpoint = input.product === "view_once" &&
-        process.env.STORAGE_ADAPTER === "supabase" && !SUPABASE_AUTH_TEST_STUB
+        process.env.STORAGE_ADAPTER === "supabase" &&
+        process.env.ACCESS_REPOSITORY === "postgres" && !SUPABASE_AUTH_TEST_STUB
         ? resolveSupabaseTusEndpoint() : null;
       const useTus = Boolean(tusEndpoint);
       const bucketName = process.env.SUPABASE_STORAGE_BUCKET || "private-media";
