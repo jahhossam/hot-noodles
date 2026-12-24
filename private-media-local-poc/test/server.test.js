@@ -332,7 +332,7 @@ test("View Once gateway uses a scoped lease and enforces server-timed completion
     actor: "member-1", method: "DELETE",
   });
   assert.equal(released.response.status, 200);
-  const afterRelease = await request("/media/view-once/clip-a", { cookie: apiCookie });
+  const afterRelease = await request("/media/view-once/clip-a", { cookie: mediaCookie });
   assert.equal(afterRelease.response.status, 403);
 });
 
@@ -373,8 +373,10 @@ test("newly published View Once uploads enter the same rail and lease gateway", 
     actor: "member-1", method: "POST",
   });
   assert.equal(claim.response.status, 201);
-  const viewOnceCookie = claim.response.headers.get("set-cookie").split(";")[0];
-  const media = await request("/media/view-once/" + finalized.data.assetId, { cookie: apiCookie });
+  const setCookies = claim.response.headers.get("set-cookie") || "";
+  const mediaCookie = setCookies.match(/hn_view_once_media=[^;]+/)?.[0];
+  assert.ok(mediaCookie);
+  const media = await request("/media/view-once/" + finalized.data.assetId, { cookie: mediaCookie });
   assert.equal(media.response.status, 200);
   assert.equal(media.data.toString(), bytes.toString());
 
@@ -387,7 +389,7 @@ test("newly published View Once uploads enter the same rail and lease gateway", 
   });
   assert.equal(removed.response.status, 200);
   assert.equal(removed.data.lifecycleState, "removed");
-  const afterRemoval = await request("/media/view-once/" + finalized.data.assetId, { cookie: apiCookie });
+  const afterRemoval = await request("/media/view-once/" + finalized.data.assetId, { cookie: mediaCookie });
   assert.equal(afterRemoval.response.status, 409);
 });
 
