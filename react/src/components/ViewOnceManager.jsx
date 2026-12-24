@@ -162,7 +162,7 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
             setUploadProgress(Math.min(100, Math.round((uploaded / file.size) * 100)))
           }, controller.signal)
         } else {
-          await viewOnceApi.uploadBytes(session.uploadPath, file, 'video/mp4')
+          await viewOnceApi.uploadBytes(session.uploadPath, file, 'video/mp4', controller.signal)
           setUploadProgress(100)
         }
         setStep('Verifying upload and checksum')
