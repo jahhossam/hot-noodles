@@ -12,6 +12,9 @@ CREATE TABLE auth.users (id uuid PRIMARY KEY);
 CREATE FUNCTION auth.uid() RETURNS uuid
   LANGUAGE sql STABLE
   AS $auth_uid$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $auth_uid$;
+CREATE FUNCTION auth.role() RETURNS text
+  LANGUAGE sql STABLE
+  AS $auth_role$ SELECT nullif(current_setting('request.jwt.claim.role', true), '') $auth_role$;
 CREATE SCHEMA storage;
 CREATE TABLE storage.objects (
   bucket_id text NOT NULL,
@@ -314,6 +317,15 @@ BEGIN
 END
 $revocation$;
 RESET ROLE;
+
+-- The trusted server-side service role is the only identity allowed to move
+-- the immutable staging object into its final private quarantine key.
+SET request.jwt.claim.role = 'service_role';
+UPDATE storage.objects
+SET name = 'private/view-once/55555555-5555-4555-8555-555555555555'
+WHERE bucket_id = 'private-media'
+  AND name = 'staging/view-once/44444444-4444-4444-8444-444444444444';
+RESET request.jwt.claim.role;
 
 -- Even an existing PUBLIC Storage policy must not allow anonymous staging writes.
 SET ROLE anon;
