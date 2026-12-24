@@ -55,7 +55,7 @@ BEGIN
       'private_media.playback_sessions',
       'private_media.view_once_statuses',
       'private_media.view_once_clips',
-      'private_media.view_once_claims',
+      'private_media.view_once_claims'
     ]) AS table_name
     WHERE has_table_privilege('anon', table_name, 'SELECT')
        OR has_table_privilege('authenticated', table_name, 'SELECT')
