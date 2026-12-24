@@ -488,9 +488,10 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
           const persisted = await freshRepository.getUploadSessionByAssetId({
             assetId: futureClipId, ownerId: viewOnceOwnerId,
           });
-          assert.equal(persisted.state, "published");
+          assert.equal(persisted.state, "processed");
           assert.equal(persisted.stagingObjectKey, "staging/view-once/" + uploadId);
-          assert.equal((await freshRepository.getClip(futureClipId)).objectKey, finalizedSession.finalObjectKey);
+          assert.equal(persisted.processedObjectKey, `private/view-once-processed/${uploadId}.mp4`);
+          assert.equal(await freshRepository.getClip(futureClipId), null);
         } finally {
           await freshPool.end();
         }
