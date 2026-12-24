@@ -264,6 +264,8 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
           viewerId: viewOnceViewerB, now: "2026-12-23T12:01:12.000Z",
         });
         assert.equal(ownerRail[0].availableClipCount, 1);
+        assert.equal(ownerRail[0].clips[0].durationMs, 7_000);
+        assert.equal(ownerRail[0].clips[0].clipId, viewOnceClipId);
         assert.equal(viewerARail.length, 0);
         assert.equal(viewerBRail[0].availableClipCount, 1);
 
