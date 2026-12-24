@@ -186,11 +186,22 @@
 }
 
 .hn-view-once-viewer-owner {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding-right: 50px;
 }
 
+.hn-view-once-viewer-owner .avatar {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: 11px;
+  overflow: hidden;
+}
+
+.hn-view-once-viewer-owner > div { display: grid; gap: 2px; }
 .hn-view-once-viewer-owner strong { font: 700 14px/1.2 var(--hn-font-body); }
 .hn-view-once-viewer-owner small { color: rgb(255 255 255 / 70%); font: 500 11px/1.2 var(--hn-font-body); }
 
