@@ -40,12 +40,12 @@ export class SupabaseStorageAdapter {
     encodeObjectPath(key);
   }
 
-  async writeStagingObject(key, bytes, maximumBytes) {
+  async writeStagingObject(key, bytes, maximumBytes, contentType = "application/octet-stream") {
     encodeObjectPath(key);
     if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > maximumBytes) {
       throw new Error("Staging upload size is invalid.");
     }
-    await this.uploadFile(key, bytes, "application/octet-stream");
+    await this.uploadFile(key, bytes, contentType);
     return { size: bytes.length };
   }
 
