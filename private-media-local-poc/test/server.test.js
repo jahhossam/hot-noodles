@@ -284,7 +284,7 @@ test("download grants remain separate and are revoked when the creator disables 
 
 test("View Once gateway uses an exclusive lease, supports Range, and rejects client-forged completion", async () => {
   const beforeClaim = await request("/media/view-once/clip-a", { actor: "member-1" });
-  assert.equal(beforeClaim.response.status, 403);
+  assert.equal(beforeClaim.response.status, 401);
 
   const rail = await request("/api/view-once/rail", { actor: "member-1" });
   assert.equal(rail.response.status, 200);
@@ -293,12 +293,16 @@ test("View Once gateway uses an exclusive lease, supports Range, and rejects cli
   const claim = await request("/api/view-once/clip-a/claim", { actor: "member-1", method: "POST" });
   assert.equal(claim.response.status, 201);
   assert.equal(claim.data.state, "reserved");
+  const viewOnceCookie = claim.response.headers.get("set-cookie").split(";")[0];
+  assert.match(claim.response.headers.get("set-cookie"), /HttpOnly/);
+  assert.match(claim.response.headers.get("set-cookie"), /SameSite=Lax/);
+  assert.match(claim.response.headers.get("set-cookie"), /Path=\/media\/view-once\/clip-a/);
 
   const secondDevice = await request("/api/view-once/clip-a/claim", { actor: "member-1", method: "POST" });
   assert.equal(secondDevice.response.status, 409);
 
   const media = await request("/media/view-once/clip-a", {
-    actor: "member-1", headers: { Range: "bytes=10-19" },
+    cookie: viewOnceCookie, headers: { Range: "bytes=10-19" },
   });
   assert.equal(media.response.status, 206);
   assert.equal(media.data.length, 10);
@@ -308,14 +312,14 @@ test("View Once gateway uses an exclusive lease, supports Range, and rejects cli
   });
   assert.equal(forgedCompletion.response.status, 403);
 
-  const stillAvailable = await request("/media/view-once/clip-a", { actor: "member-1" });
+  const stillAvailable = await request("/media/view-once/clip-a", { cookie: viewOnceCookie });
   assert.equal(stillAvailable.response.status, 200);
 
   const released = await request("/api/view-once/clip-a/claim?leaseId=" + encodeURIComponent(claim.data.claimId), {
     actor: "member-1", method: "DELETE",
   });
   assert.equal(released.response.status, 200);
-  const afterRelease = await request("/media/view-once/clip-a", { actor: "member-1" });
+  const afterRelease = await request("/media/view-once/clip-a", { cookie: viewOnceCookie });
   assert.equal(afterRelease.response.status, 403);
 });
 
@@ -353,7 +357,8 @@ test("newly published View Once uploads enter the same rail and lease gateway", 
     actor: "member-1", method: "POST",
   });
   assert.equal(claim.response.status, 201);
-  const media = await request("/media/view-once/" + finalized.data.assetId, { actor: "member-1" });
+  const viewOnceCookie = claim.response.headers.get("set-cookie").split(";")[0];
+  const media = await request("/media/view-once/" + finalized.data.assetId, { cookie: viewOnceCookie });
   assert.equal(media.response.status, 200);
   assert.equal(media.data.toString(), bytes.toString());
 });
