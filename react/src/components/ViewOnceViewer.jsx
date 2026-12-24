@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { viewOnceApi } from '../lib/viewOnceApi'
 
 export default function ViewOnceViewer({ status, onClose, onRefresh }) {
@@ -18,12 +18,7 @@ export default function ViewOnceViewer({ status, onClose, onRefresh }) {
   const completionRef = useRef(false)
   const activeClip = clips[index] || null
 
-  const releaseClaim = useCallback(async () => {
-    const active = claimRef.current
-    claimRef.current = null
-    if (!active || completionRef.current) return
-    try { await viewOnceApi.release(active.clipId, active.claimId) } catch {}
-  }, [])
+
 
   useEffect(() => {
     if (!activeClip) return undefined
@@ -72,11 +67,13 @@ export default function ViewOnceViewer({ status, onClose, onRefresh }) {
   }, [])
 
   async function startPlayback() {
-    if (!activeClip || !claim || startedRef.current || starting) return
+    if (!activeClip || !claim || starting) return
     setStarting(true)
     try {
-      await viewOnceApi.start(activeClip.clipId)
-      startedRef.current = true
+      if (!startedRef.current) {
+        await viewOnceApi.start(activeClip.clipId)
+        startedRef.current = true
+      }
       await videoRef.current?.play()
     } catch (requestError) {
       setError(requestError.message || 'Playback could not start.')
@@ -158,6 +155,7 @@ export default function ViewOnceViewer({ status, onClose, onRefresh }) {
             }
           }}
           onEnded={completePlayback}
+          onError={() => setError('This clip could not be loaded. Check your connection and try again.')}
           onClick={() => {
             if (videoRef.current?.paused) void startPlayback()
             else videoRef.current?.pause()
