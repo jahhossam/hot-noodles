@@ -151,6 +151,5 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
   expect([401, 403, 404, 409, 410]).toContain(mediaAfterRemoval)
 
   await viewerContext.close()
-  await viewerContext.close()
   await ownerContext.close()
 })
