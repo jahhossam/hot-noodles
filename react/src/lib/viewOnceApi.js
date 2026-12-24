@@ -90,7 +90,7 @@ async function uploadTus(upload, file, onProgress, signal) {
     try { window.localStorage.setItem(resumeKey, uploadUrl) } catch {}
   }
 
-  let offset = await readTusOffset(uploadUrl, signal)
+  let offset = await readTusOffset(uploadUrl, signal, file.size)
   let retries = 0
   while (offset < file.size) {
     const end = Math.min(offset + TUS_CHUNK_BYTES, file.size)
@@ -106,7 +106,7 @@ async function uploadTus(upload, file, onProgress, signal) {
         signal,
       )
       if (response.status === 409) {
-        const nextOffset = await readTusOffset(uploadUrl, signal)
+        const nextOffset = await readTusOffset(uploadUrl, signal, file.size)
         if (nextOffset === offset) throw new Error('Another device is using this resumable upload.')
         offset = nextOffset
         retries = 0
@@ -126,7 +126,7 @@ async function uploadTus(upload, file, onProgress, signal) {
       if (signal?.aborted) throw error
       if (retries >= TUS_RETRY_DELAYS.length - 1) throw error
       await sleep(TUS_RETRY_DELAYS[++retries])
-      offset = await readTusOffset(uploadUrl, signal)
+      offset = await readTusOffset(uploadUrl, signal, file.size)
       onProgress?.(offset, file.size)
     }
   }
