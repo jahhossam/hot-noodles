@@ -360,19 +360,19 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         });
         assert.equal(uploaded.state, "uploaded");
 
-        const finalized = await viewOnceRepository.transitionUploadSession({
+        const finalizing = await viewOnceRepository.transitionUploadSession({
           sessionId: uploadId, ownerId: viewOnceOwnerId,
           fromState: "uploaded", toState: "finalizing",
-          patch: {
-            finalObjectKey: "private/view-once/" + futureClipId,
-            finalizedAt: "2026-12-23T12:03:03.000Z",
-          },
           now: "2026-12-23T12:03:03.000Z",
         });
-        assert.equal(finalized.state, "finalizing");
+        assert.equal(finalizing.state, "finalizing");
         const finalizedSession = await viewOnceRepository.transitionUploadSession({
           sessionId: uploadId, ownerId: viewOnceOwnerId,
           fromState: "finalizing", toState: "finalized",
+          patch: {
+            finalObjectKey: "private/view-once/" + futureClipId,
+            finalizedAt: "2026-12-23T12:03:03.500Z",
+          },
           now: "2026-12-23T12:03:03.500Z",
         });
         assert.equal(finalizedSession.state, "finalized");
