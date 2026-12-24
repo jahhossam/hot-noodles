@@ -80,8 +80,7 @@ BEGIN
     SELECT 1 FROM unnest(ARRAY[
       'private_media.view_once_statuses',
       'private_media.view_once_clips',
-      'private_media.view_once_claims',
-      'private_media.view_once_replies'
+      'private_media.view_once_claims'
     ]) AS table_name
     WHERE NOT has_table_privilege('private_media_gateway', table_name, 'SELECT')
        OR NOT has_table_privilege('private_media_gateway', table_name, 'INSERT')
