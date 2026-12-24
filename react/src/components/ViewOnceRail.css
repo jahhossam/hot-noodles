@@ -1,7 +1,7 @@
 .hn-view-once-rail {
   position: fixed;
   z-index: 42;
-  left: 246px;
+  left: calc(max(24px, (100vw - 1180px) / 2) + 232px + clamp(32px, 5vw, 72px) - 76px);
   top: 50%;
   transform: translateY(-50%);
   display: flex;
@@ -355,8 +355,11 @@
 @keyframes hn-view-once-glow { to { filter: hue-rotate(360deg); } }
 @keyframes hn-view-once-spin { to { transform: rotate(360deg); } }
 
-@media (min-width: 701px) and (max-width: 1024px) {
-  .hn-view-once-rail { left: 190px; }
+@media (min-width: 701px) and (max-width: 900px) {
+  .hn-view-once-rail { left: calc(max(16px, (100vw - 820px) / 2) + 180px + 20px - 76px); }
+}
+@media (min-width: 901px) and (max-width: 1024px) {
+  .hn-view-once-rail { left: calc(max(20px, (100vw - 900px) / 2) + 190px + 24px - 76px); }
 }
 @media (max-width: 700px) {
   .hn-view-once-rail {
