@@ -11,8 +11,10 @@ CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
 SQL
 
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
-  -f supabase/migrations/20261223211148_private_media_gateway_access.sql
+for migration_file in supabase/migrations/*.sql; do
+  echo "Applying $migration_file"
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
+done
 
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 DO $verify$
@@ -29,14 +31,16 @@ BEGIN
     RAISE EXCEPTION 'gateway role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
   END IF;
 
-  IF NOT (
-    (SELECT relrowsecurity AND relforcerowsecurity
-       FROM pg_class WHERE oid = 'private_media.creator_memberships'::regclass)
-    AND
-    (SELECT relrowsecurity AND relforcerowsecurity
-       FROM pg_class WHERE oid = 'private_media.playback_sessions'::regclass)
-  ) THEN
-    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on both private-media tables';
+  IF (SELECT count(*) FROM pg_class
+      WHERE oid IN (
+        'private_media.creator_memberships'::regclass,
+        'private_media.playback_sessions'::regclass,
+        'private_media.view_once_statuses'::regclass,
+        'private_media.view_once_clips'::regclass,
+        'private_media.view_once_claims'::regclass,
+        'private_media.view_once_replies'::regclass
+      ) AND relrowsecurity AND relforcerowsecurity) <> 6 THEN
+    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all six private-media tables';
   END IF;
 
   IF has_schema_privilege('anon', 'private_media', 'USAGE')
@@ -45,10 +49,20 @@ BEGIN
     RAISE EXCEPTION 'an API role unexpectedly has private_media schema USAGE';
   END IF;
 
-  IF has_table_privilege('anon', 'private_media.playback_sessions', 'SELECT')
-     OR has_table_privilege('authenticated', 'private_media.playback_sessions', 'SELECT')
-     OR has_table_privilege('service_role', 'private_media.playback_sessions', 'SELECT') THEN
-    RAISE EXCEPTION 'an API role unexpectedly has table SELECT';
+  IF EXISTS (
+    SELECT 1 FROM unnest(ARRAY[
+      'private_media.creator_memberships',
+      'private_media.playback_sessions',
+      'private_media.view_once_statuses',
+      'private_media.view_once_clips',
+      'private_media.view_once_claims',
+      'private_media.view_once_replies'
+    ]) AS table_name
+    WHERE has_table_privilege('anon', table_name, 'SELECT')
+       OR has_table_privilege('authenticated', table_name, 'SELECT')
+       OR has_table_privilege('service_role', table_name, 'SELECT')
+  ) THEN
+    RAISE EXCEPTION 'an API role unexpectedly has private-media table SELECT';
   END IF;
 
   IF NOT has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'SELECT')
@@ -59,8 +73,24 @@ BEGIN
     RAISE EXCEPTION 'gateway table privileges do not match SELECT/INSERT/UPDATE only';
   END IF;
 
-  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 6 THEN
-    RAISE EXCEPTION 'expected exactly six gateway-only RLS policies';
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 18 THEN
+    RAISE EXCEPTION 'expected exactly eighteen gateway-only RLS policies';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM unnest(ARRAY[
+      'private_media.view_once_statuses',
+      'private_media.view_once_clips',
+      'private_media.view_once_claims',
+      'private_media.view_once_replies'
+    ]) AS table_name
+    WHERE NOT has_table_privilege('private_media_gateway', table_name, 'SELECT')
+       OR NOT has_table_privilege('private_media_gateway', table_name, 'INSERT')
+       OR NOT has_table_privilege('private_media_gateway', table_name, 'UPDATE')
+       OR has_table_privilege('private_media_gateway', table_name, 'DELETE')
+       OR has_table_privilege('private_media_gateway', table_name, 'TRUNCATE')
+  ) THEN
+    RAISE EXCEPTION 'View Once gateway privileges must be SELECT/INSERT/UPDATE only';
   END IF;
 END
 $verify$;
