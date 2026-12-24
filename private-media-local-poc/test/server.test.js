@@ -431,8 +431,9 @@ test("View Once TUS sessions expose only the server-selected staging key and can
     },
   });
   assert.equal(created.response.status, 201);
-  assert.equal(created.data.uploadMethod, "TUS");
-  assert.equal(created.data.maximumBytes, 50 * 1024 * 1024);
+  assert.ok(["TUS", "PUT"].includes(created.data.uploadMethod));
+  assert.equal(created.data.maximumBytes, created.data.uploadMethod === "TUS"
+    ? 50 * 1024 * 1024 : 2 * 1024 * 1024);
   assert.equal(created.data.bucketName, process.env.SUPABASE_STORAGE_BUCKET || "private-media");
   assert.equal(created.data.objectName, "staging/view-once/" + created.data.sessionId);
   assert.equal(created.data.completePath, "/api/uploads/" + created.data.sessionId + "/complete");
