@@ -64,7 +64,7 @@ test("rejects unbounded leases and malformed worker identifiers", async () => {
   await assert.rejects(queue.claimNext({ workerId: "worker-a", now: "2026-12-24T10:00:00Z", leaseMs: 1 }), /lease/);
 });
 
-test("gateway enqueue is INSERT-only and never requires SELECT via RETURNING", async () => {
+test("gateway enqueue is INSERT-only and avoids conflict-target SELECT privileges", async () => {
   const { pool, calls } = mockPool([{ rows: [], rowCount: 1 }]);
   const client = await pool.connect();
   const inserted = await PostgresViewOnceJobQueue.enqueueInTransaction(client, {
