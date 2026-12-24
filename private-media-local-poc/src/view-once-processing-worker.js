@@ -77,6 +77,7 @@ export function createViewOnceProcessingWorker({
     }
 
     let leaseLost = false;
+    const abortController = new AbortController();
     let heartbeatInFlight = null;
     const heartbeatTimer = setInterval(() => {
       if (heartbeatInFlight || leaseLost) return;
@@ -86,9 +87,10 @@ export function createViewOnceProcessingWorker({
             jobId: job.id, leaseToken: job.lease_token,
             now: clock().toISOString(), leaseMs,
           });
-          if (!renewed) leaseLost = true;
+          if (!renewed) { leaseLost = true; abortController.abort(); }
         } catch {
           leaseLost = true;
+          abortController.abort();
         } finally {
           heartbeatInFlight = null;
         }
@@ -117,7 +119,9 @@ export function createViewOnceProcessingWorker({
       const sourcePath = path.join(workDirectory, "quarantine-source.mp4");
       const outputDirectory = path.join(workDirectory, "processed");
       await mkdir(outputDirectory, { mode: 0o700 });
-      await storage.downloadToFile(input.quarantineObjectKey, sourcePath, { mode: 0o600 });
+      await storage.downloadToFile(input.quarantineObjectKey, sourcePath, {
+        mode: 0o600, maxBytes: MAX_SOURCE_BYTES, signal: abortController.signal,
+      });
       ensureLease();
 
       const sourceFacts = await fileFacts(sourcePath, MAX_SOURCE_BYTES);
@@ -125,7 +129,7 @@ export function createViewOnceProcessingWorker({
         throw workerError("worker_source_integrity_failed");
       }
 
-      const manifest = await processMedia(sourcePath, outputDirectory);
+      const manifest = await processMedia(sourcePath, outputDirectory, { signal: abortController.signal });
       ensureLease();
       const renditionPath = manifest?.output?.path;
       const posterPath = manifest?.poster?.path;
@@ -148,12 +152,12 @@ export function createViewOnceProcessingWorker({
       assertPrivateKey(posterKey, "private/view-once-posters/");
       await storage.putFileIdempotent({
         key: renditionKey, filePath: renditionPath, contentType: "video/mp4",
-        expectedSize: rendition.size, expectedSha256: rendition.sha256,
+        expectedSize: rendition.size, expectedSha256: rendition.sha256, signal: abortController.signal,
       });
       ensureLease();
       await storage.putFileIdempotent({
         key: posterKey, filePath: posterPath, contentType: "image/jpeg",
-        expectedSize: poster.size, expectedSha256: poster.sha256,
+        expectedSize: poster.size, expectedSha256: poster.sha256, signal: abortController.signal,
       });
       ensureLease();
 

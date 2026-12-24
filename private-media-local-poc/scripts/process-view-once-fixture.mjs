@@ -17,9 +17,9 @@ const PROCESS_TIMEOUT_MS = 60_000;
 const MAX_STDOUT_BYTES = 2 * 1024 * 1024;
 const MAX_STDERR_BYTES = 256 * 1024;
 
-function run(command, args, { timeoutMs = PROCESS_TIMEOUT_MS } = {}) {
+function run(command, args, { timeoutMs = PROCESS_TIMEOUT_MS, signal } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { shell: false, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, args, { shell: false, stdio: ["ignore", "pipe", "pipe"], signal });
     const stdout = [];
     const stderr = [];
     let stdoutBytes = 0;
@@ -57,7 +57,7 @@ function run(command, args, { timeoutMs = PROCESS_TIMEOUT_MS } = {}) {
   });
 }
 
-async function probe(file) {
+async function probe(file, { signal } = {}) {
   const result = await run("ffprobe", [
     "-v", "error", "-show_format", "-show_streams", "-of", "json", file,
   ]);
@@ -97,14 +97,14 @@ async function sha256(file) {
   return createHash("sha256").update(await readFile(file)).digest("hex");
 }
 
-export async function processViewOnce(inputPath, outputDirectory) {
+export async function processViewOnce(inputPath, outputDirectory, { signal } = {}) {
   const source = path.resolve(inputPath);
   const outputDir = path.resolve(outputDirectory);
   const sourceInfo = await stat(source);
   if (!sourceInfo.isFile() || sourceInfo.size < 12) throw new Error("Source file is missing or too small.");
   await mkdir(outputDir, { recursive: true });
 
-  const sourceProbe = await probe(source);
+  const sourceProbe = await probe(source, { signal });
   const sourceFacts = validateSource(sourceProbe);
   const outputPath = path.join(outputDir, "view-once-processed.mp4");
   const posterPath = path.join(outputDir, "view-once-poster.jpg");
@@ -120,7 +120,7 @@ export async function processViewOnce(inputPath, outputDirectory) {
     outputPath,
   ]);
 
-  const outputProbe = await probe(outputPath);
+  const outputProbe = await probe(outputPath, { signal });
   const outputFacts = validateSource(outputProbe);
   const outputVideo = outputProbe.streams.find(stream => stream.codec_type === "video");
   if (outputVideo.codec_name !== "h264" || outputVideo.pix_fmt !== "yuv420p" ||
@@ -130,13 +130,13 @@ export async function processViewOnce(inputPath, outputDirectory) {
   if (outputFacts.duration > MAX_DURATION_SECONDS) throw new Error("Processed duration exceeded the View Once limit.");
 
   // Decode the entire rendition; a successful probe alone does not prove decodability.
-  await run("ffmpeg", ["-nostdin", "-hide_banner", "-v", "error", "-i", outputPath, "-f", "null", "-"]);
+  await run("ffmpeg", ["-nostdin", "-hide_banner", "-v", "error", "-i", outputPath, "-f", "null", "-"], { signal });
   await run("ffmpeg", [
     "-nostdin", "-hide_banner", "-v", "error", "-y", "-ss", "0.5", "-i", outputPath,
     "-frames:v", "1", "-vf", "scale=w='min(720,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease",
     "-map_metadata", "-1", "-q:v", "3", posterPath,
   ]);
-  const posterProbe = await probe(posterPath);
+  const posterProbe = await probe(posterPath, { signal });
   if (!posterProbe.streams?.some(stream => stream.codec_type === "video")) {
     throw new Error("Generated poster failed image verification.");
   }

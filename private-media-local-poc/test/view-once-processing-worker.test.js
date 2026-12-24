@@ -18,7 +18,7 @@ async function harness(overrides = {}) {
   const source = Buffer.from("synthetic quarantined source video");
   const rendition = Buffer.from("synthetic processed rendition");
   const poster = Buffer.from("synthetic poster");
-  const calls = { heartbeat: 0, fail: [], complete: [], uploads: [], downloads: [] };
+  const calls = { heartbeat: 0, fail: [], complete: [], uploads: [], downloads: [], signals: [] };
   let claim = { id: jobId, upload_session_id: sessionId, lease_token: leaseToken };
   const queue = {
     async claimNext() { const current = claim; claim = null; return current; },
@@ -46,7 +46,7 @@ async function harness(overrides = {}) {
     },
     async putFileIdempotent(args) { calls.uploads.push(args); },
   };
-  const defaultProcessor = async (_source, outDir) => {
+  const defaultProcessor = async (_source, outDir, options = {}) => {\n    calls.signals.push(options.signal);
     if (overrides.processorError) throw Object.assign(new Error("sensitive internal detail"), { code: "ffmpeg_failed" });
     await mkdir(outDir, { recursive: true });
     const outputPath = path.join(outDir, "rendition.mp4");
@@ -142,5 +142,17 @@ test("does not mark the upload processed if the atomic fenced completion rejects
     assert.equal(result.errorCode, "lease_lost");
     assert.equal(h.calls.complete.length, 1);
     assert.equal(h.calls.fail.length, 0);
+  } finally { await rm(h.root, { recursive: true, force: true }); }
+});
+
+test("passes abort signals and source byte limits to external adapters", async () => {
+  const h = await harness();
+  try {
+    const result = await h.worker.runOnce();
+    assert.equal(result.completed, true);
+    assert.ok(h.calls.signals.length >= 2);
+    assert.ok(h.calls.signals.every(signal => signal instanceof AbortSignal));
+    assert.equal(h.calls.uploads[0].signal instanceof AbortSignal, true);
+    assert.equal(h.calls.uploads[1].signal instanceof AbortSignal, true);
   } finally { await rm(h.root, { recursive: true, force: true }); }
 });
