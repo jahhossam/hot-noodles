@@ -2,7 +2,7 @@ name: Hot-noodles end-to-end navigation tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, integration/pr4-pr7-reconciled]
     paths:
       - 'react/**'
       - '.github/workflows/ui-e2e.yml'
@@ -27,6 +27,7 @@ jobs:
           VITE_BASE_PATH: /
           VITE_SUPABASE_URL: https://uqtrujlkxkvercdcdwml.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_e2e_test_key
+          VITE_PRIVATE_MEDIA_GATEWAY_URL: http://127.0.0.1:4173
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
         env:
