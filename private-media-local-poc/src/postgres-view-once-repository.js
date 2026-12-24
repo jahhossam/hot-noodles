@@ -59,14 +59,18 @@ function uploadSessionFromRow(row) {
   return row ? {
     id: row.id,
     assetId: row.asset_id,
+    product: "view_once",
     ownerId: row.owner_id,
     statusId: row.status_id,
     expectedSize: Number(row.expected_size),
     expectedSha256: row.expected_sha256,
     durationMs: row.duration_ms,
+    durationSeconds: row.duration_ms / 1000,
     contentType: row.content_type,
     stagingObjectKey: row.staging_object_key,
+    stagingKey: row.staging_object_key,
     coverStagingObjectKey: row.cover_staging_object_key,
+    coverStagingKey: row.cover_staging_object_key,
     finalObjectKey: row.final_object_key,
     coverObjectKey: row.cover_object_key,
     uploadedSize: row.uploaded_size == null ? null : Number(row.uploaded_size),
@@ -220,7 +224,7 @@ export class PostgresViewOnceRepository {
     const transitions = {
       created: ["receiving", "cancelled", "expired", "rejected"],
       receiving: ["created", "uploaded", "rejected"],
-      uploaded: ["finalized", "expired", "rejected"],
+      uploaded: ["uploaded", "finalized", "expired", "rejected"],
       finalized: ["published", "rejected"],
     };
     if (!transitions[fromState]?.includes(toState)) return null;
