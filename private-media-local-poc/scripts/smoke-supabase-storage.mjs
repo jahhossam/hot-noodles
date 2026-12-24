@@ -22,6 +22,7 @@ const authenticatedUrl = base + "/storage/v1/object/authenticated/" + encodeURIC
 const serverPort = Number(process.env.STORAGE_TRANSPORT_TEST_PORT || 4219);
 const gatewayBase = "http://127.0.0.1:" + serverPort;
 let server;
+let storageAdapter;
 let uploaded = false;
 let moveUploaded = false;
 let movePromoted = false;
@@ -31,7 +32,7 @@ try {
   assert.equal(upload.ok, true, "Storage upload failed: " + upload.status + " " + (await upload.text()).slice(0, 300));
   uploaded = true;
 
-  const storageAdapter = new SupabaseStorageAdapter({
+  storageAdapter = new SupabaseStorageAdapter({
     supabaseUrl: base, secretKey: process.env.SUPABASE_STORAGE_SECRET_KEY, bucket,
   });
   await storageAdapter.uploadFile(moveSourceKey, bytes, "video/mp4");
