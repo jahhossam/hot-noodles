@@ -55,7 +55,7 @@ CREATE TABLE private_media.view_once_upload_sessions (
   ),
   CHECK (
     state <> 'published' OR
-    (published_clip_id IS NOT NULL AND published_at IS NOT NULL)
+    (published_clip_id = asset_id AND published_at IS NOT NULL)
   ),
   FOREIGN KEY (status_id, owner_id)
     REFERENCES private_media.view_once_statuses(id, owner_id) ON DELETE CASCADE
