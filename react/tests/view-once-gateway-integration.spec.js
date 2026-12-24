@@ -55,13 +55,14 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
   const secondContext = await browser.newContext()
   const secondPage = await secondContext.newPage()
   await signIn(secondPage, secondViewerToken, 'member-2')
-  const competingClaim = await secondPage.evaluate(async () => {
-    try {
-      await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.claim('clip-a')
-      return 'claimed'
-    } catch (error) { return error.message }
+  const secondViewerClaim = await secondPage.evaluate(async () => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.claim('clip-a')).state)
+  expect(secondViewerClaim).toBe('reserved')
+  const secondViewerMediaStatus = await secondPage.evaluate(async () => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    const response = await fetch(api.mediaUrl('clip-a'), { headers: { Range: 'bytes=0-15' }, credentials: 'include' })
+    return response.status
   })
-  expect(competingClaim).toMatch(/already|claimed|available/i)
+  expect(secondViewerMediaStatus).toBe(206)
 
   await secondContext.close()
   await viewerContext.close()
