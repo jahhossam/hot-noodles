@@ -8,7 +8,7 @@ on:
       - 'private-media-local-poc/**'
       - '.github/workflows/ui-e2e.yml'
   pull_request:
-    branches: [main, integration/pr4-pr7-reconciled]
+    branches: [main, integration/pr4-pr7-reconciled, integration/view-once-full-stack-v2]
     paths:
       - 'react/**'
       - '.github/workflows/ui-e2e.yml'
