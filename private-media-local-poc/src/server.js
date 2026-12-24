@@ -1257,6 +1257,23 @@ async function handle(request, response) {
         }, { "Set-Cookie": issueViewOnceCookie(clipId, cookieToken, 30) });
       }
 
+      const startClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/start$/);
+      if (startClipId) {
+        const actor = resolveActor(request);
+        const cookieToken = readViewOnceCookie(request);
+        if (!cookieToken) throw new HttpError(401, "A scoped View Once playback cookie is required.");
+        const started = await viewOnceRepository.startPlaybackByCookie({
+          clipId: startClipId, cookieTokenHash: hashPlaybackToken(cookieToken),
+          now: viewOnceNow().toISOString(),
+        });
+        if (!started || started.viewerId !== actor) {
+          throw new HttpError(403, "A current playback lease for this viewer is required.");
+        }
+        return sendJson(response, 200, {
+          state: "playing", playbackStartedAt: started.playbackStartedAt,
+        });
+      }
+
       const completeClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/complete$/);
       if (completeClipId) {
         const actor = resolveActor(request);
@@ -1332,7 +1349,7 @@ async function handle(request, response) {
         if (!cookieToken) throw new HttpError(401, "A scoped View Once playback cookie is required.");
         const activeClaim = await viewOnceRepository.getActiveClaimByCookie({
           clipId: asset.id, cookieTokenHash: hashPlaybackToken(cookieToken),
-          now: viewOnceNow().toISOString(), startPlayback: request.method === "GET",
+          now: viewOnceNow().toISOString(),
         });
         if (!activeClaim) throw new HttpError(403, "A live, viewer-specific playback lease is required.");
         return await sendMedia(request, response, asset, { storage });
