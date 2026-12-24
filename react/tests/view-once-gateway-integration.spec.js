@@ -55,7 +55,7 @@ test('View Once TUS client resumes from the server offset after an interrupted c
       headCount += 1
       await route.fulfill({
         status: 200,
-        headers: { 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset) },
+        headers: { 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset), 'Upload-Length': String(7 * 1024 * 1024) },
       })
       return
     }
