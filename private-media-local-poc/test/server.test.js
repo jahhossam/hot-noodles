@@ -361,6 +361,9 @@ test("newly published View Once uploads enter the same rail and lease gateway", 
   assert.equal(rail.response.status, 200);
   assert.equal(rail.data.statuses[0].availableClipCount, 2);
   assert.ok(rail.data.statuses[0].clipIds.includes(finalized.data.assetId));
+  const publishedMetadata = rail.data.statuses[0].clips.find(item => item.clipId === finalized.data.assetId);
+  assert.equal(publishedMetadata.durationMs, 7_000);
+  assert.ok(publishedMetadata.expiresAt);
 
   const claim = await request("/api/view-once/" + finalized.data.assetId + "/claim", {
     actor: "member-1", method: "POST",
@@ -370,6 +373,14 @@ test("newly published View Once uploads enter the same rail and lease gateway", 
   const media = await request("/media/view-once/" + finalized.data.assetId, { cookie: viewOnceCookie });
   assert.equal(media.response.status, 200);
   assert.equal(media.data.toString(), bytes.toString());
+
+  const removed = await request("/api/view-once/" + finalized.data.assetId, {
+    actor: "owner-1", method: "DELETE",
+  });
+  assert.equal(removed.response.status, 200);
+  assert.equal(removed.data.lifecycleState, "removed");
+  const afterRemoval = await request("/media/view-once/" + finalized.data.assetId, { cookie: viewOnceCookie });
+  assert.equal(afterRemoval.response.status, 404);
 });
 
 test("upload integrity gate and separate Creator Library moderator approval work", async () => {
