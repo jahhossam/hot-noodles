@@ -1,6 +1,6 @@
 # View Once processing worker — queue foundation
 
-**Status:** durable queue plus a dependency-injected worker orchestration layer; a production PostgreSQL processing adapter is now implemented; the Storage adapter is still not connected.
+**Status:** durable queue, dependency-injected worker orchestration, PostgreSQL processing adapter, and a narrowly scoped Supabase Storage HTTP adapter are implemented. The per-object JWT issuer and hosted Storage RLS validation remain outstanding.
 
 ## Durable job lifecycle
 
@@ -18,7 +18,7 @@ The queue migration adds one idempotent processing job per upload session. The t
 The database worker and Storage worker identities must be separate:
 
 - `private_media_worker` is the PostgreSQL `NOLOGIN NOINHERIT NOBYPASSRLS` role. Provision a distinct backend-only database login and grant it this role. It can claim and update queue rows; the processed-state migration grants only the exact upload-session columns needed for source metadata reads and the one-way `finalized → processed` transition. It must not inherit gateway credentials.
-- Supabase Storage uses a separate custom JWT role, provisionally `private_media_storage_worker`. Supabase documents custom Storage roles by granting the role to `authenticator` and granting `anon` to the custom role. The worker will mint a short-lived JWT server-side for each claimed job, with only the exact source/rendition/poster object keys in claims. RLS on `storage.objects` will restrict source reads to authenticated object GET/info operations and output writes to those exact output keys. It must not use the Supabase service-role/secret key.
+- Supabase Storage uses a separate custom JWT role, provisionally `private_media_storage_worker`. Supabase documents custom Storage roles by granting the role to `authenticator` and granting `anon` to the custom role. The adapter requests a short-lived JWT from an injected token provider for each operation and exact object key. Required claims are `role=private_media_storage_worker`, `storage_operation=select|insert`, `storage_bucket`, and `storage_object_key`; the issuer must sign using the project's supported JWT signing key and keep that key server-side. The reference SQL grants only SELECT/INSERT and uses those claims to restrict each token to one object. The adapter has no list, delete, update, upsert, signed-URL, or service-role path.
 - Do not use signed URLs for worker transfers: Storage documents that signed URLs bypass the object policy after creation. Use authenticated requests with the narrowly scoped custom role instead.
 
 References: [Supabase custom Storage roles](https://supabase.com/docs/guides/storage/schema/custom-roles), [Storage access control](https://supabase.com/docs/guides/storage/security/access-control), and [operation-aware Storage helpers](https://supabase.com/docs/guides/storage/schema/helper-functions).
@@ -37,8 +37,14 @@ The worker heartbeats during processing, stops before further writes when the le
 
 `PostgresViewOnceProcessingRepository` reads only finalized, unexpired, checksum-matched sessions. Completion locks the job row under its current unexpired lease token, changes the upload session to `processed`, then completes the queue job in the same transaction. If either fence fails, the transaction rolls back. RLS and column-level grants restrict the worker to `finalized → processed`; it cannot set `validated` or `published`. The publication repository now uses the processed rendition and generated poster, never the quarantined source.
 
+## Storage adapter added
+
+`src/supabase-view-once-storage.js` uses authenticated Storage HTTP requests with a publishable API key and injected per-operation token provider. Downloads stream to private temporary files with a hard byte cap. Uploads are create-only (`x-upsert: false`); retries first compare the existing object's full byte count and SHA-256, and refuse to overwrite a conflicting object. The adapter does not expose listing or deletion.
+
+`sql/view_once_storage_worker.sql` is a reference-only hosted Supabase SQL script. It creates the custom role and exact-object SELECT/INSERT policies. Review the project's role grants and signing-key configuration before applying it; the local PostgreSQL CI database does not emulate the hosted Storage API/RLS environment.
+
 ## Not yet implemented
-- Supabase Storage adapter using a dedicated custom JWT role with exact-object RLS claims; do not use the service-role key for this worker.
+- The production JWT token issuer and hosted Supabase Storage RLS integration test. Do not put signing secrets in source control or reuse a service-role key.
 - Malware/parser-risk screening and moderation/rights workflows. FFmpeg technical validation does not prove consent, copyright ownership or legality; the worker's `processed` state must not be treated as publishable.
 - Actual worker process startup or deployment.
 
