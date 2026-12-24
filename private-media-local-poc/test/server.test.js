@@ -422,7 +422,7 @@ test("newly finalized View Once uploads remain private until processing and appr
 });
 
 test("View Once TUS sessions expose only the server-selected staging key and can be revoked", async () => {
-  const expectedSize = 3 * 1024 * 1024;
+  const expectedSize = 1024 * 1024;
   const created = await request("/api/uploads", {
     actor: "owner-1", method: "POST",
     body: {
