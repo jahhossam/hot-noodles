@@ -197,7 +197,7 @@ async function getOwnedUploadSession(request, sessionId) {
   const session = uploadSessions.get(sessionId) ||
     await viewOnceRepository.getUploadSession({ sessionId, ownerId: actor });
   if (!session || session.ownerId !== actor) throw new HttpError(404, "Upload session not found.");
-  if (session.state === "expired" || new Date(session.expiresAt).getTime() <= viewOnceNow().getTime()) {
+  if (session.state === "expired" || (["created", "receiving", "uploaded"].includes(session.state) && new Date(session.expiresAt).getTime() <= viewOnceNow().getTime())) {
     throw new HttpError(410, "Upload session expired.");
   }
   return session;
@@ -1283,6 +1283,20 @@ async function handle(request, response) {
           }
           return sendJson(response, 422, { assetId: asset.id, lifecycleState: asset.lifecycleState, validation: asset.validation });
         }
+        if (asset.product === "view_once") {
+          const uploadSession = await viewOnceRepository.getUploadSessionByAssetId({
+            assetId: asset.id, ownerId: actor,
+          });
+          if (!uploadSession || uploadSession.state !== "finalized") {
+            throw new HttpError(409, "Durable View Once upload session is not ready for validation.");
+          }
+          const validated = await viewOnceRepository.transitionUploadSession({
+            sessionId: uploadSession.id, ownerId: actor,
+            fromState: "finalized", toState: "validated",
+            now: viewOnceNow().toISOString(),
+          });
+          if (!validated) throw new HttpError(409, "View Once upload validation state changed concurrently.");
+        }
         asset.lifecycleState = "validation_passed";
         if (asset.product === "creator_library") {
           asset.moderationStatus = "pending_review";
@@ -1320,22 +1334,16 @@ async function handle(request, response) {
           ? new Date(publishedAt.getTime() + 12 * 60 * 60 * 1000)
           : null;
         if (asset.product === "view_once") {
-          let statusId = viewOnceStatuses.get(actor);
-          if (!statusId) {
-            const status = await viewOnceRepository.createStatus({
-              statusId: randomUUID(), ownerId: actor, now: publishedAt.toISOString(),
-            });
-            statusId = status.id;
-            viewOnceStatuses.set(actor, statusId);
+          const uploadSession = await viewOnceRepository.getUploadSessionByAssetId({
+            assetId: asset.id, ownerId: actor,
+          });
+          if (!uploadSession || uploadSession.state !== "validated") {
+            throw new HttpError(409, "View Once media must have a durably validated upload session before publication.");
           }
           let publishedClip;
           try {
-            publishedClip = await viewOnceRepository.publishClip({
-              statusId, ownerId: actor, clipId: asset.id, objectKey: asset.objectKey,
-              durationMs: (asset.durationSeconds || 10) * 1000,
-              byteSize: asset.byteSize || 1, sha256: asset.sha256 || "0".repeat(64),
-              contentType: asset.contentType || "application/octet-stream",
-              publishedAt: publishedAt.toISOString(),
+            publishedClip = await viewOnceRepository.publishUploadSession({
+              sessionId: uploadSession.id, ownerId: actor, now: publishedAt.toISOString(),
             });
           } catch (error) {
             if (/at most six unexpired clips/i.test(error.message)) {
@@ -1343,7 +1351,26 @@ async function handle(request, response) {
             }
             throw error;
           }
-          if (!publishedClip) throw new HttpError(409, "View Once status is unavailable.");
+          if (!publishedClip) {
+            const existing = await viewOnceRepository.getClip(asset.id);
+            if (!existing || existing.ownerId !== actor) throw new HttpError(409, "View Once status is unavailable or publication was already claimed.");
+            asset.publishedAt = new Date(existing.publishedAt);
+            asset.expiresAt = new Date(existing.expiresAt);
+            asset.lifecycleState = "published";
+            return sendJson(response, 200, {
+              assetId: asset.id, lifecycleState: asset.lifecycleState,
+              publishedAt: asset.publishedAt, expiresAt: asset.expiresAt,
+              viewOnceExpiryHours: 12,
+            });
+          }
+          asset.publishedAt = new Date(publishedClip.publishedAt);
+          asset.expiresAt = new Date(publishedClip.expiresAt);
+          asset.lifecycleState = "published";
+          return sendJson(response, 200, {
+            assetId: asset.id, lifecycleState: asset.lifecycleState,
+            publishedAt: asset.publishedAt, expiresAt: asset.expiresAt,
+            viewOnceExpiryHours: 12,
+          });
         }
         asset.publishedAt = publishedAt;
         asset.expiresAt = expiresAt;
