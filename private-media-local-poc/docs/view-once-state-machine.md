@@ -9,7 +9,7 @@
 - A clip duration is limited to 10 seconds.
 - The rail is viewer-specific: expired, removed and already-completed clips are omitted. A cube is present only while at least one unexpired clip remains unseen. The owner can still see their own unexpired management state.
 - The repository stores opaque relative storage object keys only. It does not return a public or signed URL.
-- A viewer obtains a short claim lease before playback. Only one device for the same viewer/clip can hold a live lease at a time. A different viewer has an independent claim.
+- A viewer obtains a short claim lease before playback. Only one device for the same viewer/clip can hold a live lease at a time. A different viewer has an independent claim. The gateway returns a clip-path-scoped HttpOnly cookie and stores only its SHA-256 hash with the lease.
 - An interrupted claim can be released or reclaimed after its lease expires. Buffering and claim creation do not consume the clip.
 - A completed claim is permanent for that viewer and clip. A second claim is denied.
 - Private replies are addressed to the clip owner. Only the owner and the individual sender can read a reply. There is no public comment surface or group conversation.
@@ -24,7 +24,7 @@ The existing upload/finalize/validate/publish flow now registers newly published
 - `GET|HEAD /media/view-once/:clipId` — every request requires a current lease and retains byte-range support.
 - `POST /api/view-once/:clipId/complete` — deliberately rejects client-originated completion.
 
-With the default local configuration, state remains in process memory and uses a deterministic fixture clock. With `ACCESS_REPOSITORY=postgres`, the gateway selects `PostgresViewOnceRepository`, rehydrates published clip metadata from PostgreSQL after process restart, and verifies a Supabase Auth identity on every View Once media request. The rail response does not yet include profile-image metadata, and there is no React rail/viewer UI. The completion endpoint remains intentionally disabled until a trusted playback verifier can establish natural completion.
+With the default local configuration, state remains in process memory and uses a deterministic fixture clock. With `ACCESS_REPOSITORY=postgres`, the gateway selects `PostgresViewOnceRepository` and rehydrates published clip metadata from PostgreSQL after process restart. The claim endpoint verifies Supabase Auth, then issues a path-scoped HttpOnly cookie whose SHA-256 hash is stored with the active lease. Every native video/Range request revalidates that cookie against the live database lease, so an HTML video element does not need to expose an access token or construct a signed URL. The rail response does not yet include profile-image metadata, and there is no React rail/viewer UI. The completion endpoint remains intentionally disabled until a trusted playback verifier can establish natural completion.
 
 ## Trust and completion boundary
 
@@ -34,7 +34,7 @@ A browser/PWA cannot guarantee screenshot or screen-recording prevention. The mo
 
 ## Concurrency and production requirements
 
-The in-memory adapter serializes transitions for deterministic tests. `PostgresViewOnceRepository` implements the durable transitions under the restricted `private_media_gateway` role. The migration creates private status, clip, claim and reply tables with RLS + FORCE RLS, no client-role schema/table access, and least-privilege gateway grants. The implementation enforces these invariants in PostgreSQL transactions:
+The in-memory adapter serializes transitions for deterministic tests. `PostgresViewOnceRepository` implements the durable transitions under the restricted `private_media_gateway` role. The migration creates private status, clip, claim and reply tables with RLS + FORCE RLS, no client-role schema/table access, and least-privilege gateway grants. Claim rows bind the lease to a 32-byte hashed HttpOnly cookie; completion and release clear that credential. The implementation enforces these invariants in PostgreSQL transactions:
 
 1. Clip publication and the six-live-clip cap are atomic per status/owner.
 2. Clip expiry is immutable: published_at + 12 hours.
