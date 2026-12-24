@@ -21,6 +21,7 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
   const [coverTime, setCoverTime] = useState(0)
   const [coverBlob, setCoverBlob] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState(0)
   const [step, setStep] = useState('')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -58,13 +59,14 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
     setVideoUrl('')
     setCoverBlob(null)
     setDurationMs(0)
+    setUploadProgress(0)
     if (!next) return
     if (next.type !== 'video/mp4' && !next.name.toLowerCase().endsWith('.mp4')) {
       setError('Choose an MP4 video file.')
       return
     }
     if (next.size < 1 || next.size > MAX_UPLOAD_BYTES) {
-      setError('This proof of concept currently accepts files up to 2 MiB.')
+      setError('This build currently accepts files up to 50 MiB.')
       return
     }
     setFile(next)
@@ -142,7 +144,11 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
       })
 
       setStep('Uploading private video')
-      await viewOnceApi.uploadBytes(session.uploadPath, file, 'video/mp4')
+      await viewOnceApi.uploadTus(session, file, uploaded => {
+        setUploadProgress(Math.min(100, Math.round((uploaded / file.size) * 100)))
+      })
+      setStep('Verifying upload and checksum')
+      await viewOnceApi.completeUpload(session.sessionId)
       if (coverBlob && session.coverPath) {
         setStep('Uploading selected cover frame')
         await viewOnceApi.uploadCover(session.coverPath, coverBlob)
@@ -152,15 +158,10 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
       const finalized = await viewOnceApi.finalize(session.sessionId)
       if (!finalized?.assetId) throw new Error('The upload was finalized without an asset ID.')
 
-      setStep('Checking media integrity')
-      const validation = await viewOnceApi.validate(finalized.assetId)
-      if (validation.lifecycleState !== 'validation_passed') {
-        throw new Error('The video did not pass the media integrity checks.')
+      if (finalized.lifecycleState !== 'awaiting_validation') {
+        throw new Error('The upload was not accepted into the private processing queue.')
       }
-
-      setStep('Publishing to your status')
-      await viewOnceApi.publish(finalized.assetId)
-      setSuccess('Your View Once clip is published.')
+      setSuccess('Your clip is safely uploaded and queued for processing. It will appear only after processing and approval are complete.')
       void onRefresh?.()
       window.setTimeout(() => onClose?.(), 700)
     } catch (uploadError) {
@@ -240,10 +241,14 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
           </div> : <button type="button" className="hn-view-once-file-picker" onClick={() => fileInputRef.current?.click()}>
             <span aria-hidden="true">＋</span>
             <strong>Choose an MP4 clip</strong>
-            <small>Maximum 2 MiB in this test build</small>
+            <small>Maximum 50 MiB in this build (current safety ceiling)</small>
           </button>}
           <input ref={fileInputRef} className="hn-view-once-file-input" type="file" accept="video/mp4,.mp4" onChange={selectFile} />
 
+          {busy && step.toLowerCase().includes('uploading private video') && <div className="hn-view-once-upload-progress" role="status" aria-live="polite">
+            <progress max="100" value={uploadProgress} />
+            <small>{uploadProgress}% uploaded</small>
+          </div>}
           {file && <div className="hn-view-once-manager-actions">
             <button type="button" className="button button-light" disabled={busy} onClick={() => {
               setFile(null); setVideoUrl(''); setCoverBlob(null); setDurationMs(0); setError(''); setSuccess('')
