@@ -36,6 +36,11 @@ const post = {
 async function mockBackend(page) {
   let isFollowing = false
   let isSaved = false
+  await page.route('**/api/view-once/rail', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ statuses: [] }),
+  }))
   await page.route(SUPABASE + '/**', async route => {
     const request = route.request()
     const url = new URL(request.url())
