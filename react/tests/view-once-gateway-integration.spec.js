@@ -72,13 +72,11 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
 
   const seededClip = ownerRail.flatMap(status => status.clips || []).find(clip => clip.clipId)
   expect(seededClip).toBeTruthy()
-  const clipId = seededClip.clipId
-
   const viewerContext = await browser.newContext()
   const viewerPage = await viewerContext.newPage()
   await signIn(viewerPage, viewerToken, viewerId)
   const viewerRail = await viewerPage.evaluate(async () => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.rail()).statuses)
-  const clip = viewerRail.flatMap(status => status.clips || []).find(item => item.clipId === publishedAsset.assetId)
+  const clip = viewerRail.flatMap(status => status.clips || []).find(item => item.clipId === seededClip.clipId)
   expect(clip).toBeTruthy()
   const clipId = clip.clipId
 
