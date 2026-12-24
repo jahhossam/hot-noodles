@@ -4,6 +4,9 @@ const supabaseStorageKey = 'sb-uqtrujlkxkvercdcdwml-auth-token'
 const ownerToken = 'owner-local-test-token-0000000001'
 const viewerToken = 'viewer-local-test-token-0000000002'
 const secondViewerToken = 'viewer-two-local-test-token-0003'
+const ownerId = '10000000-0000-4000-8000-000000000001'
+const viewerId = '10000000-0000-4000-8000-000000000002'
+const secondViewerId = '10000000-0000-4000-8000-000000000003'
 
 async function signIn(page, token, userId) {
   await page.addInitScript(({ storageKey, accessToken, id }) => {
@@ -31,45 +34,46 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
   test.skip(testInfo.project.name !== 'desktop-chromium', 'The shared local gateway has one synthetic clip; run this integration test once per CI job.')
   const ownerContext = await browser.newContext()
   const ownerPage = await ownerContext.newPage()
-  await signIn(ownerPage, ownerToken, 'owner-1')
+  await signIn(ownerPage, ownerToken, ownerId)
   expect(await importApi(ownerPage)).toBe(true)
   const ownerRail = await ownerPage.evaluate(async () => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.rail()).statuses)
-  expect(ownerRail.some(status => status.ownerId === 'owner-1')).toBe(true)
+  expect(ownerRail.some(status => status.ownerId === ownerId)).toBe(true)
 
   const viewerContext = await browser.newContext()
   const viewerPage = await viewerContext.newPage()
-  await signIn(viewerPage, viewerToken, 'member-1')
+  await signIn(viewerPage, viewerToken, viewerId)
   const viewerRail = await viewerPage.evaluate(async () => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.rail()).statuses)
-  const clip = viewerRail.flatMap(status => status.clips || []).find(item => item.clipId === 'clip-a')
+  const clip = viewerRail.flatMap(status => status.clips || []).find(item => item.clipId)
   expect(clip).toBeTruthy()
+  const clipId = clip.clipId
 
   const claim = await viewerPage.evaluate(async () => {
-    const result = await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.claim('clip-a')
+    const result = await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.claim(clipId)
     return { state: result.state, claimId: result.claimId }
   })
   expect(claim.state).toBe('reserved')
   expect(claim.claimId).toBeTruthy()
-  const mediaStatus = await viewerPage.evaluate(async () => {
+  const mediaStatus = await viewerPage.evaluate(async clipId => {
     const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
-    const response = await fetch(api.mediaUrl('clip-a'), { headers: { Range: 'bytes=0-15' }, credentials: 'include' })
+    const response = await fetch(api.mediaUrl(clipId), { headers: { Range: 'bytes=0-15' }, credentials: 'include' })
     return { status: response.status, contentRange: response.headers.get('content-range') }
-  })
+  }, clipId)
   expect(mediaStatus.status).toBe(206)
   expect(mediaStatus.contentRange).toMatch(/^bytes 0-15\//)
-  await viewerPage.evaluate(async claimId => {
-    await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.release('clip-a', claimId)
-  }, claim.claimId)
+  await viewerPage.evaluate(async ({ clipId, claimId }) => {
+    await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.release(clipId, claimId)
+  }, { clipId, claimId: claim.claimId })
 
   const secondContext = await browser.newContext()
   const secondPage = await secondContext.newPage()
-  await signIn(secondPage, secondViewerToken, 'member-2')
-  const secondViewerClaim = await secondPage.evaluate(async () => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.claim('clip-a')).state)
+  await signIn(secondPage, secondViewerToken, secondViewerId)
+  const secondViewerClaim = await secondPage.evaluate(async clipId => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.claim(clipId)).state, clipId)
   expect(secondViewerClaim).toBe('reserved')
-  const secondViewerMediaStatus = await secondPage.evaluate(async () => {
+  const secondViewerMediaStatus = await secondPage.evaluate(async clipId => {
     const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
-    const response = await fetch(api.mediaUrl('clip-a'), { headers: { Range: 'bytes=0-15' }, credentials: 'include' })
+    const response = await fetch(api.mediaUrl(clipId), { headers: { Range: 'bytes=0-15' }, credentials: 'include' })
     return response.status
-  })
+  }, clipId)
   expect(secondViewerMediaStatus).toBe(206)
 
   await secondContext.close()
