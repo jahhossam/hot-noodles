@@ -197,7 +197,7 @@ try {
   await expectStatus(completed, 200);
   assert.equal((await completed.json()).state, "completed");
   const consumedMedia = await fetch(base + `/media/view-once/${viewOnceClipId}`, {
-    headers: { Cookie: viewOnceCookie },
+    headers: { Cookie: viewOnceMediaCookie },
   });
   await expectStatus(consumedMedia, 403);
 
