@@ -120,7 +120,7 @@ try {
   });
   await viewOnceRepository.publishClip({
     statusId: status.id, ownerId: creatorId, clipId: viewOnceClipId,
-    objectKey: "fixture/view-once/clip-a", durationMs: 8_000,
+    objectKey: "fixture/view-once/clip-a", durationMs: 1_000,
     byteSize: 1, sha256: "ef".repeat(32), contentType: "application/octet-stream",
     publishedAt: new Date().toISOString(),
   });
@@ -167,11 +167,25 @@ try {
   await expectStatus(viewOnceMedia, 206);
   assert.equal((await viewOnceMedia.arrayBuffer()).byteLength, 16);
 
-  const forgedCompletion = await fetch(base + `/api/view-once/${viewOnceClipId}/complete`, {
-    method: "POST",
-    headers: { Authorization: "Bearer " + testBearer(memberId), apikey: publishableKey },
+  const completionHeaders = {
+    Authorization: "Bearer " + testBearer(memberId),
+    apikey: publishableKey,
+    Cookie: viewOnceCookie,
+  };
+  const earlyCompletion = await fetch(base + `/api/view-once/${viewOnceClipId}/complete`, {
+    method: "POST", headers: completionHeaders,
   });
-  await expectStatus(forgedCompletion, 403);
+  await expectStatus(earlyCompletion, 409);
+  await delay(1_100);
+  const completed = await fetch(base + `/api/view-once/${viewOnceClipId}/complete`, {
+    method: "POST", headers: completionHeaders,
+  });
+  await expectStatus(completed, 200);
+  assert.equal((await completed.json()).state, "completed");
+  const consumedMedia = await fetch(base + `/media/view-once/${viewOnceClipId}`, {
+    headers: { Cookie: viewOnceCookie },
+  });
+  await expectStatus(consumedMedia, 403);
 
   const mediaPath = created.playbackPath;
   const firstRange = await fetch(base + mediaPath, {
@@ -198,7 +212,7 @@ try {
   );
   assert.equal(stored.rows[0]?.state, "revoked");
 
-  process.stdout.write("PASS: PostgreSQL-backed gateway survives restart with a durable View Once lease, serves Range bytes, rejects client-forged completion, and revokes Creator Library access after membership suspension.\\n");
+  process.stdout.write("PASS: PostgreSQL-backed gateway survives restart with a durable View Once lease, serves Range bytes, validates elapsed playback completion and consumes the viewer lease, and revokes Creator Library access after membership suspension.\\n");
 } finally {
   await stopGateway();
   await viewOnceRepository.removeClip({
