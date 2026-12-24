@@ -34,7 +34,7 @@ AS $function$
           NOT (p_metadata ? 'size')
           OR CASE
             WHEN (p_metadata ->> 'size') ~ '^[0-9]+' AND (p_metadata ->> 'size') !~ '[^0-9]'
-              THEN (p_metadata ->> 'size')::bigint = s.expected_size
+              THEN (p_metadata ->> 'size')::bigint <= s.expected_size
             ELSE false
           END
         )
