@@ -83,8 +83,8 @@ BEGIN
     RAISE EXCEPTION 'gateway table privileges do not match SELECT/INSERT/UPDATE only';
   END IF;
 
-  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 23 THEN
-    RAISE EXCEPTION 'expected twenty-three scoped private-media RLS policies';
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 25 THEN
+    RAISE EXCEPTION 'expected twenty-five scoped private-media RLS policies';
   END IF;
 
   IF EXISTS (
@@ -127,6 +127,16 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'private_media_worker'
              AND (rolcanlogin OR rolinherit OR rolbypassrls)) THEN
     RAISE EXCEPTION 'worker role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
+  END IF;
+
+  IF NOT has_column_privilege('private_media_worker', 'private_media.view_once_upload_sessions', 'id', 'SELECT')
+     OR NOT has_column_privilege('private_media_worker', 'private_media.view_once_upload_sessions', 'final_object_key', 'SELECT')
+     OR NOT has_column_privilege('private_media_worker', 'private_media.view_once_upload_sessions', 'processed_object_key', 'UPDATE')
+     OR NOT has_column_privilege('private_media_worker', 'private_media.view_once_upload_sessions', 'state', 'UPDATE')
+     OR has_column_privilege('private_media_worker', 'private_media.view_once_upload_sessions', 'expected_size', 'UPDATE')
+     OR has_table_privilege('private_media_worker', 'private_media.view_once_upload_sessions', 'SELECT')
+     OR has_table_privilege('private_media_worker', 'private_media.view_once_upload_sessions', 'UPDATE') THEN
+    RAISE EXCEPTION 'worker upload-session column privileges are broader than the processing contract';
   END IF;
 
   IF NOT has_table_privilege('private_media_gateway', 'private_media.view_once_replies', 'SELECT')

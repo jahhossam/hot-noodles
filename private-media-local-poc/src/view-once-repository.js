@@ -67,9 +67,9 @@ export class InMemoryViewOnceRepository {
       if (this.#clips.has(session.assetId)) return null;
       const clip = {
         id: session.assetId, statusId: session.statusId, ownerId,
-        objectKey: session.finalObjectKey, coverObjectKey: session.coverObjectKey,
-        durationMs: session.durationMs, byteSize: session.uploadedSize,
-        sha256: session.actualSha256, contentType: session.contentType,
+        objectKey: session.processedObjectKey, coverObjectKey: session.posterObjectKey,
+        durationMs: session.processedDurationMs, byteSize: session.processedSize,
+        sha256: session.processedSha256, contentType: "video/mp4",
         publishedAt: new Date(published).toISOString(),
         expiresAt: new Date(published + TWELVE_HOURS_MS).toISOString(),
         state: "published",
@@ -396,7 +396,8 @@ export class InMemoryViewOnceRepository {
         receiving: ["created", "uploaded", "rejected"],
         uploaded: ["uploaded", "finalizing", "expired", "rejected"],
         finalizing: ["uploaded", "finalized", "rejected"],
-        finalized: ["validated", "rejected"],
+        finalized: ["rejected"],
+        processed: ["validated", "rejected"],
         validated: ["published", "rejected"],
       };
       if (!session || session.ownerId !== ownerId || session.state !== fromState ||
@@ -404,6 +405,8 @@ export class InMemoryViewOnceRepository {
       const allowedPatch = new Set([
         "uploadedSize", "actualSha256", "coverStagingObjectKey", "finalObjectKey",
         "coverObjectKey", "finalizedAt", "publishedClipId", "publishedAt",
+        "processedObjectKey", "posterObjectKey", "processedSize", "processedSha256",
+        "posterSize", "posterSha256", "processedDurationMs",
       ]);
       for (const [key, value] of Object.entries(patch)) {
         if (!allowedPatch.has(key)) throw new Error("Upload session patch contains an unsupported field.");
@@ -414,7 +417,9 @@ export class InMemoryViewOnceRepository {
           }
           const prefix = key === "coverStagingObjectKey" ? "staging/view-once-covers/"
             : key === "finalObjectKey" ? "private/view-once/"
-            : key === "coverObjectKey" ? "private/view-once-covers/" : null;
+            : key === "coverObjectKey" ? "private/view-once-covers/"
+            : key === "processedObjectKey" ? "private/view-once-processed/"
+            : key === "posterObjectKey" ? "private/view-once-posters/" : null;
           if (prefix && !value.startsWith(prefix)) {
             throw new Error("Upload session object key does not use its dedicated private prefix.");
           }
@@ -429,6 +434,10 @@ export class InMemoryViewOnceRepository {
       }
       if (toState === "finalized" && (!next.finalObjectKey || !next.finalizedAt)) {
         throw new Error("Finalized upload sessions require a final object key and timestamp.");
+      }
+      if (toState === "processed" && (!next.processedObjectKey || !next.posterObjectKey ||
+          !next.processedSize || !next.processedSha256 || !next.posterSize || !next.posterSha256 || !next.processedDurationMs)) {
+        throw new Error("Processed upload sessions require verified rendition and poster metadata.");
       }
       if (toState === "published" &&
           (next.publishedClipId !== session.assetId || !next.publishedAt)) {

@@ -1,6 +1,6 @@
 # View Once processing worker — queue foundation
 
-**Status:** durable queue plus a dependency-injected worker orchestration layer; production database and Storage adapters are still not connected.
+**Status:** durable queue plus a dependency-injected worker orchestration layer; a production PostgreSQL processing adapter is now implemented; the Storage adapter is still not connected.
 
 ## Durable job lifecycle
 
@@ -17,7 +17,7 @@ The queue migration adds one idempotent processing job per upload session. The t
 
 The database worker and Storage worker identities must be separate:
 
-- `private_media_worker` is the PostgreSQL `NOLOGIN NOINHERIT NOBYPASSRLS` role. Provision a distinct backend-only database login and grant it this role. It can claim and update queue rows; future migration work must add only the minimum upload-session read and processed-metadata update privileges required by the adapter. It must not inherit gateway credentials.
+- `private_media_worker` is the PostgreSQL `NOLOGIN NOINHERIT NOBYPASSRLS` role. Provision a distinct backend-only database login and grant it this role. It can claim and update queue rows; the processed-state migration grants only the exact upload-session columns needed for source metadata reads and the one-way `finalized → processed` transition. It must not inherit gateway credentials.
 - Supabase Storage uses a separate custom JWT role, provisionally `private_media_storage_worker`. Supabase documents custom Storage roles by granting the role to `authenticator` and granting `anon` to the custom role. The worker will mint a short-lived JWT server-side for each claimed job, with only the exact source/rendition/poster object keys in claims. RLS on `storage.objects` will restrict source reads to authenticated object GET/info operations and output writes to those exact output keys. It must not use the Supabase service-role/secret key.
 - Do not use signed URLs for worker transfers: Storage documents that signed URLs bypass the object policy after creation. Use authenticated requests with the narrowly scoped custom role instead.
 

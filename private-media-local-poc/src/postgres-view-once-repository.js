@@ -77,6 +77,13 @@ function uploadSessionFromRow(row) {
     coverObjectKey: row.cover_object_key,
     uploadedSize: row.uploaded_size == null ? null : Number(row.uploaded_size),
     actualSha256: row.actual_sha256,
+    processedObjectKey: row.processed_object_key,
+    posterObjectKey: row.poster_object_key,
+    processedSize: row.processed_size == null ? null : Number(row.processed_size),
+    processedSha256: row.processed_sha256,
+    posterSize: row.poster_size == null ? null : Number(row.poster_size),
+    posterSha256: row.poster_sha256,
+    processedDurationMs: row.processed_duration_ms,
     state: row.state,
     publishedClipId: row.published_clip_id,
     createdAt: iso(row.created_at),
@@ -270,7 +277,8 @@ export class PostgresViewOnceRepository {
       receiving: ["created", "uploaded", "rejected"],
       uploaded: ["uploaded", "finalizing", "expired", "rejected"],
       finalizing: ["uploaded", "finalized", "rejected"],
-      finalized: ["validated", "rejected"],
+      finalized: ["rejected"],
+      processed: ["validated", "rejected"],
       validated: ["published", "rejected"],
     };
     if (!transitions[fromState]?.includes(toState)) return null;
@@ -283,6 +291,13 @@ export class PostgresViewOnceRepository {
       finalizedAt: "finalized_at",
       publishedClipId: "published_clip_id",
       publishedAt: "published_at",
+      processedObjectKey: "processed_object_key",
+      posterObjectKey: "poster_object_key",
+      processedSize: "processed_size",
+      processedSha256: "processed_sha256",
+      posterSize: "poster_size",
+      posterSha256: "poster_sha256",
+      processedDurationMs: "processed_duration_ms",
     };
     const entries = Object.entries(patch);
     if (entries.some(([key]) => !Object.hasOwn(columns, key))) {
@@ -371,9 +386,9 @@ export class PostgresViewOnceRepository {
            byte_size, sha256, content_type, published_at, expires_at, state)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'published')
          RETURNING *`,
-        [session.asset_id, session.status_id, ownerId, session.final_object_key,
-          session.cover_object_key, session.duration_ms, session.uploaded_size,
-          session.actual_sha256, session.content_type, published.toISOString(), expiresAt.toISOString()],
+        [session.asset_id, session.status_id, ownerId, session.processed_object_key,
+          session.poster_object_key, session.processed_duration_ms, session.processed_size,
+          session.processed_sha256, "video/mp4", published.toISOString(), expiresAt.toISOString()],
       );
       const updated = await client.query(
         `UPDATE private_media.view_once_upload_sessions

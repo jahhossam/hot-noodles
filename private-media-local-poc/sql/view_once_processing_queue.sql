@@ -56,3 +56,4 @@ REVOKE ALL ON TABLE private_media.view_once_processing_jobs
   FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_media_worker;
 GRANT INSERT ON TABLE private_media.view_once_processing_jobs TO private_media_gateway;
 GRANT SELECT, UPDATE ON TABLE private_media.view_once_processing_jobs TO private_media_worker;
+\n-- Upload-session processing state is defined in the next migration:\n-- supabase/migrations/20261224143000_view_once_processed_state.sql\n
