@@ -630,14 +630,14 @@ async function handle(request, response) {
                 now: viewOnceNow().toISOString(),
               });
             } else session.state = "rejected";
-            await storage.deleteStagingObject(session.stagingObjectKey || session.stagingKey).catch(() => {});
+            await Promise.resolve(storage.deleteStagingObject(session.stagingObjectKey || session.stagingKey)).catch(() => {});
             throw new HttpError(400, "Uploaded byte count does not match expectedSize.");
           }
           const stagingKey = session.stagingObjectKey || session.stagingKey;
           const result = await storage.writeStagingObject(stagingKey, bytes, MAX_UPLOAD_BYTES);
           const actualSha256 = sha256(bytes);
           if (result.size !== session.expectedSize || actualSha256 !== session.expectedSha256) {
-            await storage.deleteStagingObject(stagingKey).catch(() => {});
+            await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
             if (isViewOnce) {
               await viewOnceRepository.transitionUploadSession({
                 sessionId, ownerId: session.ownerId, fromState: "receiving", toState: "rejected",
