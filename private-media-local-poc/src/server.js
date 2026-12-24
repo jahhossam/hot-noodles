@@ -1440,6 +1440,7 @@ async function handle(request, response) {
           const coverFinalKey = coverStagingKey ? "private/view-once-covers/" + assetId + ".jpg" : null;
           let promoted = null;
           let coverPromoted = null;
+          let finalizedPersisted = false;
           try {
             promoted = await storage.promoteStagingObject(stagingKey, finalKey, session.expectedSize);
             if (coverStagingKey) {
@@ -1457,6 +1458,7 @@ async function handle(request, response) {
               now: finalizedAt,
             });
             if (!finalized) throw new HttpError(409, "Upload session changed during object promotion.");
+            finalizedPersisted = true;
             const asset = {
               id: assetId, objectKey: finalKey, coverObjectKey: coverFinalKey,
               product: "view_once", ownerId: session.ownerId, statusId: session.statusId,
@@ -1475,14 +1477,16 @@ async function handle(request, response) {
               note: "Byte integrity verified. Media probing and transcoding remain separate worker responsibilities.",
             });
           } catch (error) {
-            await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
-            if (coverStagingKey) await Promise.resolve(storage.deleteStagingObject(coverStagingKey)).catch(() => {});
-            await Promise.resolve(storage.deleteStagingObject(finalKey)).catch(() => {});
-            if (coverFinalKey) await Promise.resolve(storage.deleteStagingObject(coverFinalKey)).catch(() => {});
-            await viewOnceRepository.transitionUploadSession({
-              sessionId: session.id, ownerId: session.ownerId, fromState: "finalizing", toState: "rejected",
-              now: viewOnceNow().toISOString(),
-            }).catch(() => {});
+            if (!finalizedPersisted) {
+              await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
+              if (coverStagingKey) await Promise.resolve(storage.deleteStagingObject(coverStagingKey)).catch(() => {});
+              await Promise.resolve(storage.deleteStagingObject(finalKey)).catch(() => {});
+              if (coverFinalKey) await Promise.resolve(storage.deleteStagingObject(coverFinalKey)).catch(() => {});
+              await viewOnceRepository.transitionUploadSession({
+                sessionId: session.id, ownerId: session.ownerId, fromState: "finalizing", toState: "rejected",
+                now: viewOnceNow().toISOString(),
+              }).catch(() => {});
+            }
             throw error;
           }
         }
