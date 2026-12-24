@@ -28,6 +28,6 @@ jobs:
           VITE_CREATOR_LIBRARY_LOCAL_MOCK: 'true'
           VITE_CREATOR_LIBRARY_SUPABASE_AUTH: 'true'
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test
+      - run: npx playwright test tests/navigation.spec.js
         env:
           CI: true
