@@ -90,13 +90,13 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
     const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
     const sent = await api.sendReply(clipId, 'Private integration reply')
     const ownReplies = await api.replies(clipId)
-    return { sentBody: sent.reply.body, bodies: ownReplies.replies.map(reply => reply.body) }
+    return { sentText: sent.reply.text, texts: ownReplies.replies.map(reply => reply.text) }
   }, clipId)
-  expect(replyCheck.sentBody).toBe('Private integration reply')
-  expect(replyCheck.bodies).toContain('Private integration reply')
+  expect(replyCheck.sentText).toBe('Private integration reply')
+  expect(replyCheck.texts).toContain('Private integration reply')
   const ownerReplies = await ownerPage.evaluate(async clipId => {
     const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
-    return (await api.replies(clipId)).replies.map(reply => reply.body)
+    return (await api.replies(clipId)).replies.map(reply => reply.text)
   }, clipId)
   expect(ownerReplies).toContain('Private integration reply')
 
