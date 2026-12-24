@@ -124,7 +124,6 @@ async function uploadTus(upload, file, onProgress) {
     }
   }
 
-  try { window.localStorage.removeItem(resumeKey) } catch {}
   onProgress?.(file.size, file.size)
   return { uploadedSize: file.size }
 }
@@ -203,7 +202,14 @@ export const viewOnceApi = {
   uploadTus,
   uploadBytes,
   completeUpload: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId) + '/complete', { method: 'POST' }),
-  cancelUpload: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId), { method: 'DELETE' }),
+  clearTusResume: sessionId => {
+    try { window.localStorage.removeItem('hn:view-once:tus:' + sessionId) } catch {}
+  },
+  cancelUpload: async sessionId => {
+    const result = await request('/api/uploads/' + encodeURIComponent(sessionId), { method: 'DELETE' })
+    try { window.localStorage.removeItem('hn:view-once:tus:' + sessionId) } catch {}
+    return result
+  },
   uploadCover,
   finalize: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId) + '/finalize', { method: 'POST' }),
   validate: assetId => request('/api/assets/' + encodeURIComponent(assetId) + '/validate', { method: 'POST' }),
