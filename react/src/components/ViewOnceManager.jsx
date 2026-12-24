@@ -150,15 +150,22 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
         setPendingUpload(session)
       }
 
-      setStep('Uploading private video')
-      await viewOnceApi.uploadTus(session, file, uploaded => {
-        setUploadProgress(Math.min(100, Math.round((uploaded / file.size) * 100)))
-      })
-      setStep('Verifying upload and checksum')
-      await viewOnceApi.completeUpload(session.sessionId)
-      if (coverBlob && session.coverPath) {
+      if (!session.uploaded) {
+        setStep('Uploading private video')
+        await viewOnceApi.uploadTus(session, file, uploaded => {
+          setUploadProgress(Math.min(100, Math.round((uploaded / file.size) * 100)))
+        })
+        setStep('Verifying upload and checksum')
+        await viewOnceApi.completeUpload(session.sessionId)
+        viewOnceApi.clearTusResume(session.sessionId)
+        session = { ...session, uploaded: true }
+        setPendingUpload(session)
+      }
+      if (coverBlob && session.coverPath && !session.coverUploaded) {
         setStep('Uploading selected cover frame')
         await viewOnceApi.uploadCover(session.coverPath, coverBlob)
+        session = { ...session, coverUploaded: true }
+        setPendingUpload(session)
       }
 
       setStep('Finalizing private media')
