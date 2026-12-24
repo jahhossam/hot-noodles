@@ -224,7 +224,8 @@ export class PostgresViewOnceRepository {
     const transitions = {
       created: ["receiving", "cancelled", "expired", "rejected"],
       receiving: ["created", "uploaded", "rejected"],
-      uploaded: ["uploaded", "finalized", "expired", "rejected"],
+      uploaded: ["uploaded", "finalizing", "expired", "rejected"],
+        finalizing: ["uploaded", "finalized", "rejected"],
       finalized: ["published", "rejected"],
     };
     if (!transitions[fromState]?.includes(toState)) return null;
