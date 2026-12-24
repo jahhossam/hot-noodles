@@ -574,11 +574,18 @@ test('View Once rail opens an immersive viewer and consumes a clip only after pl
 
   await expect.poll(() => state.started.length).toBe(1)
   await expect.poll(() => state.completed.length).toBe(1)
+  await expect(viewer.getByText('Clip viewed')).toBeVisible()
+  await viewer.getByLabel('Private reply').fill('That was a great moment.')
+  await viewer.getByRole('button', { name: 'Send privately' }).click()
+  await expect(viewer.getByText('Reply sent privately.')).toBeVisible()
+  await expect.poll(() => state.replies['clip-maya-1']?.length || 0).toBe(1)
+  await viewer.getByRole('button', { name: 'Done' }).click()
   await expect(viewer).toHaveCount(0)
   await expect(cube).toHaveCount(0)
   expect(state.claims).toEqual(['clip-maya-1'])
   expect(state.started).toEqual(['clip-maya-1'])
   expect(state.completed).toEqual(['clip-maya-1'])
+  expect(state.replies['clip-maya-1'][0].text).toBe('That was a great moment.')
 })
 
 test('owner can inspect their active clips and remove them individually', async ({ page }) => {
@@ -603,6 +610,12 @@ test('owner can inspect their active clips and remove them individually', async 
   await expect.poll(() => state.removed.length).toBe(1)
   await expect(manager.getByText(/7 sec · Expires/)).toBeVisible()
   await expect(manager.getByText(/4 sec · Expires/)).toHaveCount(0)
+  state.replies['own-clip-2'] = [{
+    replyId: 'owner-reply-1', senderId: MEMBER_ID, ownerId: USER_ID,
+    text: 'Thanks for sharing this.', createdAt: '2026-12-24T11:05:00.000Z',
+  }]
+  await manager.getByRole('button', { name: 'View replies' }).click()
+  await expect(manager.getByText('Thanks for sharing this.')).toBeVisible()
   await manager.getByRole('button', { name: 'Remove' }).click()
 
   await expect(manager).toHaveCount(0)
