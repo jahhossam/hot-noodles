@@ -52,9 +52,13 @@ async function createTusUpload(upload, file, signal) {
   return new URL(location, upload.tusEndpoint).toString()
 }
 
-async function readTusOffset(uploadUrl, signal) {
+async function readTusOffset(uploadUrl, signal, expectedLength) {
   const response = await storageRequest(uploadUrl, 'HEAD', undefined, {}, signal)
   if (!response.ok) throw new Error('The resumable upload session is no longer available (' + response.status + ').')
+  const uploadLength = Number(response.headers.get('Upload-Length'))
+  if (Number.isSafeInteger(expectedLength) && Number.isSafeInteger(uploadLength) && uploadLength !== expectedLength) {
+    throw new Error('The saved resumable upload belongs to a different file.')
+  }
   const offset = Number(response.headers.get('Upload-Offset'))
   if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Supabase returned an invalid upload offset.')
   return offset
@@ -73,7 +77,7 @@ async function uploadTus(upload, file, onProgress, signal) {
   try { uploadUrl = window.localStorage.getItem(resumeKey) } catch {}
   if (uploadUrl) {
     try {
-      const offset = await readTusOffset(uploadUrl, signal)
+      const offset = await readTusOffset(uploadUrl, signal, file.size)
       if (offset > file.size) throw new Error('The saved upload belongs to a different file.')
       onProgress?.(offset, file.size)
     } catch {
