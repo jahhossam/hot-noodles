@@ -55,8 +55,8 @@ async function startGateway(port) {
   child = spawn(process.execPath, ["src/server.js"], {
     cwd: process.cwd(),
     env: {
-    NODE_ENV: 'test',
       ...process.env,
+      NODE_ENV: 'test',
       PORT: String(port),
       ACCESS_REPOSITORY: "postgres",
       DATABASE_URL: gatewayUrl.toString(),
