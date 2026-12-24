@@ -242,7 +242,9 @@ export class InMemoryViewOnceRepository {
         throw new Error("A unique reply ID and non-empty reply of at most 1000 characters are required.");
       }
       const claim = this.#claims.get(clipClaimKey(senderId, clipId));
-      if (!claim || !["reserved", "completed"].includes(claim.state)) return null;
+      const instant = Date.parse(now);
+      if (!claim || !["reserved", "completed"].includes(claim.state) ||
+          (claim.state === "reserved" && Date.parse(claim.leaseExpiresAt) <= instant)) return null;
       const reply = {
         id: replyId, clipId, statusId: clip.statusId, ownerId: clip.ownerId,
         senderId, text: text.trim(), createdAt: new Date(now).toISOString(),
