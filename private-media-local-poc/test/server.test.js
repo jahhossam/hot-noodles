@@ -337,7 +337,7 @@ test("View Once gateway uses a scoped lease and enforces server-timed completion
 });
 
 test("newly published View Once uploads enter the same rail and lease gateway", async () => {
-  const bytes = Buffer.from("synthetic-view-once-upload");
+  const bytes = Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   const digest = createHash("sha256").update(bytes).digest("hex");
   const created = await request("/api/uploads", {
     actor: "owner-1", method: "POST",
