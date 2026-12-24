@@ -350,8 +350,17 @@ test("newly published View Once uploads enter the same rail and lease gateway", 
   });
   assert.equal(uploaded.status, 200);
 
+  const coverBytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+  const cover = await fetch(BASE + created.data.coverPath, {
+    method: "POST",
+    headers: { "X-Demo-User": "owner-1", "Content-Type": "image/jpeg" },
+    body: coverBytes,
+  });
+  assert.equal(cover.status, 201);
+
   const finalized = await request(created.data.finalizePath, { actor: "owner-1", method: "POST" });
   assert.equal(finalized.response.status, 201);
+  assert.equal(finalized.data.coverSelected, true);
   const validated = await request("/api/assets/" + finalized.data.assetId + "/validate", {
     actor: "owner-1", method: "POST",
   });
