@@ -7,7 +7,7 @@ const gatewayBase = sameOriginGateway ? '' : configuredGatewayBase.replace(/\/$/
 export const isViewOnceEnabled = sameOriginGateway || Boolean(gatewayBase)
 
 async function request(path, { method = 'GET', body, signal } = {}) {
-  if (!gatewayBase) throw new Error('View Once is not connected on this deployment.')
+  if (!gatewayBase && !sameOriginGateway) throw new Error('View Once is not connected on this deployment.')
   const { data: { session } } = await supabase.auth.getSession()
   if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
 
@@ -32,7 +32,7 @@ async function request(path, { method = 'GET', body, signal } = {}) {
 }
 
 async function uploadBytes(path, file, contentType) {
-  if (!gatewayBase) throw new Error('View Once is not connected on this deployment.')
+  if (!gatewayBase && !sameOriginGateway) throw new Error('View Once is not connected on this deployment.')
   const { data: { session } } = await supabase.auth.getSession()
   if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
   const response = await fetch(gatewayBase + path, {
@@ -52,7 +52,7 @@ async function uploadBytes(path, file, contentType) {
 }
 
 async function uploadCover(path, blob) {
-  if (!gatewayBase) throw new Error('View Once is not connected on this deployment.')
+  if (!gatewayBase && !sameOriginGateway) throw new Error('View Once is not connected on this deployment.')
   const { data: { session } } = await supabase.auth.getSession()
   if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
   const response = await fetch(gatewayBase + path, {
