@@ -163,7 +163,7 @@ async function request(path, { method = 'GET', body, signal } = {}) {
   return payload
 }
 
-async function uploadBytes(path, file, contentType) {
+async function uploadBytes(path, file, contentType, signal) {
   if (!gatewayBase && !sameOriginGateway) throw new Error('View Once is not connected on this deployment.')
   const { data: { session } } = await supabase.auth.getSession()
   if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
@@ -176,6 +176,7 @@ async function uploadBytes(path, file, contentType) {
       'Content-Type': contentType,
     },
     body: file,
+    signal,
   })
   let payload = null
   try { payload = await response.json() } catch {}
