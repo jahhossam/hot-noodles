@@ -189,10 +189,10 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
       setSuccess(finalized.processingQueued
         ? 'Your clip is safely uploaded and queued for processing. It will appear only after processing and approval are complete.'
         : 'Your clip is safely uploaded. It will appear only after processing and approval are complete.')
-      window.setTimeout(() => {
-        void onRefresh?.()
-        onClose?.()
-      }, 1800)
+      // Keep the manager open so the queued-for-processing confirmation remains
+      // visible until the owner closes it. Auto-closing hid the success state
+      // from slower mobile/network uploads and made the result easy to miss.
+      void onRefresh?.()
     } catch (uploadError) {
       if (controller.signal.aborted) {
         setError('')
