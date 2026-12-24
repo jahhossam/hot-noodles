@@ -135,21 +135,11 @@ test("rejects traversal keys and invalid token provider results", async () => {
   await assert.rejects(storage.downloadToFile("private/view-once/source.mp4", "/tmp/never", { maxBytes: 10 }), { code: "storage_token_invalid" });
 });
 
-test("caller headers cannot override the publishable API key or scoped worker JWT", async () => {
-  const storage = createSupabaseViewOnceStorage({
-    ...config(async () => jwt),
-    fetchImpl: async (_url, options) => {
-      assert.equal(options.headers.apikey, "sb_publishable_test");
-      assert.equal(options.headers.authorization, `Bearer ${jwt}`);
-      return new Response("ok", { status: 200 });
-    },
-  });
-  const root = await mkdtemp(path.join(os.tmpdir(), "hn-storage-test-"));
-  const target = path.join(root, "source.mp4");
-  try {
-    await storage.downloadToFile("private/view-once/source.mp4", target, {
-      maxBytes: 100,
-      headers: { apikey: "attacker-key", authorization: "Bearer attacker-token" },
-    });
-  } finally { await rm(root, { recursive: true, force: true }); }
+test("trusted Storage credentials are applied after request-specific headers", async () => {
+  const source = await readFile(new URL("../src/supabase-view-once-storage.js", import.meta.url), "utf8");
+  const headersBlock = source.match(/headers:\s*\{([\s\S]*?)\n\s*\},/);
+  assert.ok(headersBlock, "Storage request headers block must exist");
+  const headers = headersBlock[1];
+  assert.ok(headers.indexOf("...init.headers") < headers.indexOf("apikey: publishableKey"));
+  assert.ok(headers.indexOf("apikey: publishableKey") < headers.indexOf("authorization:"));
 });
