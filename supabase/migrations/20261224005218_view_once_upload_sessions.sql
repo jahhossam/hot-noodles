@@ -4,6 +4,7 @@
 
 CREATE TABLE private_media.view_once_upload_sessions (
   id uuid PRIMARY KEY,
+  asset_id uuid NOT NULL UNIQUE,
   owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   status_id uuid NOT NULL,
   expected_size bigint NOT NULL CHECK (expected_size BETWEEN 1 AND 52428800),
