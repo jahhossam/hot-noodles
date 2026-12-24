@@ -1,3 +1,5 @@
+import { PostgresViewOnceJobQueue } from "./view-once-job-queue.js";
+
 const STATUS_TTL_MS = 12 * 60 * 60 * 1000;
 
 function iso(value) {
@@ -216,6 +218,48 @@ export class PostgresViewOnceRepository {
          WHERE asset_id = $1 AND ($2::uuid IS NULL OR owner_id = $2)`,
         [assetId, ownerId || null],
       );
+      return uploadSessionFromRow(result.rows[0]);
+    });
+  }
+
+  async finalizeUploadSessionAndEnqueueJob({ sessionId, ownerId, patch = {}, now }) {
+    const instant = new Date(now);
+    if (!Number.isFinite(instant.getTime())) throw new Error("A valid finalization timestamp is required.");
+    const columns = {
+      finalObjectKey: "final_object_key",
+      coverObjectKey: "cover_object_key",
+      finalizedAt: "finalized_at",
+    };
+    const entries = Object.entries(patch);
+    if (entries.length !== 3 || entries.some(([key]) => !Object.hasOwn(columns, key))) {
+      throw new Error("Finalization requires final video key, cover key and finalized timestamp.");
+    }
+    for (const [key, value] of entries) {
+      if (key.endsWith("ObjectKey") && value !== null) {
+        validateObjectKey(value);
+        const prefix = key === "finalObjectKey" ? "private/view-once/" : "private/view-once-covers/";
+        if (!value.startsWith(prefix)) throw new Error("Finalized object key does not use its dedicated private prefix.");
+      }
+    }
+    return this.#transaction(async client => {
+      const values = [sessionId, ownerId, instant.toISOString()];
+      const assignments = ["state = 'finalized'", "updated_at = $3"];
+      for (const [key, value] of entries) {
+        values.push(value);
+        assignments.push(columns[key] + " = $" + values.length);
+      }
+      const result = await client.query(
+        `UPDATE private_media.view_once_upload_sessions
+         SET ${assignments.join(", ")}
+         WHERE id = $1 AND owner_id = $2 AND state = 'finalizing'
+         RETURNING *`,
+        values,
+      );
+      if (!result.rows[0]) return null;
+      await PostgresViewOnceJobQueue.enqueueInTransaction(client, {
+        uploadSessionId: sessionId,
+        now: instant.toISOString(),
+      });
       return uploadSessionFromRow(result.rows[0]);
     });
   }
