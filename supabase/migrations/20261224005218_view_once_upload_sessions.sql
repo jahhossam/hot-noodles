@@ -36,7 +36,7 @@ CREATE TABLE private_media.view_once_upload_sessions (
   uploaded_size bigint,
   actual_sha256 text CHECK (actual_sha256 IS NULL OR actual_sha256 ~ '^[a-f0-9]{64}$'),
   state text NOT NULL CHECK (
-    state IN ('created', 'receiving', 'uploaded', 'finalizing', 'finalized', 'published', 'rejected', 'expired', 'cancelled')
+    state IN ('created', 'receiving', 'uploaded', 'finalizing', 'finalized', 'validated', 'published', 'rejected', 'expired', 'cancelled')
   ),
   published_clip_id uuid REFERENCES private_media.view_once_clips(clip_id) ON DELETE CASCADE,
   created_at timestamptz NOT NULL,
@@ -46,11 +46,11 @@ CREATE TABLE private_media.view_once_upload_sessions (
   updated_at timestamptz NOT NULL,
   CHECK (expires_at > created_at),
   CHECK (
-    state NOT IN ('uploaded', 'finalizing', 'finalized', 'published') OR
+    state NOT IN ('uploaded', 'finalizing', 'finalized', 'validated', 'published') OR
     (uploaded_size = expected_size AND actual_sha256 = expected_sha256)
   ),
   CHECK (
-    state NOT IN ('finalized', 'published') OR
+    state NOT IN ('finalized', 'validated', 'published') OR
     (final_object_key IS NOT NULL AND finalized_at IS NOT NULL)
   ),
   CHECK (
@@ -66,7 +66,7 @@ CREATE INDEX view_once_upload_sessions_owner_state_idx
 
 CREATE INDEX view_once_upload_sessions_expiry_idx
   ON private_media.view_once_upload_sessions (expires_at)
-  WHERE state IN ('created', 'receiving', 'uploaded', 'finalized');
+  WHERE state IN ('created', 'receiving', 'uploaded', 'finalized', 'validated');
 
 ALTER TABLE private_media.view_once_upload_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private_media.view_once_upload_sessions FORCE ROW LEVEL SECURITY;
