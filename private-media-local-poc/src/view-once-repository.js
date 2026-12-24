@@ -109,6 +109,7 @@ export class InMemoryViewOnceRepository {
       const claim = {
         viewerId, ownerId: clip.ownerId, clipId, state: "reserved", leaseId, cookieTokenHash,
         claimedAt: new Date(instant).toISOString(),
+        playbackStartedAt: null,
         leaseExpiresAt: new Date(instant + leaseMs).toISOString(),
       };
       this.#claims.set(key, claim);
@@ -138,7 +139,7 @@ export class InMemoryViewOnceRepository {
     return clone(claim);
   }
 
-  async getActiveClaimByCookie({ clipId, cookieTokenHash, now }) {
+  async getActiveClaimByCookie({ clipId, cookieTokenHash, now, startPlayback = false }) {
     const instant = new Date(now).getTime();
     if (!Number.isFinite(instant) || !cookieTokenHash) return null;
     const clip = this.#clips.get(clipId);
@@ -146,6 +147,7 @@ export class InMemoryViewOnceRepository {
     for (const claim of this.#claims.values()) {
       if (claim.clipId === clipId && claim.cookieTokenHash === cookieTokenHash &&
           claim.state === "reserved" && Date.parse(claim.leaseExpiresAt) > instant) {
+        if (startPlayback && !claim.playbackStartedAt) claim.playbackStartedAt = new Date(instant).toISOString();
         return clone(claim);
       }
     }
@@ -171,8 +173,30 @@ export class InMemoryViewOnceRepository {
       delete claim.leaseId;
       delete claim.leaseExpiresAt;
       delete claim.cookieTokenHash;
+      claim.playbackStartedAt = null;
       return clone(claim);
     });
+  }
+
+  async completeClipViewByCookie({ clipId, cookieTokenHash, now }) {
+    const instant = new Date(now).getTime();
+    if (!Number.isFinite(instant) || !cookieTokenHash) return null;
+    const clip = this.#clips.get(clipId);
+    if (!clip || clip.state !== "published" || Date.parse(clip.expiresAt) <= instant) return null;
+    for (const claim of this.#claims.values()) {
+      if (claim.clipId === clipId && claim.cookieTokenHash === cookieTokenHash &&
+          claim.state === "reserved" && claim.playbackStartedAt &&
+          instant - Date.parse(claim.playbackStartedAt) >= clip.durationMs * 0.9 &&
+          Date.parse(claim.leaseExpiresAt) > instant) {
+        claim.state = "completed";
+        claim.completedAt = new Date(instant).toISOString();
+        delete claim.leaseId;
+        delete claim.leaseExpiresAt;
+        delete claim.cookieTokenHash;
+        return clone(claim);
+      }
+    }
+    return null;
   }
 
   async releaseInterruptedClaim({ viewerId, clipId, leaseId, now }) {
@@ -184,6 +208,7 @@ export class InMemoryViewOnceRepository {
       delete claim.leaseId;
       delete claim.leaseExpiresAt;
       delete claim.cookieTokenHash;
+      claim.playbackStartedAt = null;
       return true;
     });
   }
