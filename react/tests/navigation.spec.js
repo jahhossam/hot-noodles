@@ -487,7 +487,7 @@ test('View Once rail opens the owner manager and an immersive viewer', async ({ 
   await expect(page.getByRole('button', { name: 'Done viewing' })).toBeVisible()
   await page.getByLabel('Private reply').fill('Loved this moment')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(page.getByRole('status')).toContainText('Sent privately')
+  await expect(page.locator('.hn-view-once-viewer-bottom')).toContainText('Sent privately')
   await page.getByRole('button', { name: 'Done viewing' }).click()
   await expect(page.getByRole('dialog', { name: 'View Once viewer' })).toHaveCount(0)
 })
