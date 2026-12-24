@@ -134,3 +134,22 @@ test("rejects traversal keys and invalid token provider results", async () => {
   await assert.rejects(storage.downloadToFile("../escape", "/tmp/never", { maxBytes: 10 }), { code: "worker_storage_key_invalid" });
   await assert.rejects(storage.downloadToFile("private/view-once/source.mp4", "/tmp/never", { maxBytes: 10 }), { code: "storage_token_invalid" });
 });
+
+test("caller headers cannot override the publishable API key or scoped worker JWT", async () => {
+  const storage = createSupabaseViewOnceStorage({
+    ...config(async () => jwt),
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.headers.apikey, "sb_publishable_test");
+      assert.equal(options.headers.authorization, `Bearer ${jwt}`);
+      return new Response("ok", { status: 200 });
+    },
+  });
+  const root = await mkdtemp(path.join(os.tmpdir(), "hn-storage-test-"));
+  const target = path.join(root, "source.mp4");
+  try {
+    await storage.downloadToFile("private/view-once/source.mp4", target, {
+      maxBytes: 100,
+      headers: { apikey: "attacker-key", authorization: "Bearer attacker-token" },
+    });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
