@@ -11,7 +11,14 @@ CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
 SQL
 
-for migration_file in supabase/migrations/*.sql; do
+# Apply only the private-media gateway schema chain. Other application migrations
+# (for example media cleanup) require unrelated public tables and are tested by
+# their owning migration pipeline, not this isolated gateway database.
+for migration_file in \
+  supabase/migrations/20261223211148_private_media_gateway_access.sql \
+  supabase/migrations/20261224000215_view_once_state_machine.sql \
+  supabase/migrations/20261224005218_view_once_upload_sessions.sql
+do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
 done
