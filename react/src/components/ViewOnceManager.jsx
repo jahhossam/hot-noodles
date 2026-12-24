@@ -182,8 +182,8 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
       const finalized = await viewOnceApi.finalize(session.sessionId)
       if (!finalized?.assetId) throw new Error('The upload was finalized without an asset ID.')
 
-      if (finalized.lifecycleState !== 'awaiting_validation') {
-        throw new Error('The upload was not accepted into the private processing queue (state: ' + (finalized.state || 'unknown') + ', lifecycle: ' + (finalized.lifecycleState || 'missing') + ').')
+      if (finalized.state !== 'finalized') {
+        throw new Error('The upload did not reach the finalized processing state (state: ' + (finalized.state || 'unknown') + ').')
       }
       setPendingUpload(null)
       setSuccess('Your clip is safely uploaded and queued for processing. It will appear only after processing and approval are complete.')
