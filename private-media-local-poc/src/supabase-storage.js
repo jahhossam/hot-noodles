@@ -126,7 +126,11 @@ export class SupabaseStorageAdapter {
       cache: "no-store",
     });
     if (response.status === 404) return null;
-    if (!response.ok) throw new Error("Supabase Storage metadata request failed (" + response.status + ").");
+    if (!response.ok) {
+      const detail = await response.text();
+      if (response.status === 400 && /object not found|not found/i.test(detail)) return null;
+      throw new Error("Supabase Storage metadata request failed (" + response.status + "): " + detail.slice(0, 300));
+    }
     const size = Number(response.headers.get("content-length"));
     if (!Number.isSafeInteger(size) || size < 0) throw new Error("Supabase Storage did not return a valid Content-Length.");
     return { size, contentType: response.headers.get("content-type") || "application/octet-stream" };
