@@ -306,7 +306,8 @@ export class InMemoryViewOnceRepository {
         receiving: ["created", "uploaded", "rejected"],
         uploaded: ["uploaded", "finalizing", "expired", "rejected"],
         finalizing: ["uploaded", "finalized", "rejected"],
-        finalized: ["published", "rejected"],
+        finalized: ["validated", "rejected"],
+        validated: ["published", "rejected"],
       };
       if (!session || session.ownerId !== ownerId || session.state !== fromState ||
           !transitions[fromState]?.includes(toState)) return null;
