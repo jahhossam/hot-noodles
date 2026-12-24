@@ -1620,7 +1620,7 @@ async function handle(request, response) {
           return sendJson(response, 200, {
             sessionId: session.id, state: session.state,
             assetId: session.assetId, lifecycleState,
-            processingQueued: session.product === "view_once" && process.env.ACCESS_REPOSITORY === "postgres",
+            processingQueued: session.product === "view_once",
           });
         }
 
