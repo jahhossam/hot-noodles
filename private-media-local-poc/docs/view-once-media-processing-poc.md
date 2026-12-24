@@ -6,8 +6,9 @@
 
 - View Once source duration is capped at **10 seconds**, enforced from FFprobe's actual stream/container metadata rather than the client declaration.
 - View Once remains a separate product from Creator Library. It does not inherit Creator Library duration, membership, download, or moderation rules.
-- The current 2 MiB limit in the gateway integration branch is a **temporary PoC transport guardrail**, not a selected production upload policy.
-- Do not raise the upload cap until the client upload path, Supabase TUS/resumable flow, storage policy, processing worker resource envelope, and real-device/network measurements are ready together.
+- The React View Once uploader now uses Supabase TUS resumable chunks rather than the old whole-body PUT path. The legacy 2 MiB PUT route remains only for existing local integration fixtures.
+- The current 50 MiB View Once limit is a **technical safety ceiling** aligned with the private bucket limit, not a final user-facing product policy.
+- The 10-second duration cap is unchanged. The final file-size policy still needs product and real-device/network measurements.
 
 ## Prototype behavior
 
@@ -22,12 +23,24 @@
 
 This prototype is intentionally separate from the HTTP request process. Production must run equivalent processing in an isolated, non-root worker with CPU, memory, disk, wall-clock and output-size limits, pinned patched FFmpeg/FFprobe builds, immutable quarantine inputs, idempotent jobs, leases/heartbeats, and fail-closed state transitions. The prototype's Node process timeout is not a substitute for OS/container sandbox limits.
 
-## Upload and storage design still required
+## TUS upload implementation in the integration draft
 
-- For source files above 6 MB, use Supabase Storage TUS resumable upload; standard uploads are appropriate only for smaller files. The application upload-session state and Storage RLS must enforce per-request expiry/revocation. Do not use non-revocable signed upload URLs for this requirement.
-- Enforce a bucket maximum and a separate application product limit; neither limit is finalized here.
+The draft branch `feature/view-once-tus-uploads` implements the first resumable upload path:
+
+- The gateway creates the durable owner-bound upload session and chooses the exact `staging/view-once/<session UUID>` object key. The browser cannot choose another bucket or path.
+- React sends 6 MiB TUS chunks directly to the Supabase Storage resumable endpoint, reports progress, and uses HEAD offsets to resume after an interrupted chunk. The TUS upload URL is retained locally until the gateway confirms the completed object.
+- A new Storage RLS function checks the authenticated owner, exact staging key, active session state, expiry and expected-size ceiling on Storage access. Owner-scoped SELECT/INSERT/UPDATE policies include restrictive guards so older broad Storage policies cannot widen access.
+- The owner-only completion endpoint checks the stored object size and streams it through SHA-256 verification before the upload session can be finalized and enqueued.
+- Owner cancellation changes the durable session state. Subsequent TUS requests are denied by the same RLS check; incomplete multipart chunks may remain for Storage expiry/cleanup, but cannot enter processing or the status rail.
+- The UI reports a successful upload as queued for processing, not published. Processing and the separate moderation/rights approval gate must still pass before a clip appears.
+
+The RLS migration and tests are in draft PR #25. The hosted Hot-noodles Supabase project has **not** received this migration, and live TUS traffic against that project has not yet been validated. The current 50 MiB ceiling is not an approved product limit.
+
+## Remaining upload and processing requirements
+
+- Verify TUS behavior against a disposable hosted Supabase Storage project, including real owner JWTs, network interruption, cancellation mid-upload, and final object metadata.
+- Complete the isolated worker runtime and its own Storage role/policies separately from the browser upload role.
 - Keep originals in private quarantine and serve only a verified rendition through the authenticated same-origin media gateway. Never expose service credentials, signed URLs, or direct bucket paths to the client.
-- The existing 2 MiB whole-body Node upload path buffers the request in memory. It is test-only and must not be scaled by simply increasing the constant.
 - Automated probing/scanning cannot decide copyright ownership, consent, legality, or all harmful-content categories. Those require separate policy and review workflows.
 
 ## Run locally
