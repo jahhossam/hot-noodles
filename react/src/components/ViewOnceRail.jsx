@@ -127,6 +127,12 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState('')
   const [completing, setCompleting] = useState(false)
+  const [completedClip, setCompletedClip] = useState(null)
+  const [awaitingContinue, setAwaitingContinue] = useState(false)
+  const [replyText, setReplyText] = useState('')
+  const [replySending, setReplySending] = useState(false)
+  const [replySent, setReplySent] = useState(false)
+  const [replyError, setReplyError] = useState('')
   const videoRef = useRef(null)
   const leaseRef = useRef(null)
   const startPromiseRef = useRef(null)
@@ -134,7 +140,8 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
   const allClips = status.clips || []
   const clips = remainingClips
   const clip = clips[clipIndex]
-  const currentOriginalIndex = allClips.findIndex(item => item.clipId === clip?.clipId)
+  const displayClip = awaitingContinue ? completedClip : clip
+  const currentOriginalIndex = allClips.findIndex(item => item.clipId === displayClip?.clipId)
 
   const releaseClaim = useCallback((clipToRelease, claimId) => {
     if (!clipToRelease || !claimId) return
@@ -157,6 +164,10 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
   }, [releaseActiveLease, onClose])
 
   useEffect(() => {
+    if (awaitingContinue) {
+      setClaiming(false)
+      return undefined
+    }
     if (!clip?.clipId) {
       setClaiming(false)
       return undefined
@@ -195,7 +206,7 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
       const active = leaseRef.current
       if (active?.clipId === clip.clipId) releaseActiveLease()
     }
-  }, [clip?.clipId, releaseClaim, releaseActiveLease])
+  }, [clip?.clipId, awaitingContinue, releaseClaim, releaseActiveLease])
 
   useEffect(() => {
     function handleVisibilityChange() {
@@ -260,13 +271,14 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
       setProgress(100)
       const nextClips = clips.filter(item => item.clipId !== clip.clipId)
       setCompletedClipIds(current => [...current, clip.clipId])
+      setCompletedClip(clip)
+      setAwaitingContinue(true)
+      setReplyText('')
+      setReplySent(false)
+      setReplyError('')
       setRemainingClips(nextClips)
+      if (nextClips.length) setClipIndex(index => Math.min(index, nextClips.length - 1))
       await onConsumed()
-      if (nextClips.length) {
-        setClipIndex(index => Math.min(index, nextClips.length - 1))
-      } else {
-        onClose()
-      }
     } catch (requestError) {
       setError(requestError.status === 409
         ? 'Completion is not confirmed yet. Keep this viewer open and retry.'
@@ -274,6 +286,39 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
     } finally {
       setCompleting(false)
     }
+  }
+
+  async function sendPrivateReply(event) {
+    event.preventDefault()
+    if (!completedClip || !replyText.trim() || replySending) return
+    setReplySending(true)
+    setReplyError('')
+    try {
+      await viewOnceRequest('/api/view-once/' + encodeURIComponent(completedClip.clipId) + '/replies', {
+        method: 'POST',
+        body: { text: replyText.trim() },
+      })
+      setReplyText('')
+      setReplySent(true)
+    } catch (requestError) {
+      setReplyError(requestError.message || 'Could not send your private reply.')
+    } finally {
+      setReplySending(false)
+    }
+  }
+
+  function continueAfterCompletion() {
+    if (!awaitingContinue) return
+    if (!clips.length) {
+      void closeViewer()
+      return
+    }
+    setAwaitingContinue(false)
+    setCompletedClip(null)
+    setReplyText('')
+    setReplySent(false)
+    setReplyError('')
+    setClaiming(true)
   }
 
   const ownerName = displayProfile(profile, 'Member')
@@ -325,14 +370,38 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
             {lease && !completedRef.current && <button type="button" onClick={completePlayback} disabled={completing}>Retry completion</button>}
           </div>
         )}
-        {!claiming && !lease && !error && <div className="hn-view-once-loading">Opening next clip…</div>}
+        {!claiming && !lease && !error && !awaitingContinue && <div className="hn-view-once-loading">Opening next clip…</div>}
+        {awaitingContinue && completedClip && (
+          <form className="hn-view-once-reply-panel" onSubmit={sendPrivateReply}>
+            <span className="hn-view-once-reply-check">✓</span>
+            <strong>Clip viewed</strong>
+            <p>Send a private reply to {ownerName}. Only you and the creator can see it.</p>
+            <label htmlFor="hn-view-once-reply-text">Private reply</label>
+            <textarea
+              id="hn-view-once-reply-text"
+              value={replyText}
+              onChange={event => setReplyText(event.target.value.slice(0, 1000))}
+              maxLength={1000}
+              rows={3}
+              placeholder="Write a reply…"
+            />
+            <div className="hn-view-once-reply-actions">
+              <span>{replyText.length}/1000</span>
+              <button type="submit" disabled={!replyText.trim() || replySending}>{replySending ? 'Sending…' : 'Send privately'}</button>
+            </div>
+            {replySent && <p className="hn-view-once-reply-success" role="status">Reply sent privately.</p>}
+            {replyError && <p className="hn-view-once-reply-error" role="alert">{replyError}</p>}
+          </form>
+        )}
       </div>
 
       <footer className="hn-view-once-viewer-footer">
-        <button type="button" onClick={() => navigateClip(clipIndex - 1)} disabled={clipIndex === 0}>Previous</button>
+        <button type="button" onClick={() => navigateClip(clipIndex - 1)} disabled={awaitingContinue || clipIndex === 0}>Previous</button>
         <span>Private · One view per clip</span>
-        <span>{clip?.durationMs ? Math.round(clip.durationMs / 1000) + ' sec max' : ''}</span>
-        <button type="button" onClick={() => navigateClip(clipIndex + 1)} disabled={clipIndex >= clips.length - 1}>Next</button>
+        <span>{displayClip?.durationMs ? Math.round(displayClip.durationMs / 1000) + ' sec max' : ''}</span>
+        {awaitingContinue
+          ? <button type="button" onClick={continueAfterCompletion}>{clips.length ? 'Continue' : 'Done'}</button>
+          : <button type="button" onClick={() => navigateClip(clipIndex + 1)} disabled={clipIndex >= clips.length - 1}>Next</button>}
       </footer>
     </div>
   )
