@@ -406,7 +406,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
           });
           assert.equal(persisted.state, "published");
           assert.equal(persisted.stagingObjectKey, "staging/view-once/" + uploadId);
-          assert.equal((await freshRepository.getClip(futureClipId)).objectKey, finalized.finalObjectKey);
+          assert.equal((await freshRepository.getClip(futureClipId)).objectKey, finalizedSession.finalObjectKey);
         } finally {
           await freshPool.end();
         }
