@@ -1441,6 +1441,7 @@ async function handle(request, response) {
               fromState: "uploaded", toState: "finalizing", now: viewOnceNow().toISOString(),
             });
             if (!finalizing) throw new HttpError(409, "Another request is already finalizing this upload.");
+            session = finalizing;
           } else if (!reclaimedFinalization) {
             throw new HttpError(409, "Another request is still finalizing this upload.");
           }
@@ -1523,15 +1524,22 @@ async function handle(request, response) {
             });
           } catch (error) {
             if (!finalizedPersisted) {
-              await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
-              if (coverStagingKey) await Promise.resolve(storage.deleteStagingObject(coverStagingKey)).catch(() => {});
-              await Promise.resolve(storage.deleteStagingObject(finalKey)).catch(() => {});
-              if (coverFinalKey) await Promise.resolve(storage.deleteStagingObject(coverFinalKey)).catch(() => {});
-              await viewOnceRepository.transitionUploadSession({
+              const currentSession = await viewOnceRepository.getUploadSession({
                 sessionId: session.id, ownerId: session.ownerId,
-                fromState: "finalizing", toState: "rejected",
-                now: viewOnceNow().toISOString(),
-              }).catch(() => {});
+              }).catch(() => null);
+              const stillOwnsLease = currentSession?.state === "finalizing" &&
+                currentSession.updatedAt === session.updatedAt;
+              if (stillOwnsLease) {
+                await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
+                if (coverStagingKey) await Promise.resolve(storage.deleteStagingObject(coverStagingKey)).catch(() => {});
+                await Promise.resolve(storage.deleteStagingObject(finalKey)).catch(() => {});
+                if (coverFinalKey) await Promise.resolve(storage.deleteStagingObject(coverFinalKey)).catch(() => {});
+                await viewOnceRepository.transitionUploadSession({
+                  sessionId: session.id, ownerId: session.ownerId,
+                  fromState: "finalizing", toState: "rejected",
+                  now: viewOnceNow().toISOString(),
+                }).catch(() => {});
+              }
             }
             throw error;
           }
