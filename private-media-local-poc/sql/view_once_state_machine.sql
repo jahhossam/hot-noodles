@@ -44,6 +44,7 @@ CREATE TABLE private_media.view_once_claims (
   lease_id uuid,
   cookie_token_hash bytea,
   claimed_at timestamptz,
+  playback_started_at timestamptz,
   lease_expires_at timestamptz,
   completed_at timestamptz,
   released_at timestamptz,
@@ -54,10 +55,10 @@ CREATE TABLE private_media.view_once_claims (
       lease_expires_at IS NOT NULL AND completed_at IS NULL)
     OR
     (state = 'completed' AND lease_id IS NULL AND cookie_token_hash IS NULL AND
-      lease_expires_at IS NULL AND completed_at IS NOT NULL)
+      lease_expires_at IS NULL AND playback_started_at IS NOT NULL AND completed_at IS NOT NULL)
     OR
     (state = 'available' AND lease_id IS NULL AND cookie_token_hash IS NULL AND
-      lease_expires_at IS NULL AND completed_at IS NULL)
+      lease_expires_at IS NULL AND playback_started_at IS NULL AND completed_at IS NULL)
   )
 );
 
