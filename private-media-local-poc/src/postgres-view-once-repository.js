@@ -285,7 +285,7 @@ export class PostgresViewOnceRepository {
         [sessionId, ownerId],
       );
       const session = locked.rows[0];
-      if (!session || session.state !== "validated" || session.expires_at <= published) return null;
+      if (!session || session.state !== "validated") return null;
 
       const status = await client.query(
         `SELECT id, owner_id, state FROM private_media.view_once_statuses
