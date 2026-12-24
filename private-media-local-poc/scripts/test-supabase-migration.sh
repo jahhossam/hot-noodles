@@ -24,7 +24,7 @@ CREATE TABLE storage.objects (
 );
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA storage TO authenticated;
-GRANT SELECT, INSERT, UPDATE ON storage.objects TO authenticated, anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO authenticated, anon;
 -- Simulate an existing broad permissive policy; restrictive guards must
 -- prevent it from widening View Once staging access.
 CREATE POLICY test_existing_public_insert ON storage.objects
