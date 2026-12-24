@@ -21,6 +21,22 @@ export default function ViewOnceViewer({ status, onClose, onRefresh }) {
 
 
   useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose?.();
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [onClose]);
+
+  useEffect(() => {
     if (!activeClip) return undefined
     let disposed = false
     setClaim(null)
@@ -124,7 +140,7 @@ export default function ViewOnceViewer({ status, onClose, onRefresh }) {
 
   if (!status) return null
 
-  return <section className="hn-view-once-viewer" role="dialog" aria-modal="true" aria-label="View Once viewer">
+  return <section className="hn-view-once-viewer" data-no-page-swipe role="dialog" aria-modal="true" aria-label="View Once viewer">
     <div className="hn-view-once-viewer-top">
       <div className="hn-view-once-progress" aria-label={`Clip ${index + 1} of ${clips.length}`}>
         {clips.map((clip, clipIndex) => <span key={clip.clipId} className={clipIndex < index || (clipIndex === index && completed) ? 'is-complete' : clipIndex === index ? 'is-current' : ''}>
