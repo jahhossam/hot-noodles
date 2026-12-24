@@ -370,11 +370,12 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
           now: "2026-12-23T12:03:03.000Z",
         });
         assert.equal(finalized.state, "finalizing");
-  const finalizedSession = await repository.transitionUploadSession({
-    sessionId: session.id, ownerId: "owner-a", fromState: "finalizing", toState: "finalized",
-    patch: { finalObjectKey: "private/view-once/asset-a.mp4", finalizedAt: plus(5) }, now: plus(5),
-  });
-  assert.equal(finalizedSession.state, "finalized");
+        const finalizedSession = await viewOnceRepository.transitionUploadSession({
+          sessionId: uploadId, ownerId: viewOnceOwnerId,
+          fromState: "finalizing", toState: "finalized",
+          now: "2026-12-23T12:03:03.500Z",
+        });
+        assert.equal(finalizedSession.state, "finalized");
 
         const validated = await viewOnceRepository.transitionUploadSession({
           sessionId: uploadId, ownerId: viewOnceOwnerId,
