@@ -36,6 +36,18 @@ export class InMemoryViewOnceRepository {
     });
   }
 
+  async reclaimStaleFinalizingUploadSession({ sessionId, ownerId, now, staleAfterMs = 120_000 }) {
+    return this.#exclusive(() => {
+      const session = this.#uploadSessions.get(sessionId);
+      const instant = new Date(now).getTime();
+      if (!session || session.ownerId !== ownerId || session.state !== "finalizing" ||
+          !Number.isFinite(instant) || !Number.isInteger(staleAfterMs) || staleAfterMs < 30_000 ||
+          Date.parse(session.updatedAt) > instant - staleAfterMs) return null;
+      session.updatedAt = new Date(instant).toISOString();
+      return clone(session);
+    });
+  }
+
   async publishUploadSession({ sessionId, ownerId, now }) {
     return this.#exclusive(() => {
       const session = this.#uploadSessions.get(sessionId);
