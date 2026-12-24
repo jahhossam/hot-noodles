@@ -163,13 +163,31 @@ test("upload sessions enforce owner scope and compare-and-set lifecycle transiti
   ]);
   assert.equal(recoveryAttempts.filter(Boolean).length, 1);
   const recoveryLease = recoveryAttempts.find(Boolean);
-  const finalizedSession = await repository.transitionUploadSession({
-    sessionId: session.id, ownerId: "owner-a", fromState: "finalizing", toState: "finalized",
-    patch: { finalObjectKey: "private/view-once/asset-a.mp4", finalizedAt: plus(5 * 60 * 1000 + 5) },
-    now: plus(5 * 60 * 1000 + 5),
+  const finalizedAt = plus(5 * 60 * 1000 + 5);
+  const finalizedSession = await repository.finalizeUploadSessionAndEnqueueJob({
+    sessionId: session.id, ownerId: "owner-a",
+    patch: {
+      finalObjectKey: "private/view-once/asset-a.mp4",
+      coverObjectKey: "private/view-once-covers/asset-a.jpg",
+      finalizedAt,
+    },
+    now: finalizedAt,
   });
   assert.equal(recoveryLease.state, "finalizing");
   assert.equal(finalizedSession.state, "finalized");
+  const queuedJob = await repository.getProcessingJobForUploadSession(session.id);
+  assert.equal(queuedJob.state, "queued");
+  assert.equal(queuedJob.attempts, 0);
+  assert.equal(await repository.finalizeUploadSessionAndEnqueueJob({
+    sessionId: session.id, ownerId: "owner-a",
+    patch: {
+      finalObjectKey: "private/view-once/asset-a.mp4",
+      coverObjectKey: "private/view-once-covers/asset-a.jpg",
+      finalizedAt,
+    },
+    now: finalizedAt,
+  }), null);
+  assert.equal((await repository.getProcessingJobForUploadSession(session.id)).id, queuedJob.id);
 
   const validated = await repository.transitionUploadSession({
     sessionId: session.id, ownerId: "owner-a", fromState: "finalized", toState: "validated", now: plus(6),

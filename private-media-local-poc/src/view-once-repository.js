@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 const clone = value => value == null ? value : structuredClone(value);
 const clipClaimKey = (viewerId, clipId) => JSON.stringify([viewerId, clipId]);
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
@@ -15,6 +17,7 @@ export class InMemoryViewOnceRepository {
   #claims = new Map();
   #replies = new Map();
   #uploadSessions = new Map();
+  #processingJobs = new Map();
   #tail = Promise.resolve();
 
   #exclusive(operation) {
@@ -340,6 +343,49 @@ export class InMemoryViewOnceRepository {
     const session = [...this.#uploadSessions.values()].find(item =>
       item.assetId === assetId && (!ownerId || item.ownerId === ownerId));
     return clone(session || null);
+  }
+
+  // In-memory parity for the disposable HTTP mock. Production uses the
+  // PostgreSQL implementation so session finalization and enqueue share one DB transaction.
+  async finalizeUploadSessionAndEnqueueJob({ sessionId, ownerId, patch = {}, now }) {
+    return this.#exclusive(() => {
+      const session = this.#uploadSessions.get(sessionId);
+      const instant = new Date(now);
+      const required = ["finalObjectKey", "coverObjectKey", "finalizedAt"];
+      if (!session || session.ownerId !== ownerId || session.state !== "finalizing") return null;
+      if (!Number.isFinite(instant.getTime()) || Object.keys(patch).length !== required.length ||
+          required.some(key => !Object.hasOwn(patch, key))) {
+        throw new Error("Finalization requires video key, cover key and a valid timestamp.");
+      }
+      for (const [key, value] of Object.entries(patch)) {
+        if (key.endsWith("ObjectKey") && value !== null) {
+          if (typeof value !== "string" || !value || value.startsWith("/") ||
+              value.split("/").some(part => !part || part === "." || part === "..")) {
+            throw new Error("Finalized object keys must be normalized relative paths.");
+          }
+          const prefix = key === "finalObjectKey" ? "private/view-once/" : "private/view-once-covers/";
+          if (!value.startsWith(prefix)) throw new Error("Finalized object key uses an invalid private prefix.");
+        }
+      }
+      if (!patch.finalObjectKey || !patch.finalizedAt ||
+          new Date(patch.finalizedAt).getTime() !== instant.getTime()) {
+        throw new Error("Finalized video key and matching timestamp are required.");
+      }
+      const next = { ...session, ...patch, state: "finalized", updatedAt: instant.toISOString() };
+      const existingJob = this.#processingJobs.get(sessionId);
+      if (!existingJob) {
+        this.#processingJobs.set(sessionId, {
+          id: randomUUID(), uploadSessionId: sessionId, state: "queued", attempts: 0,
+          createdAt: instant.toISOString(),
+        });
+      }
+      this.#uploadSessions.set(sessionId, next);
+      return clone(next);
+    });
+  }
+
+  async getProcessingJobForUploadSession(sessionId) {
+    return clone(this.#processingJobs.get(sessionId) || null);
   }
 
   async transitionUploadSession({ sessionId, ownerId, fromState, toState, patch = {}, now }) {
