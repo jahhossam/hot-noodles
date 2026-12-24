@@ -50,8 +50,8 @@ async function mockBackend(page, viewOnceState = {}) {
     const request = route.request()
     const url = new URL(request.url())
     const parts = url.pathname.split('/').filter(Boolean)
-    const clipId = decodeURIComponent(parts[3] || '')
-    const action = parts[4] || ''
+    const clipId = decodeURIComponent(parts[2] || '')
+    const action = parts[3] || ''
     const method = request.method()
     const json = (status, payload, extraHeaders = {}) => route.fulfill({
       status,
