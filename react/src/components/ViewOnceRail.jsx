@@ -18,9 +18,30 @@ function ViewOnceOwnerManager({ status, profile, onClose, onChanged }) {
   const [removingId, setRemovingId] = useState('')
   const [error, setError] = useState('')
   const [remainingClips, setRemainingClips] = useState(status.clips || [])
+  const [expandedReplies, setExpandedReplies] = useState('')
+  const [repliesByClip, setRepliesByClip] = useState({})
+  const [loadingReplies, setLoadingReplies] = useState('')
   const clips = remainingClips
 
   useEffect(() => setRemainingClips(status.clips || []), [status.statusId, status.clips])
+
+  async function toggleReplies(clipId) {
+    if (expandedReplies === clipId) {
+      setExpandedReplies('')
+      return
+    }
+    setLoadingReplies(clipId)
+    setError('')
+    try {
+      const result = await viewOnceRequest('/api/view-once/' + encodeURIComponent(clipId) + '/replies')
+      setRepliesByClip(current => ({ ...current, [clipId]: result.replies || [] }))
+      setExpandedReplies(clipId)
+    } catch (requestError) {
+      setError(requestError.message || 'Could not load private replies.')
+    } finally {
+      setLoadingReplies('')
+    }
+  }
 
   async function removeClip(clipId) {
     setRemovingId(clipId)
@@ -63,10 +84,29 @@ function ViewOnceOwnerManager({ status, profile, onClose, onChanged }) {
               </div>
               <button
                 type="button"
+                className="hn-view-once-replies-toggle"
+                disabled={loadingReplies === clip.clipId}
+                onClick={() => toggleReplies(clip.clipId)}
+              >{loadingReplies === clip.clipId ? 'Loading…' : expandedReplies === clip.clipId ? 'Hide replies' : 'View replies'}</button>
+              <button
+                type="button"
                 className="hn-view-once-remove"
                 disabled={removingId === clip.clipId}
                 onClick={() => removeClip(clip.clipId)}
               >{removingId === clip.clipId ? 'Removing…' : 'Remove'}</button>
+              {expandedReplies === clip.clipId && (
+                <div className="hn-view-once-owner-replies">
+                  {(repliesByClip[clip.clipId] || []).length
+                    ? repliesByClip[clip.clipId].map(reply => (
+                      <article key={reply.replyId || reply.id}>
+                        <strong>{reply.senderId === profile?.id ? 'You' : 'Viewer'}</strong>
+                        <p>{reply.text}</p>
+                        <time>{new Date(reply.createdAt).toLocaleString()}</time>
+                      </article>
+                    ))
+                    : <p>No private replies yet.</p>}
+                </div>
+              )}
             </article>
           ))}
           {!clips.length && <p className="hn-view-once-empty">No active clips right now.</p>}
