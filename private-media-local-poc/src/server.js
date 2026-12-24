@@ -1564,9 +1564,8 @@ async function handle(request, response) {
             }
 
             const finalizedAt = viewOnceNow().toISOString();
-            const finalized = await viewOnceRepository.transitionUploadSession({
+            const finalized = await viewOnceRepository.finalizeUploadSessionAndEnqueueJob({
               sessionId: session.id, ownerId: session.ownerId,
-              fromState: "finalizing", toState: "finalized",
               patch: { finalObjectKey: finalKey, coverObjectKey: coverFinalKey, finalizedAt },
               now: finalizedAt,
             });
