@@ -106,6 +106,7 @@ if (postgresTestCreatorId) {
     testViewOnceAsset.byteSize = testMediaSeed.bytes.length;
     testViewOnceAsset.sha256 = createHash("sha256").update(testMediaSeed.bytes).digest("hex");
     testViewOnceAsset.contentType = "application/octet-stream";
+    testViewOnceAsset.objectKey = process.env.PRIVATE_MEDIA_TEST_VIEW_ONCE_OBJECT_KEY || testViewOnceAsset.objectKey;
   }
   const testAsset = assets.find((asset) => asset.id === "library-video-a");
   const testCatalogueEntry = creatorLibraryCatalogue.get("library-video-a");

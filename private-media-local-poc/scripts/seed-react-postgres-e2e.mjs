@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import { appendFileSync } from "node:fs";
 import { Pool } from "pg";
 import { storageSeed } from "../src/fixtures.js";
+import { SupabaseStorageAdapter } from "../src/supabase-storage.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is required for the React/PostgreSQL View Once seed.");
@@ -16,6 +18,16 @@ export const TEST_IDS = Object.freeze({
 const media = storageSeed.find(item => item.key === "fixture/view-once/clip-a");
 if (!media) throw new Error("Synthetic View Once media fixture is missing.");
 const sha256 = createHash("sha256").update(media.bytes).digest("hex");
+const storageConfigured = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_STORAGE_SECRET_KEY && process.env.SUPABASE_STORAGE_BUCKET);
+const runKey = (process.env.GITHUB_RUN_ID || "local") + "-" + (process.env.GITHUB_RUN_ATTEMPT || "1");
+const objectKey = storageConfigured ? "ci-react-e2e/" + runKey + "/seed-view-once.bin" : "fixture/view-once/clip-a";
+if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, "PRIVATE_MEDIA_TEST_VIEW_ONCE_OBJECT_KEY=" + objectKey + "\n");
+const storage = storageConfigured ? new SupabaseStorageAdapter({
+  supabaseUrl: process.env.SUPABASE_URL,
+  secretKey: process.env.SUPABASE_STORAGE_SECRET_KEY,
+  bucket: process.env.SUPABASE_STORAGE_BUCKET,
+}) : null;
+if (storage) await storage.uploadFile(objectKey, media.bytes, "application/octet-stream");
 const pool = new Pool({ connectionString: databaseUrl, max: 2 });
 
 try {
@@ -34,7 +46,7 @@ try {
     `INSERT INTO private_media.view_once_clips
       (clip_id, status_id, owner_id, object_key, cover_object_key, duration_ms,
        byte_size, sha256, content_type, published_at, expires_at, state)
-     VALUES ($1, $2, $3, 'fixture/view-once/clip-a', NULL, 5000,
+     VALUES ($1, $2, $3, $6, NULL, 5000,
        $4, $5, 'application/octet-stream', now() - interval '1 minute',
        now() + interval '11 hours 59 minutes', 'published')
      ON CONFLICT (clip_id) DO UPDATE SET
@@ -48,7 +60,7 @@ try {
        published_at = EXCLUDED.published_at,
        expires_at = EXCLUDED.expires_at,
        state = EXCLUDED.state`,
-    [clipId, statusId, ownerId, media.bytes.length, sha256],
+    [clipId, statusId, ownerId, media.bytes.length, sha256, objectKey],
   );
   process.stdout.write("Seeded synthetic React/PostgreSQL View Once fixture.\n");
 } finally {
