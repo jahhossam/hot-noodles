@@ -64,9 +64,9 @@ export function createSupabaseViewOnceStorage({
     return fetchImpl(url, {
       ...init,
       headers: {
+        ...init.headers,
         apikey: publishableKey,
         authorization: `Bearer ${jwt}`,
-        ...init.headers,
       },
     });
   }
