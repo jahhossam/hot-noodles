@@ -5,6 +5,7 @@ import net from "node:net";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
+import { PostgresViewOnceRepository } from "../src/postgres-view-once-repository.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is required for the PostgreSQL gateway smoke test.");
@@ -23,6 +24,12 @@ function testBearer(subject) {
 const gatewayUrl = new URL(databaseUrl);
 gatewayUrl.username = "private_media_gateway_login";
 gatewayUrl.password = "ci-only-private-media-gateway-password";
+const viewOnceGatewayPool = new Pool({ connectionString: gatewayUrl.toString(), max: 4 });
+const viewOnceRepository = new PostgresViewOnceRepository({
+  pool: viewOnceGatewayPool, databaseRole: "private_media_gateway",
+});
+const viewOnceStatusId = randomUUID();
+const viewOnceClipId = randomUUID();
 
 async function expectStatus(response, expected) {
   if (response.status !== expected) {
@@ -108,8 +115,32 @@ try {
   `);
   await pool.query("DELETE FROM private_media.playback_sessions WHERE viewer_id = $1 AND creator_id = $2", [memberId, creatorId]);
 
+  const status = await viewOnceRepository.createStatus({
+    statusId: viewOnceStatusId, ownerId: creatorId, now: new Date().toISOString(),
+  });
+  await viewOnceRepository.publishClip({
+    statusId: status.id, ownerId: creatorId, clipId: viewOnceClipId,
+    objectKey: "fixture/view-once/clip-a", durationMs: 8_000,
+    byteSize: 1, sha256: "ef".repeat(32), contentType: "application/octet-stream",
+    publishedAt: new Date().toISOString(),
+  });
+
   const port = await freePort();
   let base = await startGateway(port);
+
+  const viewOnceClaim = await fetch(base + `/api/view-once/${viewOnceClipId}/claim`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + testBearer(memberId), apikey: publishableKey },
+  });
+  await expectStatus(viewOnceClaim, 201);
+  const claimData = await viewOnceClaim.json();
+  assert.equal(claimData.state, "reserved");
+
+  const secondViewOnceClaim = await fetch(base + `/api/view-once/${viewOnceClipId}/claim`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + testBearer(memberId), apikey: publishableKey },
+  });
+  await expectStatus(secondViewOnceClaim, 409);
 
   const create = await fetch(base + `/api/creators/${creatorId}/library/library-video-a/playback-sessions`, {
     method: "POST",
@@ -123,6 +154,22 @@ try {
 
   await stopGateway();
   base = await startGateway(port);
+
+  const viewOnceMedia = await fetch(base + `/media/view-once/${viewOnceClipId}`, {
+    headers: {
+      Authorization: "Bearer " + testBearer(memberId),
+      apikey: publishableKey,
+      Range: "bytes=0-15",
+    },
+  });
+  await expectStatus(viewOnceMedia, 206);
+  assert.equal((await viewOnceMedia.arrayBuffer()).byteLength, 16);
+
+  const forgedCompletion = await fetch(base + `/api/view-once/${viewOnceClipId}/complete`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + testBearer(memberId), apikey: publishableKey },
+  });
+  await expectStatus(forgedCompletion, 403);
 
   const mediaPath = created.playbackPath;
   const firstRange = await fetch(base + mediaPath, {
@@ -149,9 +196,13 @@ try {
   );
   assert.equal(stored.rows[0]?.state, "revoked");
 
-  process.stdout.write("PASS: PostgreSQL-backed gateway survives process restart, serves authenticated Range bytes, and revokes access after membership suspension.\\n");
+  process.stdout.write("PASS: PostgreSQL-backed gateway survives restart with a durable View Once lease, serves Range bytes, rejects client-forged completion, and revokes Creator Library access after membership suspension.\\n");
 } finally {
   await stopGateway();
+  await viewOnceRepository.removeClip({
+    ownerId: creatorId, clipId: viewOnceClipId, now: new Date().toISOString(),
+  }).catch(() => {});
+  await pool.query("DELETE FROM private_media.view_once_statuses WHERE id = $1", [viewOnceStatusId]).catch(() => {});
   await pool.query(
     "DELETE FROM private_media.playback_sessions WHERE viewer_id = $1 AND creator_id = $2",
     [memberId, creatorId],
@@ -160,5 +211,6 @@ try {
     "UPDATE private_media.creator_memberships SET status='active', suspended_at=NULL, revoked_at=NULL, updated_at=now() WHERE member_id=$1 AND creator_id=$2",
     [memberId, creatorId],
   ).catch(() => {});
+  await viewOnceGatewayPool.end().catch(() => {});
   await pool.end();
 }
