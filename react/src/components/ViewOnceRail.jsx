@@ -92,7 +92,7 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
 
   const releaseClaim = useCallback((clipToRelease, claimId) => {
     if (!clipToRelease || !claimId) return
-    void viewOnceRequest(
+    return viewOnceRequest(
       '/api/view-once/' + encodeURIComponent(clipToRelease) + '/claim?leaseId=' + encodeURIComponent(claimId),
       { method: 'DELETE', keepalive: true },
     ).catch(() => {})
@@ -102,7 +102,7 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
     const active = leaseRef.current
     if (!active || completedRef.current) return
     leaseRef.current = null
-    releaseClaim(active.clipId, active.claimId)
+    return releaseClaim(active.clipId, active.claimId)
   }, [releaseClaim])
 
   useEffect(() => {
@@ -185,9 +185,9 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
     }
   }
 
-  function navigateClip(nextIndex) {
+  async function navigateClip(nextIndex) {
     if (nextIndex < 0 || nextIndex >= clips.length || nextIndex === clipIndex) return
-    releaseActiveLease()
+    await releaseActiveLease()
     setLease(null)
     setError('')
     setClipIndex(nextIndex)
