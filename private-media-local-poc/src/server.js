@@ -1259,8 +1259,26 @@ async function handle(request, response) {
 
       const completeClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/complete$/);
       if (completeClipId) {
-        // Completion must be emitted by a trusted playback verifier, never by a client.
-        throw new HttpError(403, "Playback completion is accepted only from the trusted playback service.");
+        const actor = resolveActor(request);
+        const cookieToken = readViewOnceCookie(request);
+        if (!cookieToken) throw new HttpError(401, "A scoped View Once playback cookie is required.");
+        const cookieTokenHash = hashPlaybackToken(cookieToken);
+        const activeClaim = await viewOnceRepository.getActiveClaimByCookie({
+          clipId: completeClipId, cookieTokenHash, now: viewOnceNow().toISOString(),
+        });
+        if (!activeClaim || activeClaim.viewerId !== actor) {
+          throw new HttpError(403, "A current playback lease for this viewer is required.");
+        }
+        const completed = await viewOnceRepository.completeClipViewByCookie({
+          clipId: completeClipId, cookieTokenHash, now: viewOnceNow().toISOString(),
+        });
+        if (!completed) {
+          throw new HttpError(409, "Playback has not met the server-validated completion threshold.");
+        }
+        return sendJson(response, 200, {
+          state: completed.state, completedAt: completed.completedAt,
+          minimumElapsedPlaybackRatio: 0.9,
+        }, { "Set-Cookie": clearViewOnceCookie(completeClipId) });
       }
     }
 
@@ -1314,7 +1332,7 @@ async function handle(request, response) {
         if (!cookieToken) throw new HttpError(401, "A scoped View Once playback cookie is required.");
         const activeClaim = await viewOnceRepository.getActiveClaimByCookie({
           clipId: asset.id, cookieTokenHash: hashPlaybackToken(cookieToken),
-          now: viewOnceNow().toISOString(),
+          now: viewOnceNow().toISOString(), startPlayback: request.method === "GET",
         });
         if (!activeClaim) throw new HttpError(403, "A live, viewer-specific playback lease is required.");
         return await sendMedia(request, response, asset, { storage });
