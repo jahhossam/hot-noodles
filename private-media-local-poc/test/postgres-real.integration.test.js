@@ -455,6 +455,21 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
           await workerClient.query("ROLLBACK");
         } finally { workerClient.release(); }
 
+        const auditClient = await workerPool.connect();
+        try {
+          await auditClient.query("BEGIN");
+          await auditClient.query('SET LOCAL ROLE "private_media_worker"');
+          const audit = await auditClient.query(`
+            SELECT current_user,
+              (SELECT state FROM private_media.view_once_processing_jobs WHERE id=$1) AS job_state,
+              (SELECT state FROM private_media.view_once_upload_sessions WHERE id=$2) AS upload_state,
+              EXISTS(SELECT 1 FROM private_media.view_once_processing_jobs j WHERE j.upload_session_id=$2 AND j.state='processing') AS matching_processing_job,
+              (SELECT with_check FROM pg_policies WHERE schemaname='private_media' AND tablename='view_once_upload_sessions' AND policyname='view_once_upload_sessions_worker_update') AS update_check
+          `, [claimedJob.id, uploadId]);
+          process.stdout.write("VIEW_ONCE_WORKER_RLS_AUDIT=" + JSON.stringify(audit.rows[0]) + "\\n");
+          await auditClient.query("ROLLBACK");
+        } finally { auditClient.release(); }
+
         assert.equal(await processingRepository.completeProcessingJob({
           jobId: claimedJob.id,
           leaseToken: claimedJob.lease_token,
