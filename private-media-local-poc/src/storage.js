@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
@@ -93,6 +94,10 @@ export class FileFixtureStorageAdapter {
 
   getStagingMetadata(key) {
     return this.#memory.getStagingMetadata(key);
+  }
+
+  hashStagingObject(key, maximumBytes) {
+    return this.#memory.hashStagingObject(key, maximumBytes);
   }
 
   readRange(key, start, end) {
