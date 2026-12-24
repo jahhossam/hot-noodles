@@ -274,9 +274,9 @@ export class InMemoryViewOnceRepository {
         throw new Error("View Once upload session metadata is invalid.");
       }
       const session = {
-        id: sessionId, assetId, ownerId, statusId, expectedSize,
-        expectedSha256: expectedSha256.toLowerCase(), durationMs, contentType,
-        stagingObjectKey, coverStagingObjectKey: null, finalObjectKey: null,
+        id: sessionId, assetId, product: "view_once", ownerId, statusId, expectedSize,
+        expectedSha256: expectedSha256.toLowerCase(), durationMs, durationSeconds: durationMs / 1000, contentType,
+        stagingObjectKey, stagingKey: stagingObjectKey, coverStagingObjectKey: null, coverStagingKey: null, finalObjectKey: null,
         coverObjectKey: null, uploadedSize: null, actualSha256: null,
         state: "created", publishedClipId: null,
         createdAt: new Date(created).toISOString(), expiresAt: new Date(expires).toISOString(),
@@ -304,7 +304,7 @@ export class InMemoryViewOnceRepository {
       const transitions = {
         created: ["receiving", "cancelled", "expired", "rejected"],
         receiving: ["created", "uploaded", "rejected"],
-        uploaded: ["finalized", "expired", "rejected"],
+        uploaded: ["uploaded", "finalized", "expired", "rejected"],
         finalized: ["published", "rejected"],
       };
       if (!session || session.ownerId !== ownerId || session.state !== fromState ||
@@ -328,7 +328,9 @@ export class InMemoryViewOnceRepository {
           }
         }
       }
-      const next = { ...session, ...patch, state: toState, updatedAt: new Date(now).toISOString() };
+      const normalizedPatch = { ...patch };
+      if (Object.hasOwn(normalizedPatch, "coverStagingObjectKey")) normalizedPatch.coverStagingKey = normalizedPatch.coverStagingObjectKey;
+      const next = { ...session, ...normalizedPatch, state: toState, updatedAt: new Date(now).toISOString() };
       if (toState === "uploaded" &&
           (next.uploadedSize !== session.expectedSize || next.actualSha256 !== session.expectedSha256)) {
         throw new Error("Uploaded View Once bytes must match the expected size and checksum.");
