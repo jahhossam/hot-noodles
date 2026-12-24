@@ -1529,7 +1529,7 @@ async function handle(request, response) {
               }).catch(() => null);
               const stillOwnsLease = currentSession?.state === "finalizing" &&
                 currentSession.updatedAt === session.updatedAt;
-              if (stillOwnsLease) {
+              if (stillOwnsLease && error.status === 422) {
                 await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
                 if (coverStagingKey) await Promise.resolve(storage.deleteStagingObject(coverStagingKey)).catch(() => {});
                 await Promise.resolve(storage.deleteStagingObject(finalKey)).catch(() => {});
