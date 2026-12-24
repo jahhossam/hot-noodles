@@ -150,10 +150,15 @@ test("upload sessions enforce owner scope and compare-and-set lifecycle transiti
   assert.equal(uploaded.state, "uploaded");
 
   const finalized = await repository.transitionUploadSession({
-    sessionId: session.id, ownerId: "owner-a", fromState: "uploaded", toState: "finalized",
+    sessionId: session.id, ownerId: "owner-a", fromState: "uploaded", toState: "finalizing",
     patch: { finalObjectKey: "private/view-once/asset-a.mp4", finalizedAt: plus(4) }, now: plus(4),
   });
-  assert.equal(finalized.state, "finalized");
+  assert.equal(finalized.state, "finalizing");
+  const finalizedSession = await repository.transitionUploadSession({
+    sessionId: session.id, ownerId: "owner-a", fromState: "finalizing", toState: "finalized",
+    patch: { finalObjectKey: "private/view-once/asset-a.mp4", finalizedAt: plus(5) }, now: plus(5),
+  });
+  assert.equal(finalizedSession.state, "finalized");
 
   const published = await repository.transitionUploadSession({
     sessionId: session.id, ownerId: "owner-a", fromState: "finalized", toState: "published",
