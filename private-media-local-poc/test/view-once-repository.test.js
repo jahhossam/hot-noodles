@@ -70,14 +70,13 @@ test("claim is exclusive across devices and completion consumes exactly once", a
   assert.equal(await repository.getActiveClaimByCookie({
     clipId: "clip-a", cookieTokenHash: "f".repeat(64), now: T0,
   }), null);
-  assert.equal(await repository.completeClipView({
-    viewerId: "viewer-a", clipId: "clip-a", leaseId: winner.leaseId,
-    now: plus(9000), playbackCompleted: false,
+  assert.equal(await repository.completeClipViewByCookie({
+    clipId: "clip-a", cookieTokenHash: winner.cookieTokenHash, now: plus(8999),
   }), null);
-  assert.ok(await repository.completeClipView({
-    viewerId: "viewer-a", clipId: "clip-a", leaseId: winner.leaseId,
-    now: plus(10_000), playbackCompleted: true,
-  }));
+  const completed = await repository.completeClipViewByCookie({
+    clipId: "clip-a", cookieTokenHash: winner.cookieTokenHash, now: plus(9000),
+  });
+  assert.equal(completed.state, "completed");
   assert.equal(await repository.claimClip({
     viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-3", now: plus(11_000),
   }), null);
