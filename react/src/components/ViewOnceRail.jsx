@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { isViewOnceEnabled, viewOnceApi } from '../lib/viewOnceApi'
 import { Avatar } from './CommunityComponents'
 
-export default function ViewOnceRail({ userId, profile, onOpenViewer, onOpenManager, onError }) {
+export default function ViewOnceRail({ userId, profile, refreshKey = 0, onOpenViewer, onOpenManager, onError }) {
   const [statuses, setStatuses] = useState([])
   const [profiles, setProfiles] = useState({})
   const [loading, setLoading] = useState(false)
@@ -49,7 +49,7 @@ export default function ViewOnceRail({ userId, profile, onOpenViewer, onOpenMana
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', handleVisible)
     }
-  }, [refresh, userId])
+  }, [refresh, userId, refreshKey])
 
   const ownStatus = statuses.find(item => item.ownerId === userId) || null
   const orderedStatuses = useMemo(() => {
