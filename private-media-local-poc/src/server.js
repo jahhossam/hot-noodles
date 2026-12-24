@@ -1399,12 +1399,14 @@ async function handle(request, response) {
       const finalizeId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/finalize$/);
       if (finalizeId) {
         const session = await getOwnedUploadSession(request, finalizeId);
-        if (session.state === "finalized") {
+        if (["finalized", "validated", "published"].includes(session.state)) {
+          const lifecycleState = session.state === "published" ? "published"
+            : session.state === "validated" ? "validation_passed" : "awaiting_validation";
           return sendJson(response, 200, {
             sessionId: session.id,
             state: session.state,
             assetId: session.assetId,
-            lifecycleState: "awaiting_validation",
+            lifecycleState,
           });
         }
         if (session.state !== "uploaded") throw new HttpError(409, "Upload bytes must be received before finalization.");
