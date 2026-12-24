@@ -29,6 +29,22 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
   const clips = status?.clips || []
 
   useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    function handleKeyDown(event) {
+      if (event.key === 'Escape' && !busy) {
+        event.preventDefault();
+        onClose?.();
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [onClose, busy]);
+
+  useEffect(() => {
     if (!videoUrl) return undefined
     return () => URL.revokeObjectURL(videoUrl)
   }, [videoUrl])
