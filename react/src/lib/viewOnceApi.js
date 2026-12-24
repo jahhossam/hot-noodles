@@ -12,13 +12,17 @@ async function getIdentityHeaders() {
   return { Authorization: 'Bearer ' + data.session.access_token }
 }
 
-export async function viewOnceRequest(path, { method = 'GET', signal, keepalive = false } = {}) {
+export async function viewOnceRequest(path, { method = 'GET', signal, keepalive = false, body } = {}) {
   const identityHeaders = await getIdentityHeaders()
   const response = await fetch(path, {
     method,
     credentials: 'same-origin',
     keepalive,
-    headers: identityHeaders,
+    headers: {
+      ...identityHeaders,
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     ...(signal ? { signal } : {}),
   })
   const payload = await response.json().catch(() => ({}))
