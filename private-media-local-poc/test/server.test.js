@@ -365,6 +365,9 @@ test("newly finalized View Once uploads remain private until processing and appr
 
   const finalized = await request(created.data.finalizePath, { actor: "owner-1", method: "POST" });
   assert.equal(finalized.response.status, 201);
+  assert.equal(finalized.data.state, "finalized");
+  assert.equal(finalized.data.lifecycleState, "awaiting_validation");
+  assert.equal(finalized.data.processingQueued, false);
   assert.equal(finalized.data.coverSelected, true);
   const validated = await request("/api/assets/" + finalized.data.assetId + "/validate", {
     actor: "owner-1", method: "POST",
