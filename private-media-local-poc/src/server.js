@@ -1259,9 +1259,12 @@ async function handle(request, response) {
             sha256(await storage.readRange(asset.objectKey, 0, metadata.size - 1)) !== asset.sha256) {
           failures.push("stored_checksum_mismatch");
         }
-        if (asset.product === "view_once" && metadata && metadata.size >= 8) {
-          const header = await storage.readRange(asset.objectKey, 0, 11);
-          if (header.subarray(4, 8).toString("ascii") !== "ftyp") failures.push("invalid_mp4_container");
+        if (asset.product === "view_once" && metadata) {
+          if (metadata.size < 12) failures.push("invalid_mp4_container");
+          else {
+            const header = await storage.readRange(asset.objectKey, 0, 11);
+            if (header.length !== 12 || header.subarray(4, 8).toString("ascii") !== "ftyp") failures.push("invalid_mp4_container");
+          }
         }
         asset.validation = {
           checkedAt: new Date().toISOString(),
