@@ -44,6 +44,9 @@ function claimFromRow(row) {
     clipId: row.clip_id,
     state: row.state,
     leaseId: row.lease_id,
+    cookieTokenHash: row.cookie_token_hash
+      ? (Buffer.isBuffer(row.cookie_token_hash) ? row.cookie_token_hash.toString("hex") : Buffer.from(row.cookie_token_hash).toString("hex"))
+      : null,
     claimedAt: iso(row.claimed_at),
     leaseExpiresAt: iso(row.lease_expires_at),
     completedAt: iso(row.completed_at),
@@ -216,9 +219,10 @@ export class PostgresViewOnceRepository {
     });
   }
 
-  async claimClip({ viewerId, clipId, leaseId, now, leaseMs = 30_000 }) {
+  async claimClip({ viewerId, clipId, leaseId, cookieTokenHash, now, leaseMs = 30_000 }) {
     const instant = new Date(now);
-    if (!viewerId || !leaseId || !Number.isFinite(instant.getTime()) ||
+    if (!viewerId || !leaseId || !/^[a-f0-9]{64}$/i.test(cookieTokenHash || "") ||
+        !Number.isFinite(instant.getTime()) ||
         !Number.isInteger(leaseMs) || leaseMs < 1_000 || leaseMs > 120_000) {
       throw new Error("A viewer, lease ID, valid time and bounded lease duration are required.");
     }
@@ -235,17 +239,19 @@ export class PostgresViewOnceRepository {
           clip.status_state !== "active" || new Date(clip.expires_at).getTime() <= instant.getTime()) return null;
       const result = await client.query(
         `INSERT INTO private_media.view_once_claims
-          (viewer_id, clip_id, state, lease_id, claimed_at, lease_expires_at)
-         VALUES ($1,$2,'reserved',$3,$4,$5)
+          (viewer_id, clip_id, state, lease_id, cookie_token_hash, claimed_at, lease_expires_at)
+         VALUES ($1,$2,'reserved',$3,$4,$5,$6)
          ON CONFLICT (viewer_id, clip_id) DO UPDATE
            SET state = 'reserved', lease_id = EXCLUDED.lease_id,
+               cookie_token_hash = EXCLUDED.cookie_token_hash,
                claimed_at = EXCLUDED.claimed_at, lease_expires_at = EXCLUDED.lease_expires_at,
                completed_at = NULL, released_at = NULL
          WHERE private_media.view_once_claims.state <> 'completed'
            AND (private_media.view_once_claims.state <> 'reserved'
              OR private_media.view_once_claims.lease_expires_at <= EXCLUDED.claimed_at)
-         RETURNING viewer_id, clip_id, state, lease_id, claimed_at, lease_expires_at, completed_at, released_at`,
-        [viewerId, clipId, leaseId, instant.toISOString(),
+         RETURNING viewer_id, clip_id, state, lease_id, cookie_token_hash,
+                   claimed_at, lease_expires_at, completed_at, released_at`,
+        [viewerId, clipId, leaseId, Buffer.from(cookieTokenHash, "hex"), instant.toISOString(),
           new Date(instant.getTime() + leaseMs).toISOString()],
       );
       if (!result.rows[0]) return null;
@@ -256,7 +262,7 @@ export class PostgresViewOnceRepository {
   async getActiveClaim({ viewerId, clipId, now }) {
     const result = await this.#transaction(client => client.query(
       `SELECT claim.viewer_id, claim.clip_id, claim.state, claim.lease_id,
-              claim.claimed_at, claim.lease_expires_at, claim.completed_at, claim.released_at,
+              claim.cookie_token_hash, claim.claimed_at, claim.lease_expires_at, claim.completed_at, claim.released_at,
               clip.owner_id
        FROM private_media.view_once_claims claim
        JOIN private_media.view_once_clips clip ON clip.clip_id = claim.clip_id
@@ -266,6 +272,24 @@ export class PostgresViewOnceRepository {
          AND clip.state = 'published' AND clip.expires_at > $3
          AND status.state = 'active'`,
       [viewerId, clipId, now],
+    ));
+    return claimFromRow(result.rows[0]);
+  }
+
+  async getActiveClaimByCookie({ clipId, cookieTokenHash, now }) {
+    if (!/^[a-f0-9]{64}$/i.test(cookieTokenHash || "")) return null;
+    const result = await this.#transaction(client => client.query(
+      `SELECT claim.viewer_id, claim.clip_id, claim.state, claim.lease_id,
+              claim.cookie_token_hash, claim.claimed_at, claim.lease_expires_at,
+              claim.completed_at, claim.released_at, clip.owner_id
+       FROM private_media.view_once_claims claim
+       JOIN private_media.view_once_clips clip ON clip.clip_id = claim.clip_id
+       JOIN private_media.view_once_statuses status ON status.id = clip.status_id
+       WHERE claim.clip_id = $1 AND claim.cookie_token_hash = $2
+         AND claim.state = 'reserved' AND claim.lease_expires_at > $3
+         AND clip.state = 'published' AND clip.expires_at > $3
+         AND status.state = 'active'`,
+      [clipId, Buffer.from(cookieTokenHash, "hex"), now],
     ));
     return claimFromRow(result.rows[0]);
   }
@@ -286,7 +310,8 @@ export class PostgresViewOnceRepository {
     return this.#transaction(async client => {
       const result = await client.query(
         `UPDATE private_media.view_once_claims claim
-         SET state = 'completed', lease_id = NULL, lease_expires_at = NULL, completed_at = $4
+         SET state = 'completed', lease_id = NULL, cookie_token_hash = NULL,
+             lease_expires_at = NULL, completed_at = $4
          WHERE claim.viewer_id = $1 AND claim.clip_id = $2 AND claim.lease_id = $3
            AND claim.state = 'reserved' AND claim.lease_expires_at > $4
            AND EXISTS (
@@ -307,7 +332,8 @@ export class PostgresViewOnceRepository {
     return this.#transaction(async client => {
       const result = await client.query(
         `UPDATE private_media.view_once_claims
-         SET state = 'available', lease_id = NULL, lease_expires_at = NULL, released_at = $4
+         SET state = 'available', lease_id = NULL, cookie_token_hash = NULL,
+             lease_expires_at = NULL, released_at = $4
          WHERE viewer_id = $1 AND clip_id = $2 AND lease_id = $3 AND state = 'reserved'
          RETURNING viewer_id`,
         [viewerId, clipId, leaseId, now],
