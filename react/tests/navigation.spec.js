@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { VIEW_ONCE_MP4 } from './viewOnceFixtures.js'
 
 const SUPABASE = 'https://uqtrujlkxkvercdcdwml.supabase.co'
 const USER_ID = 'test-user-001'
@@ -33,14 +34,100 @@ const post = {
   like_count: 2, comment_count: 0,
 }
 
-async function mockBackend(page) {
+async function mockBackend(page, viewOnceState = {}) {
   let isFollowing = false
   let isSaved = false
-  await page.route('**/api/view-once/rail', route => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ statuses: [] }),
-  }))
+  viewOnceState.statuses ||= []
+  viewOnceState.claims ||= []
+  viewOnceState.started ||= []
+  viewOnceState.completed ||= []
+  viewOnceState.released ||= []
+  viewOnceState.removed ||= []
+  viewOnceState.mediaCookies ||= []
+
+  await page.route('**/api/view-once/**', async route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const parts = url.pathname.split('/').filter(Boolean)
+    const clipId = decodeURIComponent(parts[3] || '')
+    const action = parts[4] || ''
+    const method = request.method()
+    const json = (status, payload, extraHeaders = {}) => route.fulfill({
+      status,
+      contentType: 'application/json',
+      headers: extraHeaders,
+      body: JSON.stringify(payload),
+    })
+    if (url.pathname === '/api/view-once/rail' && method === 'GET') {
+      return json(200, { statuses: viewOnceState.statuses })
+    }
+    if (action === 'claim' && method === 'POST') {
+      const claimId = 'lease-' + clipId
+      viewOnceState.claims.push(clipId)
+      return json(201, {
+        claimId, state: 'reserved',
+        leaseExpiresAt: new Date(Date.now() + 30_000).toISOString(),
+      }, { 'Set-Cookie': 'hn_view_once=mock-token-' + clipId + '; Path=/media/view-once/' + clipId + '; HttpOnly; SameSite=Lax; Max-Age=30' })
+    }
+    if (action === 'start' && method === 'POST') {
+      viewOnceState.started.push(clipId)
+      return json(200, { state: 'playing', playbackStartedAt: new Date().toISOString() })
+    }
+    if (action === 'complete' && method === 'POST') {
+      viewOnceState.completed.push(clipId)
+      viewOnceState.statuses = viewOnceState.statuses.map(status => ({
+        ...status,
+        clips: (status.clips || []).filter(clip => clip.clipId !== clipId),
+        clipIds: (status.clipIds || []).filter(id => id !== clipId),
+      })).filter(status => (status.clips || []).length)
+      return json(200, { state: 'completed', completedAt: new Date().toISOString() }, {
+        'Set-Cookie': 'hn_view_once=; Path=/media/view-once/' + clipId + '; HttpOnly; SameSite=Lax; Max-Age=0',
+      })
+    }
+    if (action === 'claim' && method === 'DELETE') {
+      viewOnceState.released.push(clipId)
+      return json(200, { released: true }, {
+        'Set-Cookie': 'hn_view_once=; Path=/media/view-once/' + clipId + '; HttpOnly; SameSite=Lax; Max-Age=0',
+      })
+    }
+    if (!action && method === 'DELETE') {
+      viewOnceState.removed.push(clipId)
+      viewOnceState.statuses = viewOnceState.statuses.map(status => ({
+        ...status,
+        clips: (status.clips || []).filter(clip => clip.clipId !== clipId),
+        clipIds: (status.clipIds || []).filter(id => id !== clipId),
+      })).filter(status => (status.clips || []).length)
+      return json(200, { clipId, lifecycleState: 'removed' })
+    }
+    return json(404, { error: 'not found' })
+  })
+
+  await page.route('**/media/view-once/**', async route => {
+    const request = route.request()
+    viewOnceState.mediaCookies.push(request.headers().cookie || '')
+    const bytes = VIEW_ONCE_MP4
+    const range = request.headers().range
+    const headers = {
+      'content-type': 'video/mp4',
+      'cache-control': 'private, no-store',
+      'accept-ranges': 'bytes',
+    }
+    if (request.method() === 'HEAD') return route.fulfill({ status: 200, headers, body: '' })
+    if (range) {
+      const match = /^bytes=(\\d+)-(\\d*)$/.exec(range)
+      if (match) {
+        const start = Number(match[1])
+        const end = Math.min(match[2] ? Number(match[2]) : bytes.length - 1, bytes.length - 1)
+        const body = bytes.subarray(start, end + 1)
+        return route.fulfill({
+          status: 206,
+          headers: { ...headers, 'content-range': 'bytes ' + start + '-' + end + '/' + bytes.length, 'content-length': String(body.length) },
+          body,
+        })
+      }
+    }
+    return route.fulfill({ status: 200, headers: { ...headers, 'content-length': String(bytes.length) }, body: bytes })
+  })
   await page.route(SUPABASE + '/**', async route => {
     const request = route.request()
     const url = new URL(request.url())
