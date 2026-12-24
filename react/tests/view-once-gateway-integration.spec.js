@@ -43,7 +43,7 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
   }
   const ownerRail = await ownerPage.evaluate(async () => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.rail()).statuses)
   expect(ownerRail.some(status => status.ownerId === ownerId)).toBe(true)
-  const publishedAsset = await ownerPage.evaluate(async () => {
+  const uploadGate = await ownerPage.evaluate(async () => {
     const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
     const bytes = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
     const digest = await crypto.subtle.digest('SHA-256', bytes)
@@ -57,12 +57,22 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
     })
     await api.uploadBytes(session.uploadPath, new Blob([bytes], { type: 'video/mp4' }), 'video/mp4')
     const finalized = await api.finalize(session.sessionId)
-    const validation = await api.validate(finalized.assetId)
-    if (validation.lifecycleState !== 'validation_passed') throw new Error('View Once upload did not validate.')
-    const published = await api.publish(finalized.assetId)
-    return { assetId: published.assetId, lifecycleState: published.lifecycleState }
+    let validationError = ''
+    let publishError = ''
+    try { await api.validate(finalized.assetId) } catch (error) { validationError = error.message }
+    try { await api.publish(finalized.assetId) } catch (error) { publishError = error.message }
+    const afterRail = await api.rail()
+    const appearsInRail = afterRail.statuses.some(status => (status.clips || []).some(clip => clip.clipId === finalized.assetId))
+    return { assetId: finalized.assetId, lifecycleState: finalized.lifecycleState, validationError, publishError, appearsInRail }
   })
-  expect(publishedAsset.lifecycleState).toBe('published')
+  expect(uploadGate.lifecycleState).toBe('awaiting_validation')
+  expect(uploadGate.validationError).toMatch(/worker processing and a separate approval gate/)
+  expect(uploadGate.publishError).toMatch(/must pass validation/)
+  expect(uploadGate.appearsInRail).toBe(false)
+
+  const seededClip = ownerRail.flatMap(status => status.clips || []).find(clip => clip.clipId)
+  expect(seededClip).toBeTruthy()
+  const clipId = seededClip.clipId
 
   const viewerContext = await browser.newContext()
   const viewerPage = await viewerContext.newPage()
