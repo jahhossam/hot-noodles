@@ -584,8 +584,9 @@ test('owner can inspect their active clips and remove them individually', async 
   await expect(manager).toBeVisible()
   await expect(manager.getByText('2 active clips')).toBeVisible()
   await manager.getByRole('button', { name: 'Remove' }).first().click()
-  await expect(manager.getByText('Clip 2')).toBeVisible()
-  await expect(manager.getByText('Clip 1')).toHaveCount(0)
+  await expect.poll(() => state.removed.length).toBe(1)
+  await expect(manager.getByText(/7 sec · Expires/)).toBeVisible()
+  await expect(manager.getByText(/4 sec · Expires/)).toHaveCount(0)
   await manager.getByRole('button', { name: 'Remove' }).click()
 
   await expect(manager).toHaveCount(0)
