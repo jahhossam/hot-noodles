@@ -78,6 +78,7 @@ function ViewOnceOwnerManager({ status, profile, onClose, onChanged }) {
 function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
   const [clipIndex, setClipIndex] = useState(0)
   const [remainingClips, setRemainingClips] = useState(status.clips || [])
+  const [completedClipIds, setCompletedClipIds] = useState([])
   const [lease, setLease] = useState(null)
   const [claiming, setClaiming] = useState(true)
   const [playing, setPlaying] = useState(false)
@@ -88,8 +89,10 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
   const leaseRef = useRef(null)
   const startPromiseRef = useRef(null)
   const completedRef = useRef(false)
+  const allClips = status.clips || []
   const clips = remainingClips
   const clip = clips[clipIndex]
+  const currentOriginalIndex = allClips.findIndex(item => item.clipId === clip?.clipId)
 
   const releaseClaim = useCallback((clipToRelease, claimId) => {
     if (!clipToRelease || !claimId) return
@@ -214,6 +217,7 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
       setPlaying(false)
       setProgress(100)
       const nextClips = clips.filter(item => item.clipId !== clip.clipId)
+      setCompletedClipIds(current => [...current, clip.clipId])
       setRemainingClips(nextClips)
       await onConsumed()
       if (nextClips.length) {
@@ -235,16 +239,16 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
   return (
     <div className="hn-view-once-viewer" role="dialog" aria-modal="true" aria-label={ownerName + ' View Once status'} data-no-page-swipe>
       <header className="hn-view-once-viewer-header">
-        <div className="hn-view-once-progress" aria-label={'Clip ' + (clipIndex + 1) + ' of ' + clips.length}>
-          {clips.map((item, index) => (
+        <div className="hn-view-once-progress" aria-label={'Clip ' + (currentOriginalIndex + 1) + ' of ' + allClips.length}>
+          {allClips.map(item => (
             <span className="hn-view-once-progress-track" key={item.clipId}>
-              <i style={{ width: index < clipIndex ? '100%' : index === clipIndex ? progress + '%' : '0%' }} />
+              <i style={{ width: completedClipIds.includes(item.clipId) ? '100%' : item.clipId === clip?.clipId ? progress + '%' : '0%' }} />
             </span>
           ))}
         </div>
         <div className="hn-view-once-viewer-identity">
           <Avatar url={profile?.avatar_url} name={ownerName} />
-          <div><strong>{ownerName}</strong><span>{clipIndex + 1} of {clips.length} · View Once</span></div>
+          <div><strong>{ownerName}</strong><span>{currentOriginalIndex + 1} of {allClips.length} · View Once</span></div>
         </div>
         <button className="hn-view-once-close" type="button" aria-label="Close View Once" onClick={() => void closeViewer()}>×</button>
       </header>
