@@ -157,9 +157,14 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
 
       if (!session.uploaded) {
         setStep('Uploading private video')
-        await viewOnceApi.uploadTus(session, file, uploaded => {
-          setUploadProgress(Math.min(100, Math.round((uploaded / file.size) * 100)))
-        }, controller.signal)
+        if (session.uploadMethod === 'TUS') {
+          await viewOnceApi.uploadTus(session, file, uploaded => {
+            setUploadProgress(Math.min(100, Math.round((uploaded / file.size) * 100)))
+          }, controller.signal)
+        } else {
+          await viewOnceApi.uploadBytes(session.uploadPath, file, 'video/mp4')
+          setUploadProgress(100)
+        }
         setStep('Verifying upload and checksum')
         await viewOnceApi.completeUpload(session.sessionId)
         viewOnceApi.clearTusResume(session.sessionId)
