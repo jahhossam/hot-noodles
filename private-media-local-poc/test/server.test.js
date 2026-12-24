@@ -416,6 +416,46 @@ test("newly finalized View Once uploads remain private until processing and appr
   assert.equal(afterRemoval.response.status, 409);
 });
 
+test("View Once TUS sessions expose only the server-selected staging key and can be revoked", async () => {
+  const expectedSize = 3 * 1024 * 1024;
+  const created = await request("/api/uploads", {
+    actor: "owner-1", method: "POST",
+    body: {
+      product: "view_once", expectedSize,
+      expectedSha256: "a".repeat(64), durationMs: 5000, contentType: "video/mp4",
+    },
+  });
+  assert.equal(created.response.status, 201);
+  assert.equal(created.data.uploadMethod, "TUS");
+  assert.equal(created.data.maximumBytes, 50 * 1024 * 1024);
+  assert.equal(created.data.bucketName, "private-media");
+  assert.equal(created.data.objectName, "staging/view-once/" + created.data.sessionId);
+  assert.equal(created.data.completePath, "/api/uploads/" + created.data.sessionId + "/complete");
+
+  const strangerCancel = await request("/api/uploads/" + created.data.sessionId, {
+    actor: "member-1", method: "DELETE",
+  });
+  assert.equal(strangerCancel.response.status, 404);
+
+  const cancelled = await request("/api/uploads/" + created.data.sessionId, {
+    actor: "owner-1", method: "DELETE",
+  });
+  assert.equal(cancelled.response.status, 200);
+  assert.equal(cancelled.data.state, "cancelled");
+
+  const lateUpload = await fetch(BASE + created.data.uploadPath, {
+    method: "PUT",
+    headers: { "X-Demo-User": "owner-1", "Content-Type": "video/mp4" },
+    body: Buffer.from("late"),
+  });
+  assert.equal(lateUpload.status, 409);
+
+  const lateFinalize = await request(created.data.completePath, {
+    actor: "owner-1", method: "POST",
+  });
+  assert.equal(lateFinalize.response.status, 409);
+});
+
 test("upload integrity gate and separate Creator Library moderator approval work", async () => {
   const bytes = Buffer.from("synthetic-video-bytes-for-local-test");
   const digest = createHash("sha256").update(bytes).digest("hex");
