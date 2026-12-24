@@ -77,6 +77,7 @@ function ViewOnceOwnerManager({ status, profile, onClose, onChanged }) {
 
 function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
   const [clipIndex, setClipIndex] = useState(0)
+  const [remainingClips, setRemainingClips] = useState(status.clips || [])
   const [lease, setLease] = useState(null)
   const [claiming, setClaiming] = useState(true)
   const [playing, setPlaying] = useState(false)
@@ -87,7 +88,7 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
   const leaseRef = useRef(null)
   const startPromiseRef = useRef(null)
   const completedRef = useRef(false)
-  const clips = status.clips || []
+  const clips = remainingClips
   const clip = clips[clipIndex]
 
   const releaseClaim = useCallback((clipToRelease, claimId) => {
@@ -212,9 +213,11 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
       setLease(null)
       setPlaying(false)
       setProgress(100)
+      const nextClips = clips.filter(item => item.clipId !== clip.clipId)
+      setRemainingClips(nextClips)
       await onConsumed()
-      if (clipIndex + 1 < clips.length) {
-        setClipIndex(index => index + 1)
+      if (nextClips.length) {
+        setClipIndex(index => Math.min(index, nextClips.length - 1))
       } else {
         onClose()
       }
