@@ -33,9 +33,11 @@ The completion adapter contract is intentionally strict: `completeProcessingJob(
 
 The worker heartbeats during processing, stops before further writes when the lease is lost, uses normalized error codes only, and removes its temporary work directory. Unit tests use synthetic bytes and fake adapters only.
 
-## Not yet implemented
+## PostgreSQL adapter added
 
-- Production PostgreSQL methods for authoritative input loading and atomic fenced processing completion, including a new non-publishable `processed` upload state and its RLS/column grants.
+`PostgresViewOnceProcessingRepository` reads only finalized, unexpired, checksum-matched sessions. Completion locks the job row under its current unexpired lease token, changes the upload session to `processed`, then completes the queue job in the same transaction. If either fence fails, the transaction rolls back. RLS and column-level grants restrict the worker to `finalized → processed`; it cannot set `validated` or `published`. The publication repository now uses the processed rendition and generated poster, never the quarantined source.
+
+## Not yet implemented
 - Supabase Storage adapter using a dedicated custom JWT role with exact-object RLS claims; do not use the service-role key for this worker.
 - Malware/parser-risk screening and moderation/rights workflows. FFmpeg technical validation does not prove consent, copyright ownership or legality; the worker's `processed` state must not be treated as publishable.
 - Actual worker process startup or deployment.

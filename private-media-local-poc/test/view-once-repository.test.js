@@ -199,7 +199,7 @@ test("upload sessions enforce owner scope and compare-and-set lifecycle transiti
   });
   assert.equal(validated.state, "processed");
   const approved = await repository.transitionUploadSession({
-    sessionId: session.id, ownerId: "owner-a", fromState: "processed", toState: "validated", now: plus(6, plus(6)),
+    sessionId: session.id, ownerId: "owner-a", fromState: "processed", toState: "validated", now: plus(7),
   });
   assert.equal(approved.state, "validated");
   const publishedClip = await repository.publishUploadSession({
