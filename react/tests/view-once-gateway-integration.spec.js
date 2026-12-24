@@ -85,6 +85,21 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
   }, clipId)
   expect(mediaStatus.status).toBe(206)
   expect(mediaStatus.contentRange).toMatch(/^bytes 0-15\//)
+
+  const replyCheck = await viewerPage.evaluate(async clipId => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    const sent = await api.sendReply(clipId, 'Private integration reply')
+    const ownReplies = await api.replies(clipId)
+    return { sentBody: sent.reply.body, bodies: ownReplies.replies.map(reply => reply.body) }
+  }, clipId)
+  expect(replyCheck.sentBody).toBe('Private integration reply')
+  expect(replyCheck.bodies).toContain('Private integration reply')
+  const ownerReplies = await ownerPage.evaluate(async clipId => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    return (await api.replies(clipId)).replies.map(reply => reply.body)
+  }, clipId)
+  expect(ownerReplies).toContain('Private integration reply')
+
   await viewerPage.evaluate(async ({ clipId, claimId }) => {
     await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.release(clipId, claimId)
   }, { clipId, claimId: claim.claimId })
@@ -92,6 +107,13 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
   const secondContext = await browser.newContext()
   const secondPage = await secondContext.newPage()
   await signIn(secondPage, secondViewerToken, secondViewerId)
+  const privateReplyDenied = await secondPage.evaluate(async clipId => {
+    try {
+      await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.replies(clipId)
+      return 'allowed'
+    } catch (error) { return error.message }
+  }, clipId)
+  expect(privateReplyDenied).toMatch(/Only the clip owner and its viewer/)
   const secondViewerClaim = await secondPage.evaluate(async clipId => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.claim(clipId)).state, clipId)
   expect(secondViewerClaim).toBe('reserved')
   const secondViewerMediaStatus = await secondPage.evaluate(async clipId => {
@@ -100,6 +122,20 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
     return response.status
   }, clipId)
   expect(secondViewerMediaStatus).toBe(206)
+  const secondViewerReplies = await secondPage.evaluate(async clipId => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    return (await api.replies(clipId)).replies.length
+  }, clipId)
+  expect(secondViewerReplies).toBe(0)
+
+  const removal = await ownerPage.evaluate(async clipId => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.remove(clipId)).lifecycleState, clipId)
+  expect(removal).toBe('removed')
+  const mediaAfterRemoval = await secondPage.evaluate(async clipId => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    const response = await fetch(api.mediaUrl(clipId), { credentials: 'include' })
+    return response.status
+  }, clipId)
+  expect([404, 410]).toContain(mediaAfterRemoval)
 
   await secondContext.close()
   await viewerContext.close()
