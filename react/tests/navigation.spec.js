@@ -538,7 +538,7 @@ test('mobile View Once rail is a fixed, independently scrollable touch region', 
 })
 
 
-test('owner can upload, validate and publish a short MP4 View Once clip', async ({ page }) => {
+test('owner can upload a short MP4 View Once clip into the private processing queue', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(HTMLMediaElement.prototype, 'duration', {
       configurable: true,
@@ -559,5 +559,6 @@ test('owner can upload, validate and publish a short MP4 View Once clip', async 
   const publish = page.getByRole('button', { name: 'Publish clip' })
   await expect(publish).toBeEnabled()
   await publish.click()
+  await expect(page.getByText(/safely uploaded and queued for processing/)).toBeVisible()
   await expect(page.getByRole('dialog', { name: 'Your View Once' })).toHaveCount(0, { timeout: 5000 })
 })
