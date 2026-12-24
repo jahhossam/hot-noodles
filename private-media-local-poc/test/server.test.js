@@ -356,7 +356,7 @@ test("newly published View Once uploads enter the same rail and lease gateway", 
     headers: { "X-Demo-User": "owner-1", "Content-Type": "image/jpeg" },
     body: coverBytes,
   });
-  assert.equal(cover.status, 201);
+  assert.equal(cover.status, 201, await cover.text());
 
   const finalized = await request(created.data.finalizePath, { actor: "owner-1", method: "POST" });
   assert.equal(finalized.response.status, 201);
