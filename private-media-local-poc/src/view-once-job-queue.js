@@ -49,11 +49,11 @@ export class PostgresViewOnceJobQueue {
       `INSERT INTO private_media.view_once_processing_jobs
         (id, upload_session_id, state, attempts, available_at, created_at, updated_at)
        VALUES ($1, $2, 'queued', 0, $3, $3, $3)
-       ON CONFLICT (upload_session_id) DO NOTHING`,
+       ON CONFLICT DO NOTHING`,
       [jobId, uploadSessionId, instant],
     );
-    // The gateway intentionally has INSERT-only access to the queue. Avoid
-    // RETURNING because PostgreSQL requires SELECT privilege for returned columns.
+    // The gateway intentionally has INSERT-only access to the queue. Avoid a conflict target: PostgreSQL requires SELECT privilege on arbiter columns
+    // even for DO NOTHING. A target-free DO NOTHING preserves INSERT-only access.
     return result.rowCount === 1
       ? { id: jobId, upload_session_id: uploadSessionId, state: "queued", attempts: 0, available_at: instant }
       : { duplicate: true, upload_session_id: uploadSessionId };
