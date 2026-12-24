@@ -481,7 +481,14 @@ test('View Once rail opens the owner manager and an immersive viewer', async ({ 
   await page.getByRole('button', { name: 'Maya, 1 unseen clips' }).click()
   await expect(page.getByRole('dialog', { name: 'View Once viewer' })).toBeVisible()
   await expect(page.getByText('Maya', { exact: true }).last()).toBeVisible()
-  await page.getByRole('button', { name: 'Close View Once' }).click()
+  await page.locator('.hn-view-once-video-stage video').evaluate(video => {
+    video.dispatchEvent(new Event('ended', { bubbles: true }))
+  })
+  await expect(page.getByRole('button', { name: 'Done viewing' })).toBeVisible()
+  await page.getByLabel('Private reply').fill('Loved this moment')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.getByRole('status')).toContainText('Sent privately')
+  await page.getByRole('button', { name: 'Done viewing' }).click()
   await expect(page.getByRole('dialog', { name: 'View Once viewer' })).toHaveCount(0)
 })
 
