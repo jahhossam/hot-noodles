@@ -521,8 +521,33 @@ async function handle(request, response) {
     const url = new URL(request.url, "http://" + HOST + ":" + PORT);
     auditContext = classifyAccessRequest(request.method, url.pathname);
     const requiresBearerIdentity =
-      url.pathname.startsWith("/api/") && !/^\/api\/creators\/[^/]+\/library$/.test(url.pathname);
+      (url.pathname.startsWith("/api/") && !/^\/api\/creators\/[^/]+\/library$/.test(url.pathname)) ||
+      (SUPABASE_AUTH_TEST_STUB && url.pathname.startsWith("/__test/"));
     if (requiresBearerIdentity) await authenticateApiRequest(request);
+
+    // Test-only lease expiry hook for PostgreSQL integration coverage. The startup
+    // guard above prevents SUPABASE_AUTH_TEST_STUB from ever being enabled in production.
+    if (SUPABASE_AUTH_TEST_STUB && request.method === "POST" &&
+        url.pathname === "/__test/expire-view-once-claim") {
+      if (process.env.ACCESS_REPOSITORY !== "postgres" || !databasePool) {
+        throw new HttpError(409, "PostgreSQL test repository is required.");
+      }
+      const actor = resolveActor(request);
+      const input = await readJson(request);
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (!uuidPattern.test(input?.clipId || "") || !uuidPattern.test(input?.leaseId || "")) {
+        throw new HttpError(400, "Valid clipId and leaseId UUIDs are required.");
+      }
+      const expired = await databasePool.query(
+        `UPDATE private_media.view_once_claims
+         SET lease_expires_at = now() - interval '1 minute'
+         WHERE viewer_id = $1 AND clip_id = $2 AND lease_id = $3 AND state = 'reserved'
+         RETURNING viewer_id`,
+        [actor, input.clipId, input.leaseId],
+      );
+      if (!expired.rowCount) throw new HttpError(409, "The current viewer lease could not be expired.");
+      return sendJson(response, 200, { expired: true });
+    }
 
     if (request.method === "GET" && url.pathname === "/__local/player") {
       const actor = url.searchParams.get("actor") || "member-1";
