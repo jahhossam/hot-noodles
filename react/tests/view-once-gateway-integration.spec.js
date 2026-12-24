@@ -11,7 +11,7 @@ const secondViewerId = '10000000-0000-4000-8000-000000000003'
 async function signIn(page, token, userId) {
   await page.addInitScript(({ storageKey, accessToken, id }) => {
     const expiresAt = Math.floor(Date.now() / 1000) + 3600
-    localStorage.setItem(storageKey, JSON.stringify({
+    if (!localStorage.getItem(storageKey)) localStorage.setItem(storageKey, JSON.stringify({
       access_token: accessToken,
       token_type: 'bearer',
       expires_in: 3600,
@@ -104,25 +104,38 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
     await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.release(clipId, claimId)
   }, { clipId, claimId: claim.claimId })
 
-  const secondContext = await browser.newContext()
-  const secondPage = await secondContext.newPage()
-  await signIn(secondPage, secondViewerToken, secondViewerId)
-  const privateReplyDenied = await secondPage.evaluate(async clipId => {
+  await viewerPage.evaluate(async ({ storageKey, accessToken, id }) => {
+    const { supabase } = await import('/src/lib/supabase.js')
+    await supabase.auth.signOut({ scope: 'local' })
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600
+    localStorage.setItem(storageKey, JSON.stringify({
+      access_token: accessToken,
+      token_type: 'bearer',
+      expires_in: 3600,
+      expires_at: expiresAt,
+      refresh_token: 'local-test-refresh-token-not-used',
+      user: { id, aud: 'authenticated', role: 'authenticated', email: id + '@local.test' },
+    }))
+  }, { storageKey: supabaseStorageKey, accessToken: secondViewerToken, id: secondViewerId })
+  await viewerPage.reload()
+  const switchedRail = await viewerPage.evaluate(async () => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.rail()).statuses)
+  expect(switchedRail.some(status => status.ownerId === ownerId)).toBe(true)
+  const privateReplyDenied = await viewerPage.evaluate(async clipId => {
     try {
       await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.replies(clipId)
       return 'allowed'
     } catch (error) { return error.message }
   }, clipId)
   expect(privateReplyDenied).toMatch(/Only the clip owner and its viewer/)
-  const secondViewerClaim = await secondPage.evaluate(async clipId => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.claim(clipId)).state, clipId)
+  const secondViewerClaim = await viewerPage.evaluate(async clipId => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.claim(clipId)).state, clipId)
   expect(secondViewerClaim).toBe('reserved')
-  const secondViewerMediaStatus = await secondPage.evaluate(async clipId => {
+  const secondViewerMediaStatus = await viewerPage.evaluate(async clipId => {
     const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
     const response = await fetch(api.mediaUrl(clipId), { headers: { Range: 'bytes=0-15' }, credentials: 'include' })
     return response.status
   }, clipId)
   expect(secondViewerMediaStatus).toBe(206)
-  const secondViewerReplies = await secondPage.evaluate(async clipId => {
+  const secondViewerReplies = await viewerPage.evaluate(async clipId => {
     const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
     return (await api.replies(clipId)).replies.length
   }, clipId)
@@ -130,14 +143,14 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
 
   const removal = await ownerPage.evaluate(async clipId => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.remove(clipId)).lifecycleState, clipId)
   expect(removal).toBe('removed')
-  const mediaAfterRemoval = await secondPage.evaluate(async clipId => {
+  const mediaAfterRemoval = await viewerPage.evaluate(async clipId => {
     const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
     const response = await fetch(api.mediaUrl(clipId), { credentials: 'include' })
     return response.status
   }, clipId)
   expect([401, 403, 404, 409, 410]).toContain(mediaAfterRemoval)
 
-  await secondContext.close()
+  await viewerContext.close()
   await viewerContext.close()
   await ownerContext.close()
 })
