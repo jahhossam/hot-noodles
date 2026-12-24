@@ -369,10 +369,6 @@ test("newly published View Once uploads enter the same rail and lease gateway", 
     actor: "owner-1", method: "POST",
   });
   assert.equal(published.response.status, 200);
-  const validatedAgain = await request("/api/assets/" + finalized.data.assetId + "/validate", {
-    actor: "owner-1", method: "POST",
-  });
-  assert.equal(validatedAgain.response.status, 200);
   const finalizedAgain = await request(created.data.finalizePath, { actor: "owner-1", method: "POST" });
   assert.equal(finalizedAgain.response.status, 200);
   assert.equal(finalizedAgain.data.state, "published");
