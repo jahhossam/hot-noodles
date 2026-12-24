@@ -312,6 +312,99 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
       }
     });
 
+    await t.test("upload sessions persist and transition atomically across gateway pools", async () => {
+      const uploadId = randomUUID();
+      const futureClipId = randomUUID();
+      const uploadHash = "ef".repeat(32);
+      const createdAt = "2026-12-23T12:03:00.000Z";
+      const expiresAt = "2026-12-23T13:03:00.000Z";
+      const upload = await viewOnceRepository.createUploadSession({
+        sessionId: uploadId,
+        assetId: futureClipId,
+        ownerId: viewOnceOwnerId,
+        statusId: viewOnceStatusId,
+        expectedSize: 1024,
+        expectedSha256: uploadHash,
+        durationMs: 5_000,
+        contentType: "video/mp4",
+        stagingObjectKey: "staging/view-once/" + uploadId,
+        now: createdAt,
+        expiresAt,
+      });
+      assert.equal(upload.state, "created");
+      assert.equal(upload.assetId, futureClipId);
+      assert.equal(await viewOnceRepository.getUploadSession({ sessionId: uploadId, ownerId: viewOnceViewerA }), null);
+
+      const competingPool = new Pool({ connectionString: gatewayUrl.toString(), max: 2 });
+      try {
+        const competingRepository = new PostgresViewOnceRepository({
+          pool: competingPool, databaseRole: "private_media_gateway",
+        });
+        const receiving = await Promise.all([
+          viewOnceRepository.transitionUploadSession({
+            sessionId: uploadId, ownerId: viewOnceOwnerId,
+            fromState: "created", toState: "receiving", now: "2026-12-23T12:03:01.000Z",
+          }),
+          competingRepository.transitionUploadSession({
+            sessionId: uploadId, ownerId: viewOnceOwnerId,
+            fromState: "created", toState: "receiving", now: "2026-12-23T12:03:01.000Z",
+          }),
+        ]);
+        assert.equal(receiving.filter(Boolean).length, 1);
+
+        const uploaded = await viewOnceRepository.transitionUploadSession({
+          sessionId: uploadId, ownerId: viewOnceOwnerId,
+          fromState: "receiving", toState: "uploaded",
+          patch: { uploadedSize: 1024, actualSha256: uploadHash },
+          now: "2026-12-23T12:03:02.000Z",
+        });
+        assert.equal(uploaded.state, "uploaded");
+
+        const finalized = await viewOnceRepository.transitionUploadSession({
+          sessionId: uploadId, ownerId: viewOnceOwnerId,
+          fromState: "uploaded", toState: "finalized",
+          patch: {
+            finalObjectKey: "private/view-once/" + futureClipId,
+            finalizedAt: "2026-12-23T12:03:03.000Z",
+          },
+          now: "2026-12-23T12:03:03.000Z",
+        });
+        assert.equal(finalized.state, "finalized");
+
+        const clip = await viewOnceRepository.publishClip({
+          statusId: viewOnceStatusId, ownerId: viewOnceOwnerId, clipId: futureClipId,
+          objectKey: finalized.finalObjectKey, durationMs: finalized.durationMs,
+          byteSize: finalized.expectedSize, sha256: uploadHash, contentType: "video/mp4",
+          publishedAt: "2026-12-23T12:03:04.000Z",
+        });
+        assert.ok(clip);
+        const published = await viewOnceRepository.transitionUploadSession({
+          sessionId: uploadId, ownerId: viewOnceOwnerId,
+          fromState: "finalized", toState: "published",
+          patch: { publishedClipId: futureClipId, publishedAt: "2026-12-23T12:03:04.000Z" },
+          now: "2026-12-23T12:03:04.000Z",
+        });
+        assert.equal(published.state, "published");
+
+        const freshPool = new Pool({ connectionString: gatewayUrl.toString(), max: 2 });
+        try {
+          const freshRepository = new PostgresViewOnceRepository({
+            pool: freshPool, databaseRole: "private_media_gateway",
+          });
+          const persisted = await freshRepository.getUploadSessionByAssetId({
+            assetId: futureClipId, ownerId: viewOnceOwnerId,
+          });
+          assert.equal(persisted.state, "published");
+          assert.equal(persisted.stagingObjectKey, "staging/view-once/" + uploadId);
+          assert.equal((await freshRepository.getClip(futureClipId)).objectKey, finalized.finalObjectKey);
+        } finally {
+          await freshPool.end();
+        }
+      } finally {
+        await competingPool.end();
+      }
+    });
+
     await t.test("membership-gated session creation and native media authorization", async () => {
       const created = await repository.createAuthorizedPlaybackSession(session, now);
       assert.equal(created.id, sessionId);
