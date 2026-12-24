@@ -1306,7 +1306,6 @@ async function handle(request, response) {
     if (request.method === "GET" || request.method === "HEAD") {
       const viewOnceId = matchPath(url.pathname, /^\/media\/view-once\/([^/]+)$/);
       if (viewOnceId) {
-        const actor = resolveActor(request);
         const asset = assetById.get(viewOnceId) || await viewOnceRepository.getClip(viewOnceId);
         if (!asset) throw new HttpError(404, "Media not found.");
         refreshAssetLifecycle(asset);
