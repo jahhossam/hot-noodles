@@ -374,6 +374,10 @@ test("newly published View Once uploads enter the same rail and lease gateway", 
   assert.equal(media.response.status, 200);
   assert.equal(media.data.toString(), bytes.toString());
 
+  const unauthorizedRemoval = await request("/api/view-once/" + finalized.data.assetId, {
+    actor: "member-1", method: "DELETE",
+  });
+  assert.equal(unauthorizedRemoval.response.status, 404);
   const removed = await request("/api/view-once/" + finalized.data.assetId, {
     actor: "owner-1", method: "DELETE",
   });
