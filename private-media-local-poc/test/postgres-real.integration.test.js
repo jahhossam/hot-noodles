@@ -383,10 +383,16 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
           now: "2026-12-23T12:03:03.750Z",
         });
         assert.equal(validated.state, "validated");
-        const publishedClip = await viewOnceRepository.publishUploadSession({
-          sessionId: uploadId, ownerId: viewOnceOwnerId,
-          now: "2026-12-23T12:03:04.000Z",
-        });
+        const publicationAttempts = await Promise.all([
+          viewOnceRepository.publishUploadSession({
+            sessionId: uploadId, ownerId: viewOnceOwnerId, now: "2026-12-23T12:03:04.000Z",
+          }),
+          competingRepository.publishUploadSession({
+            sessionId: uploadId, ownerId: viewOnceOwnerId, now: "2026-12-23T12:03:04.000Z",
+          }),
+        ]);
+        assert.equal(publicationAttempts.filter(Boolean).length, 1);
+        const publishedClip = publicationAttempts.find(Boolean);
         assert.equal(publishedClip.id, futureClipId);
         assert.equal((await viewOnceRepository.getUploadSession({ sessionId: uploadId, ownerId: viewOnceOwnerId })).state, "published");
 
