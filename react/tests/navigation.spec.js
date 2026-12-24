@@ -114,7 +114,7 @@ async function mockBackend(page, viewOnceState = {}) {
     }
     if (request.method() === 'HEAD') return route.fulfill({ status: 200, headers, body: '' })
     if (range) {
-      const match = /^bytes=(\\d+)-(\\d*)$/.exec(range)
+      const match = /^bytes=(\d+)-(\d*)$/.exec(range)
       if (match) {
         const start = Number(match[1])
         const end = Math.min(match[2] ? Number(match[2]) : bytes.length - 1, bytes.length - 1)
