@@ -212,10 +212,16 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         assert.ok(await viewOnceRepository.getActiveClaim({
           viewerId: viewOnceViewerA, clipId: viewOnceClipId, now: "2026-12-23T12:01:01.000Z",
         }));
-        assert.ok(await viewOnceRepository.getActiveClaimByCookie({
+        const preloaded = await viewOnceRepository.getActiveClaimByCookie({
           clipId: viewOnceClipId, cookieTokenHash: winningClaim.cookieTokenHash,
-          now: "2026-12-23T12:01:01.000Z", startPlayback: true,
-        }));
+          now: "2026-12-23T12:01:01.000Z",
+        });
+        assert.equal(preloaded.playbackStartedAt, null);
+        const started = await viewOnceRepository.startPlaybackByCookie({
+          clipId: viewOnceClipId, cookieTokenHash: winningClaim.cookieTokenHash,
+          now: "2026-12-23T12:01:01.000Z",
+        });
+        assert.ok(started.playbackStartedAt);
 
         const independentViewerClaim = await secondGateway.claimClip({
           viewerId: viewOnceViewerB, clipId: viewOnceClipId, leaseId: randomUUID(), cookieTokenHash: "cc".repeat(32),
