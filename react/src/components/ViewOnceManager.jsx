@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { viewOnceApi } from '../lib/viewOnceApi'
 
-const MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 const MAX_CLIP_DURATION_MS = 10_000
 
 function digestHex(bytes) {
