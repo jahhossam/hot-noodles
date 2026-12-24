@@ -36,6 +36,68 @@ export class SupabaseStorageAdapter {
     return { apikey: this.#key, Authorization: "Bearer " + this.#key, ...extra };
   }
 
+  createStagingObject(key) {
+    encodeObjectPath(key);
+  }
+
+  async writeStagingObject(key, bytes, maximumBytes) {
+    encodeObjectPath(key);
+    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > maximumBytes) {
+      throw new Error("Staging upload size is invalid.");
+    }
+    await this.uploadFile(key, bytes, "application/octet-stream");
+    return { size: bytes.length };
+  }
+
+  async promoteStagingObject(sourceKey, destinationKey, expectedSize) {
+    encodeObjectPath(sourceKey);
+    encodeObjectPath(destinationKey);
+    const response = await this.#fetch(this.#base + "/move", {
+      method: "POST",
+      headers: this.#headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        bucketId: this.#bucket,
+        sourceKey,
+        destinationKey,
+      }),
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      throw new Error("Supabase Storage promotion failed (" + response.status + "): " + (await response.text()).slice(0, 500));
+    }
+    const metadata = await this.getObjectMetadata(destinationKey);
+    if (!metadata || metadata.size !== expectedSize) {
+      await this.deleteObject(destinationKey).catch(() => {});
+      throw new Error("Promoted Supabase Storage object size did not match the expected size.");
+    }
+    return metadata;
+  }
+
+  async deleteStagingObject(key) {
+    return this.deleteObject(key);
+  }
+
+  async getMetadata(key) {
+    return this.getObjectMetadata(key);
+  }
+
+  async readRange(key, start, end) {
+    encodeObjectPath(key);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start) {
+      throw new Error("Storage byte range is invalid.");
+    }
+    const response = await this.#fetch(this.#url(key), {
+      method: "GET",
+      headers: this.#headers({ Range: "bytes=" + start + "-" + end }),
+      cache: "no-store",
+    });
+    if (response.status !== 206) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error("Supabase Storage range read returned unexpected status " + response.status + ".");
+    }
+    return Buffer.from(await response.arrayBuffer());
+  }
+
   async uploadFile(key, bytes, contentType = "application/octet-stream") {
     const response = await this.#fetch(this.#url(key, false), {
       method: "POST",
