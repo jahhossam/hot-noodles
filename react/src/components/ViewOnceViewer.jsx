@@ -112,8 +112,6 @@ export default function ViewOnceViewer({ status, onClose, onRefresh }) {
       void onRefresh?.()
       if (index + 1 < clips.length) {
         window.setTimeout(() => setIndex(current => current + 1), 650)
-      } else {
-        window.setTimeout(() => onClose?.(), 1100)
       }
     } catch (requestError) {
       setError(requestError.message || 'This view could not be completed.')
@@ -202,6 +200,7 @@ export default function ViewOnceViewer({ status, onClose, onRefresh }) {
         {replyState && <small role="status">{replyState}</small>}
         {index > 0 && <button type="button" onClick={() => goToClip(index - 1)} aria-label="Previous clip">‹</button>}
         {index + 1 < clips.length && <button type="button" onClick={() => goToClip(index + 1)} aria-label="Next clip">›</button>}
+        {completed && <button type="button" onClick={onClose} aria-label="Done viewing">Done</button>}
       </div>
     </> : <div className="hn-view-once-error"><p>No clips are available.</p><button type="button" onClick={onClose}>Close</button></div>}
   </section>
