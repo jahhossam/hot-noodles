@@ -399,7 +399,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
             sessionId: uploadId, ownerId: viewOnceOwnerId, now: "2026-12-23T12:08:04.000Z",
           }),
           competingRepository.publishUploadSession({
-            sessionId: uploadId, ownerId: viewOnceViewerA, now: "2026-12-23T12:08:04.000Z",
+            sessionId: uploadId, ownerId: viewOnceOwnerId, now: "2026-12-23T12:08:04.000Z",
           }),
         ]);
         assert.equal(publicationAttempts.filter(Boolean).length, 1);
