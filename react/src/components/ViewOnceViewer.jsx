@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { viewOnceApi } from '../lib/viewOnceApi'
+import { Avatar } from './CommunityComponents'
 
 export default function ViewOnceViewer({ status, onClose, onRefresh }) {
   const clips = status?.clips || []
@@ -148,8 +149,11 @@ export default function ViewOnceViewer({ status, onClose, onRefresh }) {
         </span>)}
       </div>
       <div className="hn-view-once-viewer-owner">
-        <strong>{status.profile?.display_name || status.profile?.username || 'Member'}</strong>
-        <small>View Once</small>
+        <Avatar url={status.profile?.avatar_url} name={status.profile?.display_name || status.profile?.username || 'Member'} />
+        <div>
+          <strong>{status.profile?.display_name || status.profile?.username || 'Member'}</strong>
+          <small>View Once</small>
+        </div>
       </div>
       <button type="button" className="hn-view-once-close" onClick={onClose} aria-label="Close View Once">×</button>
     </div>
