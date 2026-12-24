@@ -15,8 +15,8 @@ const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl) {
   const pool = new Pool({ connectionString: databaseUrl, max: 1 });
   try {
-    const clipsTable = await pool.query("SELECT to_regclass('private_media.view_once_clips') IS NOT NULL AS exists");
-    if (clipsTable.rows[0].exists) {
+    const clipsTable = await pool.query("SELECT to_regclass('private_media.view_once_clips') IS NOT NULL AS table_present");
+    if (clipsTable.rows[0].table_present) {
       const rows = await pool.query(
         "SELECT object_key AS key FROM private_media.view_once_clips WHERE owner_id = $1",
         [process.env.PRIVATE_MEDIA_TEST_CREATOR_ID],
