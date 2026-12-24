@@ -153,10 +153,22 @@ test("upload sessions enforce owner scope and compare-and-set lifecycle transiti
     sessionId: session.id, ownerId: "owner-a", fromState: "uploaded", toState: "finalizing", now: plus(4),
   });
   assert.equal(finalizing.state, "finalizing");
+  const recoveryAttempts = await Promise.all([
+    repository.reclaimStaleFinalizingUploadSession({
+      sessionId: session.id, ownerId: "owner-a", now: plus(5 * 60 * 1000 + 4), staleAfterMs: 5 * 60 * 1000,
+    }),
+    repository.reclaimStaleFinalizingUploadSession({
+      sessionId: session.id, ownerId: "owner-a", now: plus(5 * 60 * 1000 + 4), staleAfterMs: 5 * 60 * 1000,
+    }),
+  ]);
+  assert.equal(recoveryAttempts.filter(Boolean).length, 1);
+  const recoveryLease = recoveryAttempts.find(Boolean);
   const finalizedSession = await repository.transitionUploadSession({
     sessionId: session.id, ownerId: "owner-a", fromState: "finalizing", toState: "finalized",
-    patch: { finalObjectKey: "private/view-once/asset-a.mp4", finalizedAt: plus(5) }, now: plus(5),
+    patch: { finalObjectKey: "private/view-once/asset-a.mp4", finalizedAt: plus(5 * 60 * 1000 + 5) },
+    now: plus(5 * 60 * 1000 + 5),
   });
+  assert.equal(recoveryLease.state, "finalizing");
   assert.equal(finalizedSession.state, "finalized");
 
   const validated = await repository.transitionUploadSession({
