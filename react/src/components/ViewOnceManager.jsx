@@ -54,6 +54,8 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
     event.target.value = ''
     setError('')
     setSuccess('')
+    setFile(null)
+    setVideoUrl('')
     setCoverBlob(null)
     setDurationMs(0)
     if (!next) return
@@ -170,7 +172,7 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
   }
 
   async function removeClip(clipId) {
-    if (busy) return
+    if (busy || !window.confirm('Remove this View Once clip?')) return
     setBusy(true)
     setError('')
     try {
