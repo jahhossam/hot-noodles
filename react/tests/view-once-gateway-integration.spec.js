@@ -100,9 +100,31 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
   }, clipId)
   expect(ownerReplies).toContain('Private integration reply')
 
+  let claimToRelease = claim.claimId
+  if (process.env.DATABASE_URL) {
+    const expiredResponse = await fetch('http://127.0.0.1:4179/__test/expire-view-once-claim', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + viewerToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clipId, leaseId: claim.claimId }),
+    })
+    expect(expiredResponse.status).toBe(200)
+    const recoveredClaim = await viewerPage.evaluate(async clipId => {
+      const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+      const result = await api.claim(clipId)
+      return { state: result.state, claimId: result.claimId }
+    }, clipId)
+    expect(recoveredClaim.state).toBe('reserved')
+    expect(recoveredClaim.claimId).not.toBe(claim.claimId)
+    const repliesAfterRecovery = await viewerPage.evaluate(async clipId => {
+      const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+      return (await api.replies(clipId)).replies.map(reply => reply.text)
+    }, clipId)
+    expect(repliesAfterRecovery).toContain('Private integration reply')
+    claimToRelease = recoveredClaim.claimId
+  }
   await viewerPage.evaluate(async ({ clipId, claimId }) => {
     await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.release(clipId, claimId)
-  }, { clipId, claimId: claim.claimId })
+  }, { clipId, claimId: claimToRelease })
 
   await viewerPage.evaluate(async ({ storageKey, accessToken, id }) => {
     const { supabase } = await import('/src/lib/supabase.js')
