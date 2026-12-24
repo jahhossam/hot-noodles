@@ -123,6 +123,36 @@ test("private replies are visible only to their sender and the clip owner", asyn
   assert.equal((await repository.listPrivateReplies({ actorId: "stranger", clipId: "clip-a" })).length, 0);
 });
 
+test("expired reservations cannot send replies, but completed viewers retain private reply access", async () => {
+  const repository = await fixture();
+  const expired = await repository.claimClip({
+    viewerId: "viewer-a", clipId: "clip-a", leaseId: "expired-lease",
+    cookieTokenHash: "e".repeat(64), now: T0, leaseMs: 100,
+  });
+  assert.ok(expired);
+  assert.equal(await repository.sendPrivateReply({
+    clipId: "clip-a", senderId: "viewer-a", replyId: "expired-reply",
+    text: "Too late", now: plus(101),
+  }), null);
+
+  const completed = await repository.claimClip({
+    viewerId: "viewer-b", clipId: "clip-a", leaseId: "completed-lease",
+    cookieTokenHash: "f".repeat(64), now: T0, leaseMs: 20_000,
+  });
+  assert.ok(completed);
+  assert.ok(await repository.startPlaybackByCookie({
+    clipId: "clip-a", cookieTokenHash: completed.cookieTokenHash, now: T0,
+  }));
+  assert.ok(await repository.completeClipView({
+    viewerId: "viewer-b", clipId: "clip-a", leaseId: completed.leaseId,
+    now: plus(10_000), playbackCompleted: true,
+  }));
+  assert.ok(await repository.sendPrivateReply({
+    clipId: "clip-a", senderId: "viewer-b", replyId: "completed-reply",
+    text: "Watched it", now: plus(21_000),
+  }));
+});
+
 test("a new repository instance has no previous claims or private replies", async () => {
   const repository = await fixture();
   const claim = await repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease", cookieTokenHash: "d".repeat(64), now: T0 });
