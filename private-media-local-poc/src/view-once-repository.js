@@ -397,7 +397,7 @@ export class InMemoryViewOnceRepository {
         uploaded: ["uploaded", "finalizing", "expired", "rejected"],
         finalizing: ["uploaded", "finalized", "rejected"],
         finalized: ["rejected"],
-        processed: ["validated", "rejected"],
+        processed: ["rejected"],
         validated: ["published", "rejected"],
       };
       if (!session || session.ownerId !== ownerId || session.state !== fromState ||

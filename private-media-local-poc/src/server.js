@@ -1317,6 +1317,9 @@ async function handle(request, response) {
           return sendJson(response, 200, { assetId: asset.id, lifecycleState: asset.lifecycleState, validation: asset.validation });
         }
         if (asset.lifecycleState !== "awaiting_validation") throw new HttpError(409, "Asset is not awaiting validation.");
+        if (asset.product === "view_once") {
+          throw new HttpError(409, "View Once clips require worker processing and a separate approval gate before validation or publication.");
+        }
 
         const metadata = await storage.getMetadata(asset.objectKey);
         const failures = [];

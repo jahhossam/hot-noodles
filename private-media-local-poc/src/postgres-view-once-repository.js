@@ -278,7 +278,7 @@ export class PostgresViewOnceRepository {
       uploaded: ["uploaded", "finalizing", "expired", "rejected"],
       finalizing: ["uploaded", "finalized", "rejected"],
       finalized: ["rejected"],
-      processed: ["validated", "rejected"],
+      processed: ["rejected"],
       validated: ["published", "rejected"],
     };
     if (!transitions[fromState]?.includes(toState)) return null;

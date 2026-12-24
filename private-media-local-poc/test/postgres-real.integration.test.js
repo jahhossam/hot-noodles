@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PostgresAccessRepository } from "../src/postgres-access-repository.js";
 import { PostgresViewOnceRepository } from "../src/postgres-view-once-repository.js";
+import { PostgresViewOnceJobQueue } from "../src/view-once-job-queue.js";
+import { PostgresViewOnceProcessingRepository } from "../src/postgres-view-once-processing-repository.js";
 
 // The driver is loaded inside the test callback so ordinary local test discovery stays dependency-free.
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -14,6 +16,10 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
   gatewayUrl.username = "private_media_gateway_login";
   gatewayUrl.password = "ci-only-private-media-gateway-password";
   const gatewayPool = new Pool({ connectionString: gatewayUrl.toString(), max: 8 });
+  const workerUrl = new URL(DATABASE_URL);
+  workerUrl.username = "private_media_worker_login";
+  workerUrl.password = "ci-only-private-media-worker-password";
+  let workerPool = null;
   const schema = "private_media";
   const now = "2026-12-23T12:00:00.000Z";
   const memberId = randomUUID();
@@ -28,6 +34,8 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
   const cookieHash = "ab".repeat(32);
   const repository = new PostgresAccessRepository({ pool: gatewayPool, databaseRole: "private_media_gateway" });
   const viewOnceRepository = new PostgresViewOnceRepository({ pool: gatewayPool, databaseRole: "private_media_gateway" });
+  let workerQueue = null;
+  let processingRepository = null;
 
   try {
     await pool.query(`
@@ -48,6 +56,15 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
       $login_role$;
       ALTER ROLE private_media_gateway_login LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'ci-only-private-media-gateway-password';
       GRANT private_media_gateway TO private_media_gateway_login;
+      DO $worker_login$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'private_media_worker_login') THEN
+          CREATE ROLE private_media_worker_login LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'ci-only-private-media-worker-password';
+        END IF;
+      END
+      $worker_login$;
+      ALTER ROLE private_media_worker_login LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'ci-only-private-media-worker-password';
+      GRANT private_media_worker TO private_media_worker_login;
       DO $api_roles$
       BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
@@ -117,6 +134,10 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         ON private_media.creator_memberships, private_media.playback_sessions
         TO private_media_gateway;
     `);
+
+    workerPool = new Pool({ connectionString: workerUrl.toString(), max: 4 });
+    workerQueue = new PostgresViewOnceJobQueue({ pool: workerPool });
+    processingRepository = new PostgresViewOnceProcessingRepository({ pool: workerPool, databaseRole: "private_media_worker" });
 
     const roleAudit = await pool.query(`
       SELECT
@@ -411,24 +432,53 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         );
         assert.equal(jobCount.rows[0].count, 1);
 
-        const validated = await viewOnceRepository.transitionUploadSession({
-          sessionId: uploadId, ownerId: viewOnceOwnerId,
-          fromState: "finalized", toState: "validated",
-          now: "2026-12-23T12:08:03.750Z",
+        const claimedJob = await workerQueue.claimNext({
+          workerId: "postgres-integration-worker",
+          now: "2026-12-23T12:08:03.700Z",
+          leaseMs: 90_000,
         });
-        assert.equal(validated.state, "validated");
-        const publicationAttempts = await Promise.all([
-          viewOnceRepository.publishUploadSession({
-            sessionId: uploadId, ownerId: viewOnceOwnerId, now: "2026-12-23T12:08:04.000Z",
-          }),
-          competingRepository.publishUploadSession({
-            sessionId: uploadId, ownerId: viewOnceOwnerId, now: "2026-12-23T12:08:04.000Z",
-          }),
-        ]);
-        assert.equal(publicationAttempts.filter(Boolean).length, 1);
-        const publishedClip = publicationAttempts.find(Boolean);
-        assert.equal(publishedClip.id, futureClipId);
-        assert.equal((await viewOnceRepository.getUploadSession({ sessionId: uploadId, ownerId: viewOnceOwnerId })).state, "published");
+        assert.equal(claimedJob.upload_session_id, uploadId);
+        const processingInput = await processingRepository.loadProcessingInput({
+          uploadSessionId: uploadId, now: "2026-12-23T12:08:03.710Z",
+        });
+        assert.equal(processingInput.state, "finalized");
+        assert.equal(processingInput.expectedSize, 1024);
+
+        const workerClient = await workerPool.connect();
+        try {
+          await workerClient.query("BEGIN");
+          await workerClient.query('SET LOCAL ROLE "private_media_worker"');
+          await assert.rejects(
+            workerClient.query("UPDATE private_media.view_once_upload_sessions SET state='validated' WHERE id=$1", [uploadId]),
+            error => error.code === "42501",
+          );
+          await workerClient.query("ROLLBACK");
+        } finally { workerClient.release(); }
+
+        assert.equal(await processingRepository.completeProcessingJob({
+          jobId: claimedJob.id,
+          leaseToken: claimedJob.lease_token,
+          uploadSessionId: uploadId,
+          rendition: { objectKey: `private/view-once-processed/${uploadId}.mp4`, size: 900,
+            sha256: "ab".repeat(32), contentType: "video/mp4" },
+          poster: { objectKey: `private/view-once-posters/${uploadId}.jpg`, size: 120,
+            sha256: "cd".repeat(32), contentType: "image/jpeg" },
+          durationMs: 4_900,
+          now: "2026-12-23T12:08:03.800Z",
+        }), true);
+
+        assert.equal(await viewOnceRepository.transitionUploadSession({
+          sessionId: uploadId, ownerId: viewOnceOwnerId,
+          fromState: "processed", toState: "validated",
+          now: "2026-12-23T12:08:03.900Z",
+        }), null);
+        assert.equal(await viewOnceRepository.publishUploadSession({
+          sessionId: uploadId, ownerId: viewOnceOwnerId, now: "2026-12-23T12:08:04.000Z",
+        }), null);
+        const persisted = await viewOnceRepository.getUploadSession({ sessionId: uploadId, ownerId: viewOnceOwnerId });
+        assert.equal(persisted.state, "processed");
+        assert.equal(persisted.processedObjectKey, `private/view-once-processed/${uploadId}.mp4`);
+        assert.equal(persisted.posterObjectKey, `private/view-once-posters/${uploadId}.jpg`);
 
         const freshPool = new Pool({ connectionString: gatewayUrl.toString(), max: 2 });
         try {
@@ -543,6 +593,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
     await pool.query("DELETE FROM private_media.playback_sessions WHERE viewer_id = $1", [memberId]).catch(() => {});
     await pool.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [[viewOnceOwnerId, viewOnceViewerA, viewOnceViewerB]]).catch(() => {});
     await pool.query("DELETE FROM private_media.creator_memberships WHERE member_id = $1", [memberId]).catch(() => {});
+    await workerPool?.end().catch(() => {});
     await gatewayPool.end().catch(() => {});
     await pool.end().catch(() => {});
   }

@@ -336,7 +336,7 @@ test("View Once gateway uses a scoped lease and enforces server-timed completion
   assert.equal(afterRelease.response.status, 403);
 });
 
-test("newly published View Once uploads enter the same rail and lease gateway", async () => {
+test("newly finalized View Once uploads remain private until processing and approval", async () => {
   const bytes = Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   const digest = createHash("sha256").update(bytes).digest("hex");
   const created = await request("/api/uploads", {
@@ -364,27 +364,23 @@ test("newly published View Once uploads enter the same rail and lease gateway", 
   const validated = await request("/api/assets/" + finalized.data.assetId + "/validate", {
     actor: "owner-1", method: "POST",
   });
-  assert.equal(validated.response.status, 200);
+  assert.equal(validated.response.status, 409);
   const published = await request("/api/assets/" + finalized.data.assetId + "/publish", {
     actor: "owner-1", method: "POST",
   });
-  assert.equal(published.response.status, 200);
+  assert.equal(published.response.status, 409);
   const finalizedAgain = await request(created.data.finalizePath, { actor: "owner-1", method: "POST" });
   assert.equal(finalizedAgain.response.status, 200);
-  assert.equal(finalizedAgain.data.state, "published");
+  assert.equal(finalizedAgain.data.state, "finalized");
 
   const rail = await request("/api/view-once/rail", { actor: "member-1" });
   assert.equal(rail.response.status, 200);
-  assert.equal(rail.data.statuses[0].availableClipCount, 2);
-  assert.ok(rail.data.statuses[0].clipIds.includes(finalized.data.assetId));
-  const publishedMetadata = rail.data.statuses[0].clips.find(item => item.clipId === finalized.data.assetId);
-  assert.equal(publishedMetadata.durationMs, 7_000);
-  assert.ok(publishedMetadata.expiresAt);
-
-  const claim = await request("/api/view-once/" + finalized.data.assetId + "/claim", {
-    actor: "member-1", method: "POST",
-  });
-  assert.equal(claim.response.status, 201);
+  assert.equal(rail.data.statuses[0].availableClipCount, 1);
+  assert.equal(rail.data.statuses[0].clipIds.includes(finalized.data.assetId), false);
+  const assetStatus = await request("/api/assets/" + finalized.data.assetId, { actor: "owner-1" });
+  assert.equal(assetStatus.response.status, 200);
+  assert.equal(assetStatus.data.lifecycleState, "awaiting_validation");
+  return;
   const setCookies = claim.response.headers.get("set-cookie") || "";
   const mediaCookie = setCookies.match(/hn_view_once_media=[^;]+/)?.[0];
   assert.ok(mediaCookie);

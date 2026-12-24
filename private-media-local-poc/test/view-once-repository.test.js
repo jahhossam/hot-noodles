@@ -198,19 +198,15 @@ test("upload sessions enforce owner scope and compare-and-set lifecycle transiti
     }, now: plus(6),
   });
   assert.equal(validated.state, "processed");
-  const approved = await repository.transitionUploadSession({
+  assert.equal(await repository.transitionUploadSession({
     sessionId: session.id, ownerId: "owner-a", fromState: "processed", toState: "validated", now: plus(7),
-  });
-  assert.equal(approved.state, "validated");
-  const publishedClip = await repository.publishUploadSession({
-    sessionId: session.id, ownerId: "owner-a", now: plus(7),
-  });
-  assert.equal(publishedClip.id, "asset-a");
-  assert.equal(publishedClip.objectKey, "private/view-once-processed/asset-a.mp4");
-  assert.equal(publishedClip.coverObjectKey, "private/view-once-posters/asset-a.jpg");
-  assert.equal(publishedClip.byteSize, 900);
-  assert.equal(publishedClip.sha256, "b".repeat(64));
-  assert.equal((await repository.getUploadSessionByAssetId({ assetId: "asset-a", ownerId: "owner-a" })).state, "published");
+  }), null);
+  assert.equal(await repository.publishUploadSession({
+    sessionId: session.id, ownerId: "owner-a", now: plus(8),
+  }), null);
+  const stillProcessed = await repository.getUploadSessionByAssetId({ assetId: "asset-a", ownerId: "owner-a" });
+  assert.equal(stillProcessed.state, "processed");
+  assert.equal(stillProcessed.processedObjectKey, "private/view-once-processed/asset-a.mp4");
 });
 
 test("expired reservations cannot send replies, but completed viewers retain private reply access", async () => {
