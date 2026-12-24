@@ -388,7 +388,7 @@ test("newly published View Once uploads enter the same rail and lease gateway", 
 
   const viewerReplies = await request("/api/view-once/" + finalized.data.assetId + "/replies", { actor: "member-1" });
   const ownerReplies = await request("/api/view-once/" + finalized.data.assetId + "/replies", { actor: "owner-1" });
-  const strangerReplies = await request("/api/view-once/" + finalized.data.assetId + "/replies", { actor: "member-2" });
+  const strangerReplies = await request("/api/view-once/" + finalized.data.assetId + "/replies", { actor: "non-member-1" });
   assert.equal(viewerReplies.response.status, 200);
   assert.equal(ownerReplies.response.status, 200);
   assert.equal(viewerReplies.data.replies.length, 1);
