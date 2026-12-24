@@ -1,6 +1,7 @@
 import http from "node:http";
 import { sendMedia } from "./media-delivery.js";
 import { createSupabaseAuthVerifier, readSupabaseBearerToken } from "./supabase-auth.js";
+import { createLocalAuthTestVerifier } from "./local-auth-test-stub.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { assets, FIXED_NOW, identities, memberships, storageSeed, creatorProfiles, creatorLibraryCatalogue } from "./fixtures.js";
 import { FileFixtureStorageAdapter, MemoryStorageAdapter } from "./storage.js";
@@ -19,11 +20,24 @@ const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 4179);
 const SUPABASE_AUTH_MODE = process.env.SUPABASE_AUTH_MODE === "true";
 const SUPABASE_AUTH_TEST_STUB = process.env.SUPABASE_AUTH_TEST_STUB === "true";
+if (SUPABASE_AUTH_TEST_STUB && (!SUPABASE_AUTH_MODE || process.env.NODE_ENV === "production")) {
+  throw new Error("SUPABASE_AUTH_TEST_STUB requires SUPABASE_AUTH_MODE=true and must never run in production.");
+}
 const verifySupabaseAccessToken = SUPABASE_AUTH_MODE
-  ? createSupabaseAuthVerifier({
-      supabaseUrl: process.env.SUPABASE_AUTH_URL,
-      publishableKey: process.env.SUPABASE_PUBLISHABLE_KEY,
-    })
+  ? SUPABASE_AUTH_TEST_STUB
+    ? createLocalAuthTestVerifier({
+        ownerToken: process.env.SUPABASE_AUTH_TEST_OWNER_TOKEN,
+        ownerId: process.env.SUPABASE_AUTH_TEST_OWNER_ID,
+        viewerToken: process.env.SUPABASE_AUTH_TEST_VIEWER_TOKEN,
+        viewerId: process.env.SUPABASE_AUTH_TEST_VIEWER_ID,
+        secondViewerToken: process.env.SUPABASE_AUTH_TEST_SECOND_VIEWER_TOKEN,
+        secondViewerId: process.env.SUPABASE_AUTH_TEST_SECOND_VIEWER_ID,
+        nodeEnv: process.env.NODE_ENV,
+      })
+    : createSupabaseAuthVerifier({
+        supabaseUrl: process.env.SUPABASE_AUTH_URL,
+        publishableKey: process.env.SUPABASE_PUBLISHABLE_KEY,
+      })
   : null;
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
 const MAX_COVER_BYTES = 512 * 1024;

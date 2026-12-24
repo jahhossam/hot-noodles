@@ -1,8 +1,10 @@
 import { supabase } from './supabase'
 
-const gatewayBase = String(import.meta.env.VITE_PRIVATE_MEDIA_GATEWAY_URL || '').trim().replace(/\/$/, '')
+const configuredGatewayBase = String(import.meta.env.VITE_PRIVATE_MEDIA_GATEWAY_URL || '').trim()
+const sameOriginGateway = configuredGatewayBase === '/same-origin'
+const gatewayBase = sameOriginGateway ? '' : configuredGatewayBase.replace(/\/$/, '')
 
-export const isViewOnceEnabled = Boolean(gatewayBase)
+export const isViewOnceEnabled = sameOriginGateway || Boolean(gatewayBase)
 
 async function request(path, { method = 'GET', body, signal } = {}) {
   if (!gatewayBase) throw new Error('View Once is not connected on this deployment.')
