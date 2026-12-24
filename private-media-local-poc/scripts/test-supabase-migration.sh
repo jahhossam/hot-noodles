@@ -9,6 +9,25 @@ CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
+CREATE FUNCTION auth.uid() RETURNS uuid
+  LANGUAGE sql STABLE
+  AS $ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $;
+CREATE SCHEMA storage;
+CREATE TABLE storage.objects (
+  bucket_id text NOT NULL,
+  name text NOT NULL,
+  metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+  owner_id uuid
+);
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+GRANT USAGE ON SCHEMA storage TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON storage.objects TO authenticated;
+-- Simulate an existing broad permissive policy; restrictive guards must
+-- prevent it from widening View Once staging access.
+CREATE POLICY test_existing_public_insert ON storage.objects
+  AS PERMISSIVE FOR INSERT TO PUBLIC WITH CHECK (true);
+CREATE POLICY test_existing_public_update ON storage.objects
+  AS PERMISSIVE FOR UPDATE TO PUBLIC USING (true) WITH CHECK (true);
 SQL
 
 # Apply only the private-media gateway schema chain. Other application migrations
