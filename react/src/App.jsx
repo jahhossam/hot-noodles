@@ -14,6 +14,9 @@ import MemberProfileModal from './components/MemberProfileModal'
 import PostComposerModal from './components/PostComposerModal'
 import ProfileSettingsModal from './components/ProfileSettingsModal'
 import SettingsPage from './pages/SettingsPage'
+import ViewOnceRail from './components/ViewOnceRail'
+import ViewOnceViewer from './components/ViewOnceViewer'
+import ViewOnceManager from './components/ViewOnceManager'
 
 export default function App() {
   const { user, profile, authReady, recoveryMode, clearRecoveryMode, signOut } = useAuth()
@@ -33,6 +36,12 @@ export default function App() {
   const touchStart = useRef(null)
   const [swipeDirection, setSwipeDirection] = useState('')
   const [freshnessNotice, setFreshnessNotice] = useState(false)
+  const [viewOnceViewer, setViewOnceViewer] = useState(null)
+  const [viewOnceManager, setViewOnceManager] = useState(null)
+  const [viewOnceRefreshKey, setViewOnceRefreshKey] = useState(0)
+  const handleViewOnceError = useCallback(message => setError(message), [])
+  const refreshViewOnce = useCallback(() => setViewOnceRefreshKey(value => value + 1), [])
+  const closeViewOnceViewer = useCallback(() => setViewOnceViewer(null), [])
   const lastFreshnessCheck = useRef(0)
 
   useEffect(() => {
@@ -174,6 +183,8 @@ export default function App() {
       await signOut()
       setComposerOpen(false)
       setProfileSettingsOpen(false)
+      setViewOnceViewer(null)
+      setViewOnceManager(null)
       setSearch('')
       setDebouncedSearch('')
       navigate('/feed', { replace: true })
@@ -190,6 +201,14 @@ export default function App() {
 
   return <div className="hn-app-shell">
     <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onNavigateHome={() => handleNavigate('feed')} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={handleOpenProfile} onOpenSettings={() => handleNavigate('settings')} />
+    {!isSettingsRoute && !profileRouteId && <ViewOnceRail
+      userId={user.id}
+      profile={profile}
+      refreshKey={viewOnceRefreshKey}
+      onOpenViewer={setViewOnceViewer}
+      onOpenManager={setViewOnceManager}
+      onError={handleViewOnceError}
+    />}
     <div className="hn-app-frame">
       <SidebarNavigation profile={profile} displayName={displayName} view={isSettingsRoute ? 'settings' : view} onNavigate={handleNavigate} onOpenProfile={() => handleOpenProfile(user.id)} />
       <main className={`hn-main-content hn-swipe-page hn-swipe-${swipeDirection}`} onTouchStart={handlePageTouchStart} onTouchEnd={handlePageTouchEnd} onTouchCancel={() => { touchStart.current = null }}>
@@ -211,5 +230,7 @@ export default function App() {
     </div>
     {composerOpen && <PostComposerModal userId={user.id} onClose={() => setComposerOpen(false)} />}
     {profileSettingsOpen && <ProfileSettingsModal onClose={() => setProfileSettingsOpen(false)} />}
+    {viewOnceViewer && <ViewOnceViewer status={viewOnceViewer} onClose={closeViewOnceViewer} onRefresh={refreshViewOnce} />}
+    {viewOnceManager && <ViewOnceManager status={viewOnceManager} onClose={() => setViewOnceManager(null)} onRefresh={refreshViewOnce} />}
   </div>
 }
