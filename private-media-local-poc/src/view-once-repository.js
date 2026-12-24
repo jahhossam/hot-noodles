@@ -35,7 +35,7 @@ export class InMemoryViewOnceRepository {
     });
   }
 
-  async publishClip({ statusId, ownerId, clipId, objectKey, coverObjectKey = null, durationMs, publishedAt }) {
+  async publishClip({ statusId, ownerId, clipId, objectKey, coverObjectKey = null, durationMs, byteSize = 1, sha256 = null, contentType = "application/octet-stream", publishedAt }) {
     return this.#exclusive(() => {
       const status = this.#statuses.get(statusId);
       if (!status || status.ownerId !== ownerId || status.state !== "active") return null;
@@ -55,7 +55,8 @@ export class InMemoryViewOnceRepository {
       }
       const clip = {
         id: clipId, statusId, ownerId, objectKey, coverObjectKey,
-        durationMs, publishedAt: new Date(published).toISOString(),
+        durationMs, byteSize, sha256, contentType,
+        publishedAt: new Date(published).toISOString(),
         expiresAt: new Date(published + TWELVE_HOURS_MS).toISOString(),
         state: "published",
       };
@@ -113,6 +114,18 @@ export class InMemoryViewOnceRepository {
       this.#claims.set(key, claim);
       return clone(claim);
     });
+  }
+
+  async getClip(clipId) {
+    const clip = this.#clips.get(clipId);
+    if (!clip) return null;
+    return {
+      ...clone(clip),
+      id: clip.id,
+      durationSeconds: clip.durationMs / 1000,
+      lifecycleState: clip.state,
+      product: "view_once",
+    };
   }
 
   async getActiveClaim({ viewerId, clipId, now }) {
