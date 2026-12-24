@@ -4,7 +4,7 @@ import { stat, unlink } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-const SHA256 = /^[a-f0-9]{64}$/i;
+const SHA256 = /^[a-f0-9]{64}$/i;\nconst MAX_EXISTING_OBJECT_BYTES = 50 * 1024 * 1024;
 const SAFE_KEY = key => typeof key === "string" && key.length > 0 && !key.startsWith("/") &&
   key.split("/").every(part => part && part !== "." && part !== "..");
 
@@ -58,7 +58,7 @@ export function createSupabaseViewOnceStorage({
     if (typeof jwt !== "string" || jwt.split(".").length !== 3) {
       throw Object.assign(new Error("Scoped Storage token provider returned an invalid JWT."), { code: "storage_token_invalid" });
     }
-    return fetchImpl(objectUrl(key), {
+    return fetchImpl(url, {
       ...init,
       headers: {
         apikey: publishableKey,
@@ -74,7 +74,7 @@ export function createSupabaseViewOnceStorage({
       if (response.status === 404) return false;
       throw storageError(response.status);
     }
-    const digest = digestStream(expectedSize);
+    const digest = digestStream(MAX_EXISTING_OBJECT_BYTES);
     await pipeline(Readable.fromWeb(response.body), digest);
     const facts = digest.facts();
     if (facts.size !== expectedSize || facts.sha256 !== expectedSha256.toLowerCase()) {
