@@ -16,7 +16,7 @@ on:
       - ".github/workflows/private-media-local-poc.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   local-mock:
@@ -46,6 +46,14 @@ jobs:
       PEOPLEKNOW_DATABASE_CA_CERT: ${{ secrets.PEOPLEKNOW_DATABASE_CA_CERT }}
     steps:
       - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.8.0
+      - name: Generate and commit View Once migration through Supabase CLI
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/view-once-state-machine-poc'
+        run: bash private-media-local-poc/scripts/generate-view-once-migration.sh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
