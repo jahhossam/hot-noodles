@@ -188,4 +188,66 @@ $defaults$;
 DROP TABLE private_media._acl_probe;
 SQL
 
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+-- Exercise the same RLS boundary used by browser TUS POST/PATCH requests.
+INSERT INTO auth.users (id) VALUES
+  ('11111111-1111-4111-8111-111111111111'),
+  ('22222222-2222-4222-8222-222222222222');
+INSERT INTO private_media.view_once_statuses (id, owner_id, created_at, state)
+VALUES ('33333333-3333-4333-8333-333333333333',
+        '11111111-1111-4111-8111-111111111111', now(), 'active');
+INSERT INTO private_media.view_once_upload_sessions
+  (id, asset_id, owner_id, status_id, expected_size, expected_sha256,
+   duration_ms, content_type, staging_object_key, state, created_at, expires_at, updated_at)
+VALUES
+  ('44444444-4444-4444-8444-444444444444',
+   '55555555-5555-4555-8555-555555555555',
+   '11111111-1111-4111-8111-111111111111',
+   '33333333-3333-4333-8333-333333333333',
+   1024, repeat('a', 64), 5000, 'video/mp4',
+   'staging/view-once/44444444-4444-4444-8444-444444444444',
+   'created', now(), now() + interval '20 minutes', now());
+
+SET ROLE authenticated;
+SET request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+INSERT INTO storage.objects (bucket_id, name, metadata, owner_id)
+VALUES ('private-media',
+        'staging/view-once/44444444-4444-4444-8444-444444444444',
+        '{"size":"1024","mimetype":"video/mp4"}',
+        '11111111-1111-4111-8111-111111111111');
+UPDATE storage.objects SET metadata = '{"size":"1024","mimetype":"video/mp4","tus_offset":"512"}'
+WHERE bucket_id = 'private-media'
+  AND name = 'staging/view-once/44444444-4444-4444-8444-444444444444';
+
+DO $rls$
+BEGIN
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name, metadata)
+    VALUES ('private-media', 'staging/view-once/55555555-5555-4555-8555-555555555555', '{"size":"1024"}');
+    RAISE EXCEPTION 'cross-owner or unknown-session TUS upload unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    UPDATE storage.objects SET metadata = '{"size":"1025"}'
+    WHERE bucket_id = 'private-media'
+      AND name = 'staging/view-once/44444444-4444-4444-8444-444444444444';
+    RAISE EXCEPTION 'TUS object size mutation unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name, metadata)
+    VALUES ('private-media', 'staging/view-once/44444444-4444-4444-8444-444444444444/../escape', '{"size":"1024"}');
+    RAISE EXCEPTION 'path traversal TUS upload unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END
+$rls$;
+RESET ROLE;
+SQL
+
 echo "PASS: clean PostgreSQL migration install, RLS, role grants, policies and default ACLs"
