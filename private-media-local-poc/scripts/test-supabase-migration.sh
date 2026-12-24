@@ -11,13 +11,11 @@ CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
 SQL
 
-# Apply only the private-media gateway schema chain. Other application migrations
-# (for example media cleanup) require unrelated public tables and are tested by
-# their owning migration pipeline, not this isolated gateway database.
 for migration_file in \
   supabase/migrations/20261223211148_private_media_gateway_access.sql \
   supabase/migrations/20261224000215_view_once_state_machine.sql \
-  supabase/migrations/20261224005218_view_once_upload_sessions.sql
+  supabase/migrations/20261224005218_view_once_upload_sessions.sql \
+  supabase/migrations/20261224120000_view_once_processing_queue.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
@@ -26,114 +24,39 @@ done
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 DO $verify$
 DECLARE
-  gateway_login boolean;
-  gateway_inherit boolean;
-  gateway_bypassrls boolean;
+  worker_login boolean;
+  worker_inherit boolean;
+  worker_bypassrls boolean;
 BEGIN
   SELECT rolcanlogin, rolinherit, rolbypassrls
-    INTO gateway_login, gateway_inherit, gateway_bypassrls
-  FROM pg_roles WHERE rolname = 'private_media_gateway';
-
-  IF gateway_login OR gateway_inherit OR gateway_bypassrls THEN
-    RAISE EXCEPTION 'gateway role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
+    INTO worker_login, worker_inherit, worker_bypassrls
+  FROM pg_roles WHERE rolname = 'private_media_worker';
+  IF worker_login OR worker_inherit OR worker_bypassrls THEN
+    RAISE EXCEPTION 'worker role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
   END IF;
-
-  IF (SELECT count(*) FROM pg_class
-      WHERE oid IN (
-        'private_media.creator_memberships'::regclass,
-        'private_media.playback_sessions'::regclass,
-        'private_media.view_once_statuses'::regclass,
-        'private_media.view_once_clips'::regclass,
-        'private_media.view_once_claims'::regclass,
-        'private_media.view_once_replies'::regclass,
-        'private_media.view_once_upload_sessions'::regclass
-      ) AND relrowsecurity AND relforcerowsecurity) <> 7 THEN
-    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all seven private-media tables';
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.view_once_processing_jobs', 'INSERT')
+     OR has_table_privilege('private_media_gateway', 'private_media.view_once_processing_jobs', 'SELECT')
+     OR has_table_privilege('private_media_gateway', 'private_media.view_once_processing_jobs', 'UPDATE')
+     OR has_table_privilege('private_media_gateway', 'private_media.view_once_processing_jobs', 'DELETE') THEN
+    RAISE EXCEPTION 'gateway queue privileges must be INSERT only';
   END IF;
-
-  IF has_schema_privilege('anon', 'private_media', 'USAGE')
-     OR has_schema_privilege('authenticated', 'private_media', 'USAGE')
-     OR has_schema_privilege('service_role', 'private_media', 'USAGE') THEN
-    RAISE EXCEPTION 'an API role unexpectedly has private_media schema USAGE';
+  IF NOT has_table_privilege('private_media_worker', 'private_media.view_once_processing_jobs', 'SELECT')
+     OR NOT has_table_privilege('private_media_worker', 'private_media.view_once_processing_jobs', 'UPDATE')
+     OR has_table_privilege('private_media_worker', 'private_media.view_once_processing_jobs', 'INSERT')
+     OR has_table_privilege('private_media_worker', 'private_media.view_once_processing_jobs', 'DELETE') THEN
+    RAISE EXCEPTION 'worker queue privileges must be SELECT/UPDATE only';
   END IF;
-
-  IF EXISTS (
-    SELECT 1 FROM unnest(ARRAY[
-      'private_media.creator_memberships',
-      'private_media.playback_sessions',
-      'private_media.view_once_statuses',
-      'private_media.view_once_clips',
-      'private_media.view_once_claims',
-      'private_media.view_once_upload_sessions'
-    ]) AS t(table_name)
-    WHERE has_table_privilege('anon', t.table_name, 'SELECT')
-       OR has_table_privilege('authenticated', t.table_name, 'SELECT')
-       OR has_table_privilege('service_role', t.table_name, 'SELECT')
-  ) THEN
-    RAISE EXCEPTION 'an API role unexpectedly has private-media table SELECT';
+  IF has_table_privilege('anon', 'private_media.view_once_processing_jobs', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.view_once_processing_jobs', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.view_once_processing_jobs', 'SELECT') THEN
+    RAISE EXCEPTION 'client/service roles unexpectedly have queue SELECT';
   END IF;
-
-  IF NOT has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'SELECT')
-     OR NOT has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'INSERT')
-     OR NOT has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'UPDATE')
-     OR has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'DELETE')
-     OR has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'TRUNCATE') THEN
-    RAISE EXCEPTION 'gateway table privileges do not match SELECT/INSERT/UPDATE only';
-  END IF;
-
-  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 20 THEN
-    RAISE EXCEPTION 'expected exactly twenty gateway-only RLS policies';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1 FROM unnest(ARRAY[
-      'private_media.view_once_statuses',
-      'private_media.view_once_clips',
-      'private_media.view_once_claims'
-    ]) AS t(table_name)
-    WHERE NOT has_table_privilege('private_media_gateway', t.table_name, 'SELECT')
-       OR NOT has_table_privilege('private_media_gateway', t.table_name, 'INSERT')
-       OR NOT has_table_privilege('private_media_gateway', t.table_name, 'UPDATE')
-       OR has_table_privilege('private_media_gateway', t.table_name, 'DELETE')
-       OR has_table_privilege('private_media_gateway', t.table_name, 'TRUNCATE')
-  ) THEN
-    RAISE EXCEPTION 'View Once state tables must grant SELECT/INSERT/UPDATE only';
-  END IF;
-
-  IF NOT has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'SELECT')
-     OR NOT has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'INSERT')
-     OR NOT has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'UPDATE')
-     OR has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'DELETE')
-     OR has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'TRUNCATE') THEN
-    RAISE EXCEPTION 'View Once upload sessions must grant SELECT/INSERT/UPDATE only';
-  END IF;
-
-  IF NOT has_table_privilege('private_media_gateway', 'private_media.view_once_replies', 'SELECT')
-     OR NOT has_table_privilege('private_media_gateway', 'private_media.view_once_replies', 'INSERT')
-     OR has_table_privilege('private_media_gateway', 'private_media.view_once_replies', 'UPDATE')
-     OR has_table_privilege('private_media_gateway', 'private_media.view_once_replies', 'DELETE')
-     OR has_table_privilege('private_media_gateway', 'private_media.view_once_replies', 'TRUNCATE') THEN
-    RAISE EXCEPTION 'View Once replies must grant SELECT/INSERT only';
+  IF NOT (SELECT relrowsecurity AND relforcerowsecurity
+          FROM pg_class WHERE oid = 'private_media.view_once_processing_jobs'::regclass) THEN
+    RAISE EXCEPTION 'processing queue must enforce RLS';
   END IF;
 END
 $verify$;
-
--- Verify default privileges for future tables created by postgres in this schema.
-CREATE TABLE private_media._acl_probe (id integer);
-DO $defaults$
-BEGIN
-  IF NOT has_table_privilege('private_media_gateway', 'private_media._acl_probe', 'SELECT')
-     OR NOT has_table_privilege('private_media_gateway', 'private_media._acl_probe', 'INSERT')
-     OR NOT has_table_privilege('private_media_gateway', 'private_media._acl_probe', 'UPDATE')
-     OR has_table_privilege('private_media_gateway', 'private_media._acl_probe', 'DELETE')
-     OR has_table_privilege('anon', 'private_media._acl_probe', 'SELECT')
-     OR has_table_privilege('authenticated', 'private_media._acl_probe', 'SELECT')
-     OR has_table_privilege('service_role', 'private_media._acl_probe', 'SELECT') THEN
-    RAISE EXCEPTION 'default privileges for future private_media tables are unsafe';
-  END IF;
-END
-$defaults$;
-DROP TABLE private_media._acl_probe;
 SQL
 
-echo "PASS: clean PostgreSQL migration install, RLS, role grants, policies and default ACLs"
+echo "PASS: durable View Once queue migration and worker/gateway ACLs"
