@@ -63,3 +63,26 @@ test("rejects unbounded leases and malformed worker identifiers", async () => {
   await assert.rejects(queue.claimNext({ workerId: "bad worker", now: "2026-12-24T10:00:00Z" }), /identity/);
   await assert.rejects(queue.claimNext({ workerId: "worker-a", now: "2026-12-24T10:00:00Z", leaseMs: 1 }), /lease/);
 });
+
+test("gateway enqueue is INSERT-only and never requires SELECT via RETURNING", async () => {
+  const { pool, calls } = mockPool([{ rows: [], rowCount: 1 }]);
+  const client = await pool.connect();
+  const inserted = await PostgresViewOnceJobQueue.enqueueInTransaction(client, {
+    jobId: "11111111-1111-4111-8111-111111111111",
+    uploadSessionId: "22222222-2222-4222-8222-222222222222",
+    now: "2026-12-24T10:00:00Z",
+  });
+  assert.equal(inserted.state, "queued");
+  const sql = calls.find(call => call.sql?.includes("INSERT INTO private_media.view_once_processing_jobs")).sql;
+  assert.match(sql, /ON CONFLICT \(upload_session_id\) DO NOTHING/);
+  assert.doesNotMatch(sql, /RETURNING/i);
+
+  const duplicateHarness = mockPool([{ rows: [], rowCount: 0 }]);
+  const duplicateClient = await duplicateHarness.pool.connect();
+  const duplicate = await PostgresViewOnceJobQueue.enqueueInTransaction(duplicateClient, {
+    jobId: "33333333-3333-4333-8333-333333333333",
+    uploadSessionId: "22222222-2222-4222-8222-222222222222",
+    now: "2026-12-24T10:00:01Z",
+  });
+  assert.equal(duplicate.duplicate, true);
+});
