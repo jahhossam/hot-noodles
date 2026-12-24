@@ -186,7 +186,9 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
         throw new Error('The upload did not reach the finalized processing state (state: ' + (finalized.state || 'unknown') + ').')
       }
       setPendingUpload(null)
-      setSuccess('Your clip is safely uploaded and queued for processing. It will appear only after processing and approval are complete.')
+      setSuccess(finalized.processingQueued
+        ? 'Your clip is safely uploaded and queued for processing. It will appear only after processing and approval are complete.'
+        : 'Your clip is safely uploaded. It will appear only after processing and approval are complete.')
       void onRefresh?.()
       window.setTimeout(() => onClose?.(), 1800)
     } catch (uploadError) {
