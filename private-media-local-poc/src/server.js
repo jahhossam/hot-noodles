@@ -536,6 +536,47 @@ async function handle(request, response) {
       }
 
       const sessionId = randomUUID();
+      const now = viewOnceNow();
+      const expiresAt = new Date(now.getTime() + UPLOAD_SESSION_TTL_MS);
+
+      if (input.product === "view_once") {
+        const durationMs = Number.isInteger(input.durationMs)
+          ? input.durationMs
+          : input.durationSeconds * 1000;
+        if (!Number.isInteger(durationMs) || durationMs < 1 || durationMs > 10_000) {
+          throw new HttpError(400, "View Once durationMs must be between 1 and 10000.");
+        }
+        const contentType = input.contentType || "video/mp4";
+        if (contentType !== "video/mp4") throw new HttpError(415, "View Once uploads must be MP4.");
+        let statusId = viewOnceStatuses.get(actor);
+        if (!statusId) {
+          const status = await viewOnceRepository.createStatus({
+            statusId: randomUUID(), ownerId: actor, now: now.toISOString(),
+          });
+          if (!status) throw new HttpError(409, "Could not create the owner's View Once status.");
+          statusId = status.id;
+          viewOnceStatuses.set(actor, statusId);
+        }
+        const assetId = randomUUID();
+        const stagingKey = "staging/view-once/" + sessionId;
+        storage.createStagingObject(stagingKey);
+        const session = await viewOnceRepository.createUploadSession({
+          sessionId, assetId, ownerId: actor, statusId,
+          expectedSize: input.expectedSize,
+          expectedSha256: input.expectedSha256.toLowerCase(),
+          durationMs, contentType, stagingObjectKey: stagingKey,
+          now: now.toISOString(), expiresAt: expiresAt.toISOString(),
+        });
+        if (!session) throw new HttpError(409, "The owner's View Once status is unavailable.");
+        return sendJson(response, 201, {
+          sessionId, state: session.state, uploadMethod: "PUT",
+          uploadPath: "/api/uploads/" + sessionId,
+          coverPath: "/api/uploads/" + sessionId + "/cover",
+          finalizePath: "/api/uploads/" + sessionId + "/finalize",
+          maximumBytes: MAX_UPLOAD_BYTES, expiresAt: session.expiresAt,
+        });
+      }
+
       const stagingKey = "staging/" + randomUUID();
       storage.createStagingObject(stagingKey);
       const session = {
@@ -547,8 +588,8 @@ async function handle(request, response) {
         durationSeconds: input.durationSeconds,
         state: "created",
         stagingKey,
-        createdAt: new Date().toISOString(),
-        expiresAt: new Date(Date.now() + UPLOAD_SESSION_TTL_MS),
+        createdAt: now.toISOString(),
+        expiresAt,
         assetId: null,
       };
       uploadSessions.set(sessionId, session);
