@@ -362,18 +362,23 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
 
         const finalized = await viewOnceRepository.transitionUploadSession({
           sessionId: uploadId, ownerId: viewOnceOwnerId,
-          fromState: "uploaded", toState: "finalized",
+          fromState: "uploaded", toState: "finalizing",
           patch: {
             finalObjectKey: "private/view-once/" + futureClipId,
             finalizedAt: "2026-12-23T12:03:03.000Z",
           },
           now: "2026-12-23T12:03:03.000Z",
         });
-        assert.equal(finalized.state, "finalized");
+        assert.equal(finalized.state, "finalizing");
+  const finalizedSession = await repository.transitionUploadSession({
+    sessionId: session.id, ownerId: "owner-a", fromState: "finalizing", toState: "finalized",
+    patch: { finalObjectKey: "private/view-once/asset-a.mp4", finalizedAt: plus(5) }, now: plus(5),
+  });
+  assert.equal(finalizedSession.state, "finalized");
 
         const clip = await viewOnceRepository.publishClip({
           statusId: viewOnceStatusId, ownerId: viewOnceOwnerId, clipId: futureClipId,
-          objectKey: finalized.finalObjectKey, durationMs: finalized.durationMs,
+          objectKey: finalizedSession.finalObjectKey, durationMs: finalized.durationMs,
           byteSize: finalized.expectedSize, sha256: uploadHash, contentType: "video/mp4",
           publishedAt: "2026-12-23T12:03:04.000Z",
         });
