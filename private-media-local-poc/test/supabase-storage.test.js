@@ -9,7 +9,9 @@ test("typed staging upload and ambiguous Storage move recover from the destinati
     const url = new URL(input);
     const method = options.method || "GET";
     const parts = url.pathname.split("/").filter(Boolean);
-    const key = parts.slice(parts.findIndex(part => part === "object") + 2).map(decodeURIComponent).join("/");
+    const objectIndex = parts.findIndex(part => part === "object");
+    const keyOffset = parts[objectIndex + 1] === "authenticated" ? 3 : 2;
+    const key = parts.slice(objectIndex + keyOffset).map(decodeURIComponent).join("/");
 
     if (url.pathname.endsWith("/object/move")) {
       const { sourceKey, destinationKey } = JSON.parse(options.body);
