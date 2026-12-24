@@ -15,7 +15,15 @@ The queue migration adds one idempotent processing job per upload session. The t
 
 ## Security boundary
 
-A separate `private_media_worker` NOLOGIN role is created. Provision a distinct backend-only login in the deployment environment and grant it this role; do not reuse the gateway's credentials or Supabase service-role key. The worker role can only select/update queue rows under RLS. The gateway role can only insert queue rows. This reference SQL must be reviewed against the exact hosted Supabase roles and deployed by a database owner; it is not auto-applied.
+The database worker and Storage worker identities must be separate:
+
+- `private_media_worker` is the PostgreSQL `NOLOGIN NOINHERIT NOBYPASSRLS` role. Provision a distinct backend-only database login and grant it this role. It can claim and update queue rows; future migration work must add only the minimum upload-session read and processed-metadata update privileges required by the adapter. It must not inherit gateway credentials.
+- Supabase Storage uses a separate custom JWT role, provisionally `private_media_storage_worker`. Supabase documents custom Storage roles by granting the role to `authenticator` and granting `anon` to the custom role. The worker will mint a short-lived JWT server-side for each claimed job, with only the exact source/rendition/poster object keys in claims. RLS on `storage.objects` will restrict source reads to authenticated object GET/info operations and output writes to those exact output keys. It must not use the Supabase service-role/secret key.
+- Do not use signed URLs for worker transfers: Storage documents that signed URLs bypass the object policy after creation. Use authenticated requests with the narrowly scoped custom role instead.
+
+References: [Supabase custom Storage roles](https://supabase.com/docs/guides/storage/schema/custom-roles), [Storage access control](https://supabase.com/docs/guides/storage/security/access-control), and [operation-aware Storage helpers](https://supabase.com/docs/guides/storage/schema/helper-functions).
+
+The current queue migration creates only the database queue role and INSERT/SELECT/UPDATE queue grants. It does not yet provision the Storage role, its object policies, or the additional upload-session permissions. This reference SQL must be reviewed against the exact hosted Supabase roles and deployed by a database owner; it is not auto-applied.
 
 ## Worker orchestration added
 
