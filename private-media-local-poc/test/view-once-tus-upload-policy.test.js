@@ -10,6 +10,8 @@ test("TUS upload authorization is tied to the authenticated owner and exact dura
   assert.match(sql, /s\.staging_object_key = p_name/i);
   assert.match(sql, /s\.state IN \('created', 'receiving'\)/i);
   assert.match(sql, /s\.expires_at > statement_timestamp\(\)/i);
+  assert.match(sql, /p_metadata ->> 'mimetype' = 'video\/mp4'/i);
+  assert.match(sql, /NOT \(p_metadata \? 'size'\)/i);
 });
 
 test("only the private-media View Once staging prefix is writable by authenticated TUS clients", () => {
