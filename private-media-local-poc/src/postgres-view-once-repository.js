@@ -235,6 +235,9 @@ export class PostgresViewOnceRepository {
     if (entries.some(([key]) => !Object.hasOwn(columns, key))) {
       throw new Error("Upload session patch contains an unsupported field.");
     }
+    for (const [key, value] of entries) {
+      if (key.endsWith("ObjectKey") && value !== null) validateObjectKey(value);
+    }
     const instant = new Date(now);
     if (!Number.isFinite(instant.getTime())) throw new Error("A valid upload session timestamp is required.");
     return this.#transaction(async client => {
