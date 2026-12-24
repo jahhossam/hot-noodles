@@ -27,7 +27,8 @@ async function importApi(page) {
   })
 }
 
-test('React View Once API uses bearer auth through same-origin proxy and enforces viewer leases', async ({ browser }) => {
+test('React View Once API uses bearer auth through same-origin proxy and enforces viewer leases', async ({ browser }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium', 'The shared local gateway has one synthetic clip; run this integration test once per CI job.')
   const ownerContext = await browser.newContext()
   const ownerPage = await ownerContext.newPage()
   await signIn(ownerPage, ownerToken, 'owner-1')
