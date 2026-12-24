@@ -37,7 +37,8 @@ test('React View Once API uses bearer auth through same-origin proxy and enforce
   await signIn(ownerPage, ownerToken, ownerId)
   expect(await importApi(ownerPage)).toBe(true)
   if (process.env.DATABASE_URL) {
-    const health = await ownerPage.evaluate(async () => (await fetch('/health')).json())
+    const healthResponse = await fetch('http://127.0.0.1:4179/health')
+    const health = await healthResponse.json()
     expect(health.accessRepository).toBe('postgresql-local-poc')
   }
   const ownerRail = await ownerPage.evaluate(async () => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.rail()).statuses)
