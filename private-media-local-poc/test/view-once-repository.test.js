@@ -64,8 +64,8 @@ test("claim is exclusive across devices and completion consumes exactly once", a
   ]);
   assert.equal(attempts.filter(Boolean).length, 1);
   const winner = attempts.find(Boolean);
-  assert.ok(await repository.getActiveClaimByCookie({
-    clipId: "clip-a", cookieTokenHash: winner.cookieTokenHash, now: T0, startPlayback: true,
+  assert.ok(await repository.startPlaybackByCookie({
+    clipId: "clip-a", cookieTokenHash: winner.cookieTokenHash, now: T0,
   }));
   assert.equal(await repository.getActiveClaimByCookie({
     clipId: "clip-a", cookieTokenHash: "f".repeat(64), now: T0,
@@ -126,8 +126,8 @@ test("private replies are visible only to their sender and the clip owner", asyn
 test("a new repository instance has no previous claims or private replies", async () => {
   const repository = await fixture();
   const claim = await repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease", cookieTokenHash: "d".repeat(64), now: T0 });
-  await repository.getActiveClaimByCookie({
-    clipId: "clip-a", cookieTokenHash: claim.cookieTokenHash, now: T0, startPlayback: true,
+  await repository.startPlaybackByCookie({
+    clipId: "clip-a", cookieTokenHash: claim.cookieTokenHash, now: T0,
   });
   await repository.completeClipView({
     viewerId: "viewer-a", clipId: "clip-a", leaseId: claim.leaseId,
