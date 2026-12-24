@@ -50,7 +50,7 @@ $function$;
 REVOKE ALL ON FUNCTION storage.view_once_upload_session_allows(text, text, jsonb)
   FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION storage.view_once_upload_session_allows(text, text, jsonb)
-  TO authenticated;
+  TO authenticated, anon;
 
 -- TUS HEAD requests and UPDATE row visibility require an owner-scoped
 -- SELECT policy. This also permits the owner to inspect only their own active
@@ -66,7 +66,7 @@ CREATE POLICY view_once_authenticated_tus_select
 
 DROP POLICY IF EXISTS view_once_authenticated_tus_select_guard ON storage.objects;
 CREATE POLICY view_once_authenticated_tus_select_guard
-  ON storage.objects AS RESTRICTIVE FOR SELECT TO authenticated
+  ON storage.objects AS RESTRICTIVE FOR SELECT TO public
   USING (
     bucket_id <> 'private-media'
     OR name NOT LIKE 'staging/view-once/%'
@@ -101,7 +101,7 @@ CREATE POLICY view_once_authenticated_tus_update
 
 DROP POLICY IF EXISTS view_once_authenticated_tus_insert_guard ON storage.objects;
 CREATE POLICY view_once_authenticated_tus_insert_guard
-  ON storage.objects AS RESTRICTIVE FOR INSERT TO authenticated
+  ON storage.objects AS RESTRICTIVE FOR INSERT TO public
   WITH CHECK (
     bucket_id <> 'private-media'
     OR name NOT LIKE 'staging/view-once/%'
@@ -110,7 +110,7 @@ CREATE POLICY view_once_authenticated_tus_insert_guard
 
 DROP POLICY IF EXISTS view_once_authenticated_tus_update_guard ON storage.objects;
 CREATE POLICY view_once_authenticated_tus_update_guard
-  ON storage.objects AS RESTRICTIVE FOR UPDATE TO authenticated
+  ON storage.objects AS RESTRICTIVE FOR UPDATE TO public
   USING (
     bucket_id <> 'private-media'
     OR name NOT LIKE 'staging/view-once/%'
