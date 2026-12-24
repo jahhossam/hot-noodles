@@ -1,6 +1,11 @@
 name: Hot-noodles end-to-end navigation tests
 
 on:
+  push:
+    branches: [feature/view-once-react-rail-viewer]
+    paths:
+      - 'react/**'
+      - '.github/workflows/ui-e2e.yml'
   pull_request:
     branches: [main, integration/pr4-pr7-reconciled]
     paths:
