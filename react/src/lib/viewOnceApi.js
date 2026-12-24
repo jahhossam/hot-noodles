@@ -4,6 +4,130 @@ const configuredGatewayBase = String(import.meta.env.VITE_PRIVATE_MEDIA_GATEWAY_
 const sameOriginGateway = configuredGatewayBase === '/same-origin'
 const gatewayBase = sameOriginGateway ? '' : configuredGatewayBase.replace(/\/$/, '')
 
+const TUS_CHUNK_BYTES = 6 * 1024 * 1024;
+const TUS_RETRY_DELAYS = [0, 1000, 2500, 5000, 8000];
+
+function encodeTusMetadata(value) {
+  return btoa(String(value))
+}
+
+function sleep(milliseconds) {
+  return new Promise(resolve => window.setTimeout(resolve, milliseconds))
+}
+
+async function storageRequest(url, method, file, headers = {}) {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
+  return fetch(url, {
+    method,
+    cache: 'no-store',
+    headers: {
+      apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+      Authorization: 'Bearer ' + session.access_token,
+      'Tus-Resumable': '1.0.0',
+      ...headers,
+    },
+    body: file,
+  })
+}
+
+async function createTusUpload(upload, file) {
+  const metadata = [
+    ['bucketName', upload.bucketName],
+    ['objectName', upload.objectName],
+    ['contentType', 'video/mp4'],
+    ['cacheControl', '3600'],
+  ].map(([key, value]) => key + ' ' + encodeTusMetadata(value)).join(',')
+  const response = await storageRequest(upload.tusEndpoint, 'POST', undefined, {
+    'Upload-Length': String(file.size),
+    'Upload-Metadata': metadata,
+    'x-upsert': 'false',
+  })
+  if (response.status !== 201) {
+    throw new Error('Supabase could not start the resumable upload (' + response.status + ').')
+  }
+  const location = response.headers.get('Location')
+  if (!location) throw new Error('Supabase did not return a resumable upload location.')
+  return new URL(location, upload.tusEndpoint).toString()
+}
+
+async function readTusOffset(uploadUrl) {
+  const response = await storageRequest(uploadUrl, 'HEAD')
+  if (!response.ok) throw new Error('The resumable upload session is no longer available (' + response.status + ').')
+  const offset = Number(response.headers.get('Upload-Offset'))
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Supabase returned an invalid upload offset.')
+  return offset
+}
+
+async function uploadTus(upload, file, onProgress) {
+  if (!upload?.tusEndpoint || !upload?.bucketName || !upload?.objectName || !upload?.sessionId) {
+    throw new Error('The server did not provide a complete secure upload configuration.')
+  }
+  if (!Number.isSafeInteger(file?.size) || file.size < 1 || file.size > upload.maximumBytes) {
+    throw new Error('The selected video exceeds the current upload safety ceiling.')
+  }
+
+  const resumeKey = 'hn:view-once:tus:' + upload.sessionId
+  let uploadUrl = null
+  try { uploadUrl = window.localStorage.getItem(resumeKey) } catch {}
+  if (uploadUrl) {
+    try {
+      const offset = await readTusOffset(uploadUrl)
+      if (offset > file.size) throw new Error('The saved upload belongs to a different file.')
+      onProgress?.(offset, file.size)
+    } catch {
+      uploadUrl = null
+      try { window.localStorage.removeItem(resumeKey) } catch {}
+    }
+  }
+  if (!uploadUrl) {
+    uploadUrl = await createTusUpload(upload, file)
+    try { window.localStorage.setItem(resumeKey, uploadUrl) } catch {}
+  }
+
+  let offset = await readTusOffset(uploadUrl)
+  let retries = 0
+  while (offset < file.size) {
+    const end = Math.min(offset + TUS_CHUNK_BYTES, file.size)
+    try {
+      const response = await storageRequest(
+        uploadUrl,
+        'PATCH',
+        file.slice(offset, end),
+        {
+          'Upload-Offset': String(offset),
+          'Content-Type': 'application/offset+octet-stream',
+        },
+      )
+      if (response.status === 409) {
+        offset = await readTusOffset(uploadUrl)
+        retries = 0
+        continue
+      }
+      if (response.status !== 204) {
+        throw new Error('A resumable upload chunk failed (' + response.status + ').')
+      }
+      const nextOffset = Number(response.headers.get('Upload-Offset'))
+      if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > file.size) {
+        throw new Error('Supabase returned an invalid chunk offset.')
+      }
+      offset = nextOffset
+      retries = 0
+      onProgress?.(offset, file.size)
+    } catch (error) {
+      if (retries >= TUS_RETRY_DELAYS.length - 1) throw error
+      await sleep(TUS_RETRY_DELAYS[++retries])
+      offset = await readTusOffset(uploadUrl)
+      onProgress?.(offset, file.size)
+    }
+  }
+
+  try { window.localStorage.removeItem(resumeKey) } catch {}
+  onProgress?.(file.size, file.size)
+  return { uploadedSize: file.size }
+}
+
+
 export const isViewOnceEnabled = sameOriginGateway || Boolean(gatewayBase)
 
 async function request(path, { method = 'GET', body, signal } = {}) {
@@ -74,7 +198,8 @@ async function uploadCover(path, blob) {
 export const viewOnceApi = {
   rail: ({ signal } = {}) => request('/api/view-once/rail', { signal }),
   createUpload: body => request('/api/uploads', { method: 'POST', body }),
-  uploadBytes,
+  uploadTus,
+  completeUpload: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId) + '/complete', { method: 'POST' }),
   uploadCover,
   finalize: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId) + '/finalize', { method: 'POST' }),
   validate: assetId => request('/api/assets/' + encodeURIComponent(assetId) + '/validate', { method: 'POST' }),
