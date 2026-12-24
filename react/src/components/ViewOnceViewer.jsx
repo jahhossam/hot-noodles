@@ -107,6 +107,7 @@ export default function ViewOnceViewer({ status, onClose, onRefresh }) {
       claimRef.current = null
       setClaim(null)
       setCompleted(true)
+      setError('')
       setPlaying(false)
       setProgress(100)
       void onRefresh?.()
