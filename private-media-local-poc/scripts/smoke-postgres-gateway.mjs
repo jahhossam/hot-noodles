@@ -135,6 +135,9 @@ try {
   await expectStatus(viewOnceClaim, 201);
   const claimData = await viewOnceClaim.json();
   assert.equal(claimData.state, "reserved");
+  const viewOnceCookie = viewOnceClaim.headers.get("set-cookie").split(";")[0];
+  assert.match(viewOnceClaim.headers.get("set-cookie"), /HttpOnly/);
+  assert.match(viewOnceClaim.headers.get("set-cookie"), /Path=\/media\/view-once\//);
 
   const secondViewOnceClaim = await fetch(base + `/api/view-once/${viewOnceClipId}/claim`, {
     method: "POST",
@@ -157,8 +160,7 @@ try {
 
   const viewOnceMedia = await fetch(base + `/media/view-once/${viewOnceClipId}`, {
     headers: {
-      Authorization: "Bearer " + testBearer(memberId),
-      apikey: publishableKey,
+      Cookie: viewOnceCookie,
       Range: "bytes=0-15",
     },
   });
