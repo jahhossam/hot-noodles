@@ -66,6 +66,12 @@ test("typed staging upload and ambiguous Storage move recover from the destinati
   assert.equal(promoted.size, bytes.length);
   assert.equal(promoted.contentType, "video/mp4");
   assert.deepEqual(await storage.readRange(destinationKey, 0, bytes.length - 1), bytes);
+  const facts = await storage.hashStagingObject(destinationKey, 1024);
+  assert.deepEqual(facts, {
+    size: bytes.length,
+    sha256: (await import("node:crypto")).createHash("sha256").update(bytes).digest("hex"),
+  });
+  await assert.rejects(() => storage.hashStagingObject(destinationKey, 2), /exceeds the configured limit/);
   assert.equal(await storage.getObjectMetadata(sourceKey), null);
 });
 
