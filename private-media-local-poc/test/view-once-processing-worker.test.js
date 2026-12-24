@@ -47,7 +47,8 @@ async function harness(overrides = {}) {
     },
     async putFileIdempotent(args) { calls.uploads.push(args); },
   };
-  const defaultProcessor = async (_source, outDir, options = {}) => {\n    calls.signals.push(options.signal);
+  const defaultProcessor = async (_source, outDir, options = {}) => {
+    calls.signals.push(options.signal);
     if (overrides.processorError) throw Object.assign(new Error("sensitive internal detail"), { code: "ffmpeg_failed" });
     await mkdir(outDir, { recursive: true });
     const outputPath = path.join(outDir, "rendition.mp4");
