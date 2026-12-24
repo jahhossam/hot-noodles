@@ -200,6 +200,12 @@ export class PostgresViewOnceRepository {
       const result = await client.query(
         `SELECT s.id AS status_id, s.owner_id,
                 array_agg(c.clip_id ORDER BY c.published_at, c.clip_id) AS clip_ids,
+                json_agg(json_build_object(
+                  'clipId', c.clip_id,
+                  'durationMs', c.duration_ms,
+                  'publishedAt', c.published_at,
+                  'expiresAt', c.expires_at
+                ) ORDER BY c.published_at, c.clip_id) AS clips,
                 count(*)::integer AS available_clip_count
          FROM private_media.view_once_statuses s
          JOIN private_media.view_once_clips c ON c.status_id = s.id
@@ -216,6 +222,7 @@ export class PostgresViewOnceRepository {
         ownerId: row.owner_id,
         availableClipCount: row.available_clip_count,
         clipIds: row.clip_ids,
+        clips: row.clips || [],
       }));
     });
   }
