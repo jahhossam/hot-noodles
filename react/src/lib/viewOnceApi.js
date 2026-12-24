@@ -100,7 +100,9 @@ async function uploadTus(upload, file, onProgress) {
         },
       )
       if (response.status === 409) {
-        offset = await readTusOffset(uploadUrl)
+        const nextOffset = await readTusOffset(uploadUrl)
+        if (nextOffset === offset) throw new Error('Another device is using this resumable upload.')
+        offset = nextOffset
         retries = 0
         continue
       }
@@ -200,6 +202,7 @@ export const viewOnceApi = {
   createUpload: body => request('/api/uploads', { method: 'POST', body }),
   uploadTus,
   completeUpload: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId) + '/complete', { method: 'POST' }),
+  cancelUpload: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId), { method: 'DELETE' }),
   uploadCover,
   finalize: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId) + '/finalize', { method: 'POST' }),
   validate: assetId => request('/api/assets/' + encodeURIComponent(assetId) + '/validate', { method: 'POST' }),
