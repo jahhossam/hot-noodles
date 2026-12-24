@@ -117,6 +117,11 @@ SECURITY DEFINER
 SET search_path = ''
 AS $trigger$
 BEGIN
+  -- The trusted gateway uses the server-only Storage service credential to
+  -- promote verified staging objects into the private quarantine prefix.
+  IF (SELECT auth.role()) = 'service_role' THEN
+    RETURN NEW;
+  END IF;
   IF OLD.bucket_id = 'private-media' AND OLD.name LIKE 'staging/view-once/%' THEN
     IF NEW.bucket_id IS DISTINCT FROM OLD.bucket_id
        OR NEW.name IS DISTINCT FROM OLD.name THEN
