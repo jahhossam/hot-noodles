@@ -88,6 +88,12 @@ export class InMemoryViewOnceRepository {
         statusId: status.id, ownerId: status.ownerId,
         availableClipCount: unseen.length,
         clipIds: unseen.map(c => c.id),
+        clips: unseen.map(c => ({
+          clipId: c.id,
+          durationMs: c.durationMs,
+          publishedAt: c.publishedAt,
+          expiresAt: c.expiresAt,
+        })),
       });
     }
     return result;
