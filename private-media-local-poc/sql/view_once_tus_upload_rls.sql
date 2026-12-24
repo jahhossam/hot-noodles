@@ -108,6 +108,47 @@ CREATE POLICY view_once_authenticated_tus_insert_guard
     OR storage.view_once_upload_session_allows(bucket_id, name, metadata)
   );
 
+-- A broad pre-existing UPDATE policy must not let a user move their
+-- staging object into a public or otherwise less-restricted prefix.
+CREATE OR REPLACE FUNCTION storage.protect_view_once_staging_object()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $trigger$
+BEGIN
+  IF OLD.bucket_id = 'private-media' AND OLD.name LIKE 'staging/view-once/%' THEN
+    IF NEW.bucket_id IS DISTINCT FROM OLD.bucket_id
+       OR NEW.name IS DISTINCT FROM OLD.name THEN
+      RAISE EXCEPTION 'View Once staging object paths are immutable'
+        USING ERRCODE = '42501';
+    END IF;
+    IF NOT storage.view_once_upload_session_allows(NEW.bucket_id, NEW.name, NEW.metadata) THEN
+      RAISE EXCEPTION 'View Once upload session is no longer active'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$trigger$;
+
+REVOKE ALL ON FUNCTION storage.protect_view_once_staging_object()
+  FROM PUBLIC, anon, authenticated, service_role;
+DROP TRIGGER IF EXISTS protect_view_once_staging_object ON storage.objects;
+CREATE TRIGGER protect_view_once_staging_object
+  BEFORE UPDATE ON storage.objects
+  FOR EACH ROW
+  EXECUTE FUNCTION storage.protect_view_once_staging_object();
+
+DROP POLICY IF EXISTS view_once_authenticated_tus_delete_guard ON storage.objects;
+CREATE POLICY view_once_authenticated_tus_delete_guard
+  ON storage.objects AS RESTRICTIVE FOR DELETE TO public
+  USING (
+    bucket_id <> 'private-media'
+    OR name NOT LIKE 'staging/view-once/%'
+    OR storage.view_once_upload_session_allows(bucket_id, name, metadata)
+  );
+
 DROP POLICY IF EXISTS view_once_authenticated_tus_update_guard ON storage.objects;
 CREATE POLICY view_once_authenticated_tus_update_guard
   ON storage.objects AS RESTRICTIVE FOR UPDATE TO public
