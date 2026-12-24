@@ -704,7 +704,7 @@ async function handle(request, response) {
         });
         if (!session) throw new HttpError(409, "The owner's View Once status is unavailable.");
         return sendJson(response, 201, {
-          sessionId, state: session.state, uploadMethod: "PUT",
+          sessionId, state: session.state,
           uploadMethod: useTus ? "TUS" : "PUT",
           tusEndpoint,
           bucketName: process.env.SUPABASE_STORAGE_BUCKET || "private-media",
