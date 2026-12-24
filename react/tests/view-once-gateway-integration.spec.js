@@ -110,6 +110,54 @@ test('View Once TUS client resumes from the server offset after an interrupted c
   expect(createdMetadata).toContain('objectName ')
 })
 
+test('View Once TUS client refuses upload locations outside the configured Storage origin', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium', 'Run the TUS security test once per browser suite.')
+  await signIn(page, ownerToken, ownerId)
+  let attackerRequests = 0
+  await page.route('https://tus.example.test/**', async route => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'authorization, apikey, tus-resumable, upload-length, upload-metadata, x-upsert',
+        },
+      })
+      return
+    }
+    await route.fulfill({
+      status: 201,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Expose-Headers': 'Location',
+        Location: 'https://attacker.example/collect-token',
+      },
+    })
+  })
+  await page.route('https://attacker.example/**', async route => {
+    attackerRequests += 1
+    await route.fulfill({ status: 200 })
+  })
+  const message = await page.evaluate(async () => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    try {
+      await api.uploadTus({
+        sessionId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        tusEndpoint: 'https://tus.example.test/storage/v1/upload/resumable',
+        bucketName: 'private-media',
+        objectName: 'staging/view-once/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        maximumBytes: 1024,
+      }, new Blob([new Uint8Array([1])], { type: 'video/mp4' }))
+      return 'unexpected success'
+    } catch (error) {
+      return error.message
+    }
+  })
+  expect(message).toMatch(/unsafe resumable upload location/)
+  expect(attackerRequests).toBe(0)
+})
+
 test('React View Once API uses bearer auth through same-origin proxy and enforces viewer leases', async ({ browser }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-chromium', 'The shared local gateway has one synthetic clip; run this integration test once per CI job.')
   const ownerContext = await browser.newContext()
