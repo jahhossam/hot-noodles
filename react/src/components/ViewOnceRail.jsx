@@ -61,7 +61,7 @@ export default function ViewOnceRail({ userId, profile, onOpenViewer, onOpenMana
 
   return <aside className="hn-view-once-rail" data-no-page-swipe aria-label="View Once statuses">
     <div className="hn-view-once-rail-list" aria-label="People's statuses">
-      {orderedStatuses.map((status, index) => {
+      {orderedStatuses.map(status => {
         const isOwn = status.ownerId === userId
         const person = isOwn ? profile : profiles[status.ownerId]
         const displayName = person?.display_name || person?.username || (isOwn ? 'Your status' : 'Member')
@@ -72,7 +72,7 @@ export default function ViewOnceRail({ userId, profile, onOpenViewer, onOpenMana
           key={status.statusId || 'own-empty'}
           title={isOwn ? 'Add or manage your View Once clips' : displayName + ' — ' + count + ' unseen clips'}
           aria-label={isOwn ? 'Your status. Add or manage clips.' : displayName + ', ' + count + ' unseen clips'}
-          onClick={() => isOwn ? onOpenManager?.(status) : onOpenViewer?.(status)}
+          onClick={() => isOwn ? onOpenManager?.({ ...status, profile: person }) : onOpenViewer?.({ ...status, profile: person })}
         >
           <span className="hn-view-once-cube-frame">
             <Avatar url={person?.avatar_url} name={displayName} />
