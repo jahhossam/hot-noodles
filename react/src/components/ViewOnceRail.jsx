@@ -17,13 +17,17 @@ function formatExpiry(value) {
 function ViewOnceOwnerManager({ status, profile, onClose, onChanged }) {
   const [removingId, setRemovingId] = useState('')
   const [error, setError] = useState('')
-  const clips = status.clips || []
+  const [remainingClips, setRemainingClips] = useState(status.clips || [])
+  const clips = remainingClips
+
+  useEffect(() => setRemainingClips(status.clips || []), [status.statusId, status.clips])
 
   async function removeClip(clipId) {
     setRemovingId(clipId)
     setError('')
     try {
       await viewOnceRequest('/api/view-once/' + encodeURIComponent(clipId), { method: 'DELETE' })
+      setRemainingClips(current => current.filter(clip => clip.clipId !== clipId))
       await onChanged()
       if (clips.length <= 1) onClose()
     } catch (requestError) {
@@ -181,6 +185,14 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
     }
   }
 
+  function navigateClip(nextIndex) {
+    if (nextIndex < 0 || nextIndex >= clips.length || nextIndex === clipIndex) return
+    releaseActiveLease()
+    setLease(null)
+    setError('')
+    setClipIndex(nextIndex)
+  }
+
   async function completePlayback() {
     if (!lease || completing || completedRef.current) return
     setCompleting(true)
@@ -264,8 +276,10 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
       </div>
 
       <footer className="hn-view-once-viewer-footer">
+        <button type="button" onClick={() => navigateClip(clipIndex - 1)} disabled={clipIndex === 0}>Previous</button>
         <span>Private · One view per clip</span>
         <span>{clip?.durationMs ? Math.round(clip.durationMs / 1000) + ' sec max' : ''}</span>
+        <button type="button" onClick={() => navigateClip(clipIndex + 1)} disabled={clipIndex >= clips.length - 1}>Next</button>
       </footer>
     </div>
   )
