@@ -10,6 +10,8 @@ const MAX_POSTER_BYTES = 2 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256 = /^[a-f0-9]{64}$/i;
 
+function workerError(code) { const error = new Error(code); error.code = code; return error; }
+
 class LeaseLostError extends Error {
   constructor() { super("Processing lease is no longer owned by this worker."); this.code = "lease_lost"; }
 }
@@ -17,7 +19,7 @@ class LeaseLostError extends Error {
 async function fileFacts(filePath, maximumBytes) {
   const info = await stat(filePath);
   if (!info.isFile() || !Number.isSafeInteger(info.size) || info.size < 1 || info.size > maximumBytes) {
-    throw new Error("worker_output_invalid");
+    throw workerError("worker_output_invalid");
   }
   const digest = createHash("sha256");
   for await (const chunk of createReadStream(filePath)) digest.update(chunk);
@@ -27,7 +29,7 @@ async function fileFacts(filePath, maximumBytes) {
 function assertPrivateKey(key, prefix) {
   if (typeof key !== "string" || !key.startsWith(prefix) || key.startsWith("/") ||
       key.split("/").some(part => !part || part === "." || part === "..")) {
-    throw new Error("worker_storage_key_invalid");
+    throw workerError("worker_storage_key_invalid");
   }
 }
 
@@ -107,7 +109,7 @@ export function createViewOnceProcessingWorker({
           !Number.isSafeInteger(input.expectedSize) || input.expectedSize < 1 ||
           input.expectedSize > MAX_SOURCE_BYTES || !SHA256.test(input.expectedSha256 || "") ||
           !Number.isFinite(Date.parse(input.expiresAt)) || Date.parse(input.expiresAt) <= Date.parse(clock().toISOString())) {
-        throw new Error("worker_upload_metadata_invalid");
+        throw workerError("worker_upload_metadata_invalid");
       }
       assertPrivateKey(input.quarantineObjectKey, "private/view-once/");
       workDirectory = await mkdtemp(path.join(tempRoot, "hn-view-once-"));
@@ -120,7 +122,7 @@ export function createViewOnceProcessingWorker({
 
       const sourceFacts = await fileFacts(sourcePath, MAX_SOURCE_BYTES);
       if (sourceFacts.size !== input.expectedSize || sourceFacts.sha256 !== input.expectedSha256.toLowerCase()) {
-        throw new Error("worker_source_integrity_failed");
+        throw workerError("worker_source_integrity_failed");
       }
 
       const manifest = await processMedia(sourcePath, outputDirectory);
@@ -128,7 +130,7 @@ export function createViewOnceProcessingWorker({
       const renditionPath = manifest?.output?.path;
       const posterPath = manifest?.poster?.path;
       if (!renditionPath || !posterPath || !inside(outputDirectory, renditionPath) || !inside(outputDirectory, posterPath)) {
-        throw new Error("worker_processor_output_invalid");
+        throw workerError("worker_processor_output_invalid");
       }
       const rendition = await fileFacts(renditionPath, MAX_RENDITION_BYTES);
       const poster = await fileFacts(posterPath, MAX_POSTER_BYTES);
@@ -136,7 +138,7 @@ export function createViewOnceProcessingWorker({
           manifest.poster.sha256 !== poster.sha256 || manifest.poster.bytes !== poster.size ||
           manifest.status !== "technical_validation_passed" ||
           manifest.moderation !== "not_performed") {
-        throw new Error("worker_processor_manifest_mismatch");
+        throw workerError("worker_processor_manifest_mismatch");
       }
       ensureLease();
 
@@ -157,7 +159,7 @@ export function createViewOnceProcessingWorker({
 
       const durationMs = Math.round(Number(manifest.output.duration) * 1000);
       if (!Number.isInteger(durationMs) || durationMs < 1 || durationMs > 10_000) {
-        throw new Error("worker_processed_duration_invalid");
+        throw workerError("worker_processed_duration_invalid");
       }
       const completed = await repository.completeValidatedJob({
         jobId: job.id, leaseToken: job.lease_token,
