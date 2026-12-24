@@ -135,9 +135,13 @@ try {
   await expectStatus(viewOnceClaim, 201);
   const claimData = await viewOnceClaim.json();
   assert.equal(claimData.state, "reserved");
-  const viewOnceCookie = viewOnceClaim.headers.get("set-cookie").split(";")[0];
-  assert.match(viewOnceClaim.headers.get("set-cookie"), /HttpOnly/);
-  assert.match(viewOnceClaim.headers.get("set-cookie"), /Path=\/media\/view-once\//);
+  const viewOnceSetCookies = viewOnceClaim.headers.get("set-cookie") || "";
+  const viewOnceApiCookie = viewOnceSetCookies.match(/hn_view_once_api=[^;]+/)?.[0];
+  const viewOnceMediaCookie = viewOnceSetCookies.match(/hn_view_once_media=[^;]+/)?.[0];
+  assert.ok(viewOnceApiCookie && viewOnceMediaCookie, "claim must issue separate API and media cookies");
+  assert.match(viewOnceSetCookies, /HttpOnly/);
+  assert.match(viewOnceSetCookies, /Path=\/api\/view-once\//);
+  assert.match(viewOnceSetCookies, /Path=\/media\/view-once\//);
 
   const secondViewOnceClaim = await fetch(base + `/api/view-once/${viewOnceClipId}/claim`, {
     method: "POST",
@@ -163,14 +167,14 @@ try {
     headers: {
       Authorization: "Bearer " + testBearer(memberId),
       apikey: publishableKey,
-      Cookie: viewOnceCookie,
+      Cookie: viewOnceApiCookie,
     },
   });
   await expectStatus(playbackStarted, 200);
 
   const viewOnceMedia = await fetch(base + `/media/view-once/${viewOnceClipId}`, {
     headers: {
-      Cookie: viewOnceCookie,
+      Cookie: viewOnceMediaCookie,
       Range: "bytes=0-15",
     },
   });
@@ -180,7 +184,7 @@ try {
   const completionHeaders = {
     Authorization: "Bearer " + testBearer(memberId),
     apikey: publishableKey,
-    Cookie: viewOnceCookie,
+    Cookie: viewOnceApiCookie,
   };
   const earlyCompletion = await fetch(base + `/api/view-once/${viewOnceClipId}/complete`, {
     method: "POST", headers: completionHeaders,
