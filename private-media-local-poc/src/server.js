@@ -1400,40 +1400,51 @@ async function handle(request, response) {
 
       const finalizeId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/finalize$/);
       if (finalizeId) {
-        const session = await getOwnedUploadSession(request, finalizeId);
+        let session = await getOwnedUploadSession(request, finalizeId);
+        let reclaimedFinalization = false;
+        if (session.state === "finalizing") {
+          const reclaimed = await viewOnceRepository.reclaimStaleFinalizingUploadSession({
+            sessionId: session.id, ownerId: session.ownerId,
+            now: viewOnceNow().toISOString(), staleAfterMs: 5 * 60 * 1000,
+          });
+          if (!reclaimed) throw new HttpError(409, "Another request is still finalizing this upload.");
+          session = reclaimed;
+          reclaimedFinalization = true;
+        }
         if (["finalized", "validated", "published"].includes(session.state)) {
           const lifecycleState = session.state === "published" ? "published"
             : session.state === "validated" ? "validation_passed" : "awaiting_validation";
           return sendJson(response, 200, {
-            sessionId: session.id,
-            state: session.state,
-            assetId: session.assetId,
-            lifecycleState,
+            sessionId: session.id, state: session.state,
+            assetId: session.assetId, lifecycleState,
           });
-        }
-        if (session.state !== "uploaded") throw new HttpError(409, "Upload bytes must be received before finalization.");
-        if (session.uploadedSize !== session.expectedSize) throw new HttpError(400, "Uploaded byte count mismatch.");
-        if (session.actualSha256 !== session.expectedSha256) {
-          storage.deleteStagingObject(session.stagingKey);
-          session.state = "rejected";
-          throw new HttpError(422, "SHA-256 checksum mismatch; staged bytes were discarded.");
         }
 
         if (session.product === "view_once") {
+          if (!["uploaded", "finalizing"].includes(session.state)) {
+            throw new HttpError(409, "Upload bytes must be received before finalization.");
+          }
+          if (session.uploadedSize !== session.expectedSize) throw new HttpError(400, "Uploaded byte count mismatch.");
           const stagingKey = session.stagingObjectKey || session.stagingKey;
           if (session.actualSha256 !== session.expectedSha256) {
             await viewOnceRepository.transitionUploadSession({
-              sessionId: session.id, ownerId: session.ownerId, fromState: "uploaded", toState: "rejected",
-              now: viewOnceNow().toISOString(),
+              sessionId: session.id, ownerId: session.ownerId,
+              fromState: session.state, toState: "rejected", now: viewOnceNow().toISOString(),
             });
             await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
             throw new HttpError(422, "SHA-256 checksum mismatch; staged data was discarded.");
           }
-          const finalizing = await viewOnceRepository.transitionUploadSession({
-            sessionId: session.id, ownerId: session.ownerId, fromState: "uploaded", toState: "finalizing",
-            now: viewOnceNow().toISOString(),
-          });
-          if (!finalizing) throw new HttpError(409, "Another request is already finalizing this upload.");
+
+          if (session.state === "uploaded") {
+            const finalizing = await viewOnceRepository.transitionUploadSession({
+              sessionId: session.id, ownerId: session.ownerId,
+              fromState: "uploaded", toState: "finalizing", now: viewOnceNow().toISOString(),
+            });
+            if (!finalizing) throw new HttpError(409, "Another request is already finalizing this upload.");
+          } else if (!reclaimedFinalization) {
+            throw new HttpError(409, "Another request is still finalizing this upload.");
+          }
+
           const assetId = session.assetId;
           const finalKey = "private/view-once/" + assetId;
           const coverStagingKey = session.coverStagingObjectKey || session.coverStagingKey;
@@ -1442,23 +1453,57 @@ async function handle(request, response) {
           let coverPromoted = null;
           let finalizedPersisted = false;
           try {
-            promoted = await storage.promoteStagingObject(stagingKey, finalKey, session.expectedSize);
-            if (coverStagingKey) {
-              const coverMetadata = await storage.getStagingMetadata(coverStagingKey);
-              if (!coverMetadata || !Number.isSafeInteger(coverMetadata.size) || coverMetadata.size < 3 ||
-                  coverMetadata.size > MAX_COVER_BYTES) {
-                throw new HttpError(422, "Stored cover frame failed its size check.");
+            const existingFinal = await storage.getMetadata(finalKey);
+            if (existingFinal) {
+              if (existingFinal.size !== session.expectedSize) {
+                throw new HttpError(422, "Existing promoted video has an unexpected size.");
               }
-              coverPromoted = await storage.promoteStagingObject(coverStagingKey, coverFinalKey, coverMetadata.size);
+              const existingBytes = await storage.readRange(finalKey, 0, existingFinal.size - 1);
+              if (sha256(existingBytes) !== session.actualSha256) {
+                throw new HttpError(422, "Existing promoted video failed its SHA-256 check.");
+              }
+              promoted = existingFinal;
+            } else {
+              promoted = await storage.promoteStagingObject(stagingKey, finalKey, session.expectedSize);
             }
+
+            if (coverStagingKey) {
+              const existingCover = await storage.getMetadata(coverFinalKey);
+              if (existingCover) {
+                if (!Number.isSafeInteger(existingCover.size) || existingCover.size < 3 ||
+                    existingCover.size > MAX_COVER_BYTES) {
+                  throw new HttpError(422, "Existing promoted cover frame has an invalid size.");
+                }
+                const signature = await storage.readRange(coverFinalKey, 0, 2);
+                if (signature.length !== 3 || signature[0] !== 0xff ||
+                    signature[1] !== 0xd8 || signature[2] !== 0xff) {
+                  throw new HttpError(422, "Existing promoted cover frame is not a JPEG.");
+                }
+                coverPromoted = existingCover;
+              } else {
+                const coverMetadata = await storage.getStagingMetadata(coverStagingKey);
+                if (!coverMetadata || !Number.isSafeInteger(coverMetadata.size) ||
+                    coverMetadata.size < 3 || coverMetadata.size > MAX_COVER_BYTES) {
+                  throw new HttpError(422, "Stored cover frame failed its size check.");
+                }
+                coverPromoted = await storage.promoteStagingObject(
+                  coverStagingKey, coverFinalKey, coverMetadata.size,
+                );
+              }
+            }
+
             const finalizedAt = viewOnceNow().toISOString();
             const finalized = await viewOnceRepository.transitionUploadSession({
-              sessionId: session.id, ownerId: session.ownerId, fromState: "finalizing", toState: "finalized",
+              sessionId: session.id, ownerId: session.ownerId,
+              fromState: "finalizing", toState: "finalized",
               patch: { finalObjectKey: finalKey, coverObjectKey: coverFinalKey, finalizedAt },
               now: finalizedAt,
             });
             if (!finalized) throw new HttpError(409, "Upload session changed during object promotion.");
             finalizedPersisted = true;
+            await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
+            if (coverStagingKey) await Promise.resolve(storage.deleteStagingObject(coverStagingKey)).catch(() => {});
+
             const asset = {
               id: assetId, objectKey: finalKey, coverObjectKey: coverFinalKey,
               product: "view_once", ownerId: session.ownerId, statusId: session.statusId,
@@ -1483,12 +1528,21 @@ async function handle(request, response) {
               await Promise.resolve(storage.deleteStagingObject(finalKey)).catch(() => {});
               if (coverFinalKey) await Promise.resolve(storage.deleteStagingObject(coverFinalKey)).catch(() => {});
               await viewOnceRepository.transitionUploadSession({
-                sessionId: session.id, ownerId: session.ownerId, fromState: "finalizing", toState: "rejected",
+                sessionId: session.id, ownerId: session.ownerId,
+                fromState: "finalizing", toState: "rejected",
                 now: viewOnceNow().toISOString(),
               }).catch(() => {});
             }
             throw error;
           }
+        }
+
+        if (session.state !== "uploaded") throw new HttpError(409, "Upload bytes must be received before finalization.");
+        if (session.uploadedSize !== session.expectedSize) throw new HttpError(400, "Uploaded byte count mismatch.");
+        if (session.actualSha256 !== session.expectedSha256) {
+          await Promise.resolve(storage.deleteStagingObject(session.stagingKey)).catch(() => {});
+          session.state = "rejected";
+          throw new HttpError(422, "SHA-256 checksum mismatch; staged bytes were discarded.");
         }
 
         const assetId = randomUUID();
