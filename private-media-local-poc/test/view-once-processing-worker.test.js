@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createViewOnceProcessingWorker } from "../src/view-once-processing-worker.js";
@@ -46,7 +46,7 @@ async function harness(overrides = {}) {
     },
     async putFileIdempotent(args) { calls.uploads.push(args); },
   };
-  const processMedia = async (_source, outDir) => {
+  const defaultProcessor = async (_source, outDir) => {
     if (overrides.processorError) throw Object.assign(new Error("sensitive internal detail"), { code: "ffmpeg_failed" });
     await mkdir(outDir, { recursive: true });
     const outputPath = path.join(outDir, "rendition.mp4");
@@ -60,7 +60,7 @@ async function harness(overrides = {}) {
     };
   };
   const worker = createViewOnceProcessingWorker({
-    queue, repository, storage, processMedia, workerId: "worker-test",
+    queue, repository, storage, processMedia: overrides.processMedia || defaultProcessor, workerId: "worker-test",
     leaseMs: 30_000, heartbeatEveryMs: 2_000, tempRoot: root,
     ...overrides.workerOptions,
   });
@@ -95,7 +95,26 @@ test("rejects mismatched quarantine bytes before invoking the processor", async 
 });
 
 test("fails closed when the lease is lost before outputs are uploaded", async () => {
-  const h = await harness({ leaseLost: true });
+  const h = await harness({
+    leaseLost: true,
+    processMedia: async (...args) => {
+      await new Promise(resolve => setTimeout(resolve, 1_200));
+      const outDir = args[1];
+      await mkdir(outDir, { recursive: true });
+      const outputPath = path.join(outDir, "rendition.mp4");
+      const posterPath = path.join(outDir, "poster.jpg");
+      const rendition = Buffer.from("synthetic processed rendition");
+      const poster = Buffer.from("synthetic poster");
+      await writeFile(outputPath, rendition);
+      await writeFile(posterPath, poster);
+      return {
+        output: { path: outputPath, bytes: rendition.length, sha256: hash(rendition), duration: 4 },
+        poster: { path: posterPath, bytes: poster.length, sha256: hash(poster) },
+        status: "technical_validation_passed", moderation: "not_performed",
+      };
+    },
+    workerOptions: { heartbeatEveryMs: 1_000 },
+  });
   try {
     const result = await h.worker.runOnce();
     assert.equal(result.errorCode, "lease_lost");

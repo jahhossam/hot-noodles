@@ -155,12 +155,16 @@ export function createViewOnceProcessingWorker({
       });
       ensureLease();
 
+      const durationMs = Math.round(Number(manifest.output.duration) * 1000);
+      if (!Number.isInteger(durationMs) || durationMs < 1 || durationMs > 10_000) {
+        throw new Error("worker_processed_duration_invalid");
+      }
       const completed = await repository.completeValidatedJob({
         jobId: job.id, leaseToken: job.lease_token,
         uploadSessionId: input.sessionId,
         rendition: { objectKey: renditionKey, ...rendition, contentType: "video/mp4" },
         poster: { objectKey: posterKey, ...poster, contentType: "image/jpeg" },
-        durationMs: Math.round(Number(manifest.output.duration) * 1000),
+        durationMs,
         now: clock().toISOString(),
       });
       if (!completed) throw new LeaseLostError();
