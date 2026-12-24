@@ -21,6 +21,11 @@ export class MemoryStorageAdapter {
     return { size: bytes.length };
   }
 
+  getStagingMetadata(key) {
+    const bytes = this.#staging.get(key);
+    return bytes ? { size: bytes.length } : null;
+  }
+
   readRange(key, start, end) {
     const bytes = this.#objects.get(key);
     if (!bytes) throw new Error("Storage object not found.");
@@ -84,6 +89,10 @@ export class FileFixtureStorageAdapter {
 
   getMetadata(key) {
     return this.#memory.getMetadata(key);
+  }
+
+  getStagingMetadata(key) {
+    return this.#memory.getStagingMetadata(key);
   }
 
   readRange(key, start, end) {
