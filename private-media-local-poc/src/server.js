@@ -645,8 +645,11 @@ async function handle(request, response) {
       if (!input || !["view_once", "creator_library"].includes(input.product)) {
         throw new HttpError(400, "product must be view_once or creator_library.");
       }
-      const maximumUploadBytes = input.product === "view_once"
-        ? MAX_VIEW_ONCE_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
+      const tusEndpoint = input.product === "view_once" &&
+        process.env.STORAGE_ADAPTER === "supabase" && !SUPABASE_AUTH_TEST_STUB
+        ? resolveSupabaseTusEndpoint() : null;
+      const useTus = Boolean(tusEndpoint);
+      const maximumUploadBytes = useTus ? MAX_VIEW_ONCE_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
       if (!Number.isSafeInteger(input.expectedSize) || input.expectedSize < 1 ||
           input.expectedSize > maximumUploadBytes) {
         throw new HttpError(400, "expectedSize exceeds the configured upload safety ceiling.");
@@ -702,15 +705,15 @@ async function handle(request, response) {
         if (!session) throw new HttpError(409, "The owner's View Once status is unavailable.");
         return sendJson(response, 201, {
           sessionId, state: session.state, uploadMethod: "PUT",
-          uploadMethod: "TUS",
-          tusEndpoint: resolveSupabaseTusEndpoint(),
+          uploadMethod: useTus ? "TUS" : "PUT",
+          tusEndpoint,
           bucketName: process.env.SUPABASE_STORAGE_BUCKET || "private-media",
           objectName: stagingKey,
           completePath: "/api/uploads/" + sessionId + "/complete",
           uploadPath: "/api/uploads/" + sessionId,
           coverPath: "/api/uploads/" + sessionId + "/cover",
           finalizePath: "/api/uploads/" + sessionId + "/finalize",
-          maximumBytes: MAX_VIEW_ONCE_UPLOAD_BYTES, expiresAt: session.expiresAt,
+          maximumBytes: maximumUploadBytes, expiresAt: session.expiresAt,
         });
       }
 
