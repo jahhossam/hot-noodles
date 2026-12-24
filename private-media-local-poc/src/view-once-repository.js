@@ -313,8 +313,13 @@ export class InMemoryViewOnceRepository {
         "uploadedSize", "actualSha256", "coverStagingObjectKey", "finalObjectKey",
         "coverObjectKey", "finalizedAt", "publishedClipId", "publishedAt",
       ]);
-      for (const key of Object.keys(patch)) {
+      for (const [key, value] of Object.entries(patch)) {
         if (!allowedPatch.has(key)) throw new Error("Upload session patch contains an unsupported field.");
+        if (key.endsWith("ObjectKey") && value !== null &&
+            (typeof value !== "string" || !value || value.startsWith("/") ||
+              value.split("/").some(part => !part || part === "." || part === ".."))) {
+          throw new Error("Upload session object keys must be normalized relative paths.");
+        }
       }
       const next = { ...session, ...patch, state: toState, updatedAt: new Date(now).toISOString() };
       if (toState === "uploaded" &&
