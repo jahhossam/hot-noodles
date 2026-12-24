@@ -572,4 +572,6 @@ test('owner can upload a short MP4 View Once clip into the private processing qu
   }
   const uploadError = await page.locator('.hn-view-once-manager-error').textContent().catch(() => null)
   expect(uploadError, uploadError || 'View Once upload should complete and enter the private processing queue').toBeNull()
+  const successMessage = await page.locator('.hn-view-once-manager-success').textContent().catch(() => null)
+  expect(successMessage).toContain('queued for processing')
 })
