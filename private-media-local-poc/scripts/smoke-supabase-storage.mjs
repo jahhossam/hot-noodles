@@ -19,7 +19,6 @@ const moveDestinationKey = "private/view-once/transport-" + process.env.GITHUB_R
 const headers = { apikey: process.env.SUPABASE_STORAGE_SECRET_KEY, Authorization: "Bearer " + process.env.SUPABASE_STORAGE_SECRET_KEY };
 const objectUrl = base + "/storage/v1/object/" + encodeURIComponent(bucket) + "/" + key.split("/").map(encodeURIComponent).join("/");
 const authenticatedUrl = base + "/storage/v1/object/authenticated/" + encodeURIComponent(bucket) + "/" + key.split("/").map(encodeURIComponent).join("/");
-const moveSourceUrl = base + "/storage/v1/object/" + encodeURIComponent(bucket) + "/" + moveSourceKey.split("/").map(encodeURIComponent).join("/");
 const serverPort = Number(process.env.STORAGE_TRANSPORT_TEST_PORT || 4219);
 const gatewayBase = "http://127.0.0.1:" + serverPort;
 let server;
@@ -41,8 +40,7 @@ try {
   const promotedMetadata = await storageAdapter.promoteStagingObject(moveSourceKey, moveDestinationKey, bytes.length);
   movePromoted = true;
   assert.equal(promotedMetadata.size, bytes.length);
-  const movedSourceHead = await fetch(moveSourceUrl, { method: "HEAD", headers, cache: "no-store" });
-  assert.ok([400, 404].includes(movedSourceHead.status), "Storage move left its staging source readable: " + movedSourceHead.status);
+  assert.equal(await storageAdapter.getObjectMetadata(moveSourceKey), null, "Storage move did not remove its staging source.");
   assert.deepEqual(await storageAdapter.readRange(moveDestinationKey, 0, 4095), bytes.subarray(0, 4096));
 
   const metadata = await fetch(authenticatedUrl, { method: "HEAD", headers, cache: "no-store" });
