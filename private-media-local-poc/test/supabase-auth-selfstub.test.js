@@ -39,6 +39,10 @@ before(async () => {
       SUPABASE_AUTH_TEST_STUB: 'true',
       SUPABASE_AUTH_URL: BASE,
       SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE_KEY,
+      SUPABASE_AUTH_TEST_OWNER_TOKEN: 'owner-selfstub-test-token-00000001',
+      SUPABASE_AUTH_TEST_OWNER_ID: 'owner-1',
+      SUPABASE_AUTH_TEST_VIEWER_TOKEN: memberToken,
+      SUPABASE_AUTH_TEST_VIEWER_ID: 'member-1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
