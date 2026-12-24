@@ -201,6 +201,7 @@ export const viewOnceApi = {
   rail: ({ signal } = {}) => request('/api/view-once/rail', { signal }),
   createUpload: body => request('/api/uploads', { method: 'POST', body }),
   uploadTus,
+  uploadBytes,
   completeUpload: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId) + '/complete', { method: 'POST' }),
   cancelUpload: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId), { method: 'DELETE' }),
   uploadCover,
