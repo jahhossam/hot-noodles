@@ -30,6 +30,20 @@ The existing upload/finalize/validate/publish flow now registers newly published
 
 With the default local configuration, state remains in process memory and uses a deterministic fixture clock. With `ACCESS_REPOSITORY=postgres`, the gateway selects `PostgresViewOnceRepository` and rehydrates published clip metadata from PostgreSQL after process restart. The claim endpoint verifies Supabase Auth, then issues a path-scoped HttpOnly cookie whose SHA-256 hash is stored with the active lease. Every native video/Range request revalidates that cookie against the live database lease, so an HTML video element does not need to expose an access token or construct a signed URL. The rail response does not yet include profile-image metadata, and there is no React rail/viewer UI. The 90% elapsed-time threshold is a conservative initial policy based on declared duration, not a proof of human attention; a modified client could still wait and forge an ended event.
 
+## Durable View Once upload pipeline
+
+The View Once upload path now uses `private_media.view_once_upload_sessions` through the same PostgreSQL repository selected by the gateway. It does not use the process-local Creator Library upload-session map.
+
+- Session creation binds a preallocated clip/asset ID to the authenticated owner and the owner's active status. The database stores expected byte size, SHA-256, MP4 content type, duration in milliseconds, expiry, and opaque staging/final object keys.
+- The upload request uses a compare-and-set transition from `created` to `receiving`, streams bytes into private staging storage, and verifies exact byte count and SHA-256 before moving to `uploaded`. A competing request cannot reserve the same session.
+- An optional owner-only JPEG cover frame is separately staged under a dedicated private prefix and attached through an `uploaded` to `uploaded` compare-and-set.
+- Finalization takes a single `finalizing` reservation, promotes immutable objects to dedicated private View Once prefixes, verifies promoted object size, and persists `finalized`. A failed promotion attempts to remove both staging and destination objects.
+- Validation checks object existence, size, SHA-256, MP4 `ftyp` container signature, declared duration bounds, and the declared MP4 content type. Passing validation is persisted as `validated`; failed validation is persisted as `rejected`.
+- Publication is a single PostgreSQL transaction: it locks the upload session and owner status, enforces the six-unexpired-clip cap, inserts the published clip with its own 12-hour expiry, and transitions the upload session to `published`. A second concurrent publication cannot create a duplicate clip.
+- Temporary upload-session expiry only blocks unfinished upload stages. It does not make an already-finalized, validated media asset unpublishable.
+
+This is an integrity and lifecycle proof of concept, not a production media-processing pipeline. The current validation checks the MP4 container signature but does not probe the actual encoded duration, decode every frame, transcode, scan for malicious content, or generate a cover frame automatically. A separately isolated media worker must perform those tasks before production. The HTTP PoC's upload size cap is intentionally small and is not yet a product upload limit.
+
 ## Trust and completion boundary
 
 The browser's ended event is only a completion signal, not proof by itself. The gateway verifies the active cookie-bound lease, records the start time through a separate authenticated play handshake (not HEAD or media preloading), checks the clip is still published/unexpired, and requires at least 90% of the declared duration to have elapsed before consuming the claim. This prevents immediate client-forged completion and ensures HEAD/claim creation alone do not consume a view. It cannot prove human attention or prevent a modified client from waiting and then forging an ended event. The 90% threshold is provisional; playback-rate manipulation and stronger segment-level evidence remain future hardening work. Actual encoded duration must be established by server-side media probing before production.
