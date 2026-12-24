@@ -198,11 +198,11 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         });
         const concurrent = await Promise.all([
           viewOnceRepository.claimClip({
-            viewerId: viewOnceViewerA, clipId: viewOnceClipId, leaseId: randomUUID(),
+            viewerId: viewOnceViewerA, clipId: viewOnceClipId, leaseId: randomUUID(), cookieTokenHash: "aa".repeat(32),
             now: "2026-12-23T12:01:00.000Z", leaseMs: 30_000,
           }),
           secondGateway.claimClip({
-            viewerId: viewOnceViewerA, clipId: viewOnceClipId, leaseId: randomUUID(),
+            viewerId: viewOnceViewerA, clipId: viewOnceClipId, leaseId: randomUUID(), cookieTokenHash: "bb".repeat(32),
             now: "2026-12-23T12:01:00.000Z", leaseMs: 30_000,
           }),
         ]);
@@ -212,15 +212,19 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         assert.ok(await viewOnceRepository.getActiveClaim({
           viewerId: viewOnceViewerA, clipId: viewOnceClipId, now: "2026-12-23T12:01:01.000Z",
         }));
+        assert.ok(await viewOnceRepository.getActiveClaimByCookie({
+          clipId: viewOnceClipId, cookieTokenHash: winningClaim.cookieTokenHash,
+          now: "2026-12-23T12:01:01.000Z",
+        }));
 
         const independentViewerClaim = await secondGateway.claimClip({
-          viewerId: viewOnceViewerB, clipId: viewOnceClipId, leaseId: randomUUID(),
+          viewerId: viewOnceViewerB, clipId: viewOnceClipId, leaseId: randomUUID(), cookieTokenHash: "cc".repeat(32),
           now: "2026-12-23T12:01:00.000Z", leaseMs: 30_000,
         });
         assert.ok(independentViewerClaim);
 
         const ownerCannotClaim = await viewOnceRepository.claimClip({
-          viewerId: viewOnceOwnerId, clipId: viewOnceClipId, leaseId: randomUUID(),
+          viewerId: viewOnceOwnerId, clipId: viewOnceClipId, leaseId: randomUUID(), cookieTokenHash: "dd".repeat(32),
           now: "2026-12-23T12:01:00.000Z",
         });
         assert.equal(ownerCannotClaim, null);
@@ -231,7 +235,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         });
         assert.equal(completed.state, "completed");
         assert.equal(await viewOnceRepository.claimClip({
-          viewerId: viewOnceViewerA, clipId: viewOnceClipId, leaseId: randomUUID(),
+          viewerId: viewOnceViewerA, clipId: viewOnceClipId, leaseId: randomUUID(), cookieTokenHash: "ee".repeat(32),
           now: "2026-12-23T12:01:11.000Z",
         }), null);
 
