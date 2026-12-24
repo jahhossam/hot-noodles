@@ -274,8 +274,8 @@ export class PostgresViewOnceRepository {
   async transitionUploadSession({ sessionId, ownerId, fromState, toState, patch = {}, now }) {
     const transitions = {
       created: ["receiving", "cancelled", "expired", "rejected"],
-      receiving: ["created", "uploaded", "rejected"],
-      uploaded: ["uploaded", "finalizing", "expired", "rejected"],
+      receiving: ["created", "uploaded", "cancelled", "rejected"],
+      uploaded: ["uploaded", "finalizing", "expired", "cancelled", "rejected"],
       finalizing: ["uploaded", "finalized", "rejected"],
       finalized: ["rejected"],
       processed: ["rejected"],
