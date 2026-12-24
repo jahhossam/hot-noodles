@@ -469,3 +469,43 @@ test('mobile: bottom navigation, safe swipe paging, profile return, and viewport
     }
   }
 })
+
+
+test('View Once rail opens the owner manager and an immersive viewer', async ({ page }) => {
+  await signIn(page)
+  const rail = page.getByRole('complementary', { name: 'View Once statuses' })
+  await expect(rail).toBeVisible()
+  await page.getByRole('button', { name: 'Your status. Add or manage clips.' }).click()
+  await expect(page.getByRole('dialog', { name: 'Your View Once' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close status manager' }).click()
+  await page.getByRole('button', { name: 'Maya, 1 unseen clips' }).click()
+  await expect(page.getByRole('dialog', { name: 'View Once viewer' })).toBeVisible()
+  await expect(page.getByText('Maya', { exact: true }).last()).toBeVisible()
+  await page.getByRole('button', { name: 'Close View Once' }).click()
+  await expect(page.getByRole('dialog', { name: 'View Once viewer' })).toHaveCount(0)
+})
+
+test('mobile View Once rail is a fixed, independently scrollable touch region', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-chromium', 'Mobile-only rail touch behavior.')
+  await signIn(page)
+  const rail = page.locator('.hn-view-once-rail')
+  await expect(rail).toBeVisible()
+  const metrics = await rail.evaluate(element => {
+    const style = getComputedStyle(element.querySelector('.hn-view-once-rail-list'))
+    return {
+      position: getComputedStyle(element).position,
+      overflowY: style.overflowY,
+      overscrollBehavior: style.overscrollBehavior,
+      touchAction: style.touchAction,
+      pageSwipeGuard: element.hasAttribute('data-no-page-swipe'),
+    }
+  })
+  expect(metrics).toEqual({
+    position: 'fixed',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    touchAction: 'pan-y',
+    pageSwipeGuard: true,
+  })
+  await expectNoHorizontalOverflow(page)
+})
