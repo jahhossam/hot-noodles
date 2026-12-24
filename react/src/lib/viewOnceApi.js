@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js'
 
-const SUPABASE_AUTH_MODE = import.meta.env.VITE_CREATOR_LIBRARY_SUPABASE_AUTH === 'true'
+const SUPABASE_AUTH_MODE = !import.meta.env.DEV || import.meta.env.VITE_CREATOR_LIBRARY_SUPABASE_AUTH === 'true'
 const DEMO_ACTOR = import.meta.env.VITE_CREATOR_LIBRARY_DEMO_ACTOR || 'member-1'
 
 async function getIdentityHeaders() {
