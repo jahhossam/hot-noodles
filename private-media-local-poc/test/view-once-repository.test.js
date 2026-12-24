@@ -123,6 +123,46 @@ test("private replies are visible only to their sender and the clip owner", asyn
   assert.equal((await repository.listPrivateReplies({ actorId: "stranger", clipId: "clip-a" })).length, 0);
 });
 
+test("upload sessions enforce owner scope and compare-and-set lifecycle transitions", async () => {
+  const repository = await fixture();
+  const session = await repository.createUploadSession({
+    sessionId: "upload-session-a", assetId: "asset-a", ownerId: "owner-a",
+    statusId: "status-a", expectedSize: 1000, expectedSha256: "a".repeat(64),
+    durationMs: 5_000, contentType: "video/mp4",
+    stagingObjectKey: "staging/view-once/upload-session-a",
+    now: T0, expiresAt: plus(60 * 60 * 1000),
+  });
+  assert.equal(session.state, "created");
+  assert.equal(await repository.getUploadSession({ sessionId: session.id, ownerId: "other-owner" }), null);
+
+  const receiving = await repository.transitionUploadSession({
+    sessionId: session.id, ownerId: "owner-a", fromState: "created", toState: "receiving", now: plus(1),
+  });
+  assert.equal(receiving.state, "receiving");
+  assert.equal(await repository.transitionUploadSession({
+    sessionId: session.id, ownerId: "owner-a", fromState: "created", toState: "receiving", now: plus(2),
+  }), null);
+
+  const uploaded = await repository.transitionUploadSession({
+    sessionId: session.id, ownerId: "owner-a", fromState: "receiving", toState: "uploaded",
+    patch: { uploadedSize: 1000, actualSha256: "a".repeat(64) }, now: plus(3),
+  });
+  assert.equal(uploaded.state, "uploaded");
+
+  const finalized = await repository.transitionUploadSession({
+    sessionId: session.id, ownerId: "owner-a", fromState: "uploaded", toState: "finalized",
+    patch: { finalObjectKey: "private/view-once/asset-a.mp4", finalizedAt: plus(4) }, now: plus(4),
+  });
+  assert.equal(finalized.state, "finalized");
+
+  const published = await repository.transitionUploadSession({
+    sessionId: session.id, ownerId: "owner-a", fromState: "finalized", toState: "published",
+    patch: { publishedClipId: "asset-a", publishedAt: plus(5) }, now: plus(5),
+  });
+  assert.equal(published.state, "published");
+  assert.equal((await repository.getUploadSessionByAssetId({ assetId: "asset-a", ownerId: "owner-a" })).state, "published");
+});
+
 test("expired reservations cannot send replies, but completed viewers retain private reply access", async () => {
   const repository = await fixture();
   const expired = await repository.claimClip({
