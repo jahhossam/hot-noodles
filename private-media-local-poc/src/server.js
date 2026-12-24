@@ -680,7 +680,7 @@ async function handle(request, response) {
             throw new HttpError(400, "Uploaded byte count does not match expectedSize.");
           }
           const stagingKey = session.stagingObjectKey || session.stagingKey;
-          const result = await storage.writeStagingObject(stagingKey, bytes, MAX_UPLOAD_BYTES);
+          const result = await storage.writeStagingObject(stagingKey, bytes, MAX_UPLOAD_BYTES, session.contentType || "video/mp4");
           const actualSha256 = sha256(bytes);
           if (result.size !== session.expectedSize || actualSha256 !== session.expectedSha256) {
             await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
@@ -732,7 +732,7 @@ async function handle(request, response) {
         }
         const coverStagingKey = "staging/view-once-covers/" + coverSessionId + "/" + randomUUID() + ".jpg";
         storage.createStagingObject(coverStagingKey);
-        const stored = await storage.writeStagingObject(coverStagingKey, bytes, MAX_COVER_BYTES);
+        const stored = await storage.writeStagingObject(coverStagingKey, bytes, MAX_COVER_BYTES, "image/jpeg");
         if (stored.size !== bytes.length) {
           await Promise.resolve(storage.deleteStagingObject(coverStagingKey)).catch(() => {});
           throw new HttpError(422, "Cover frame byte count mismatch.");
