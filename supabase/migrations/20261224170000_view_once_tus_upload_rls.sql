@@ -23,6 +23,8 @@ AS $function$
     AND EXISTS (
       SELECT 1
       FROM private_media.view_once_upload_sessions AS s
+      JOIN private_media.view_once_statuses AS st
+        ON st.id = s.status_id AND st.owner_id = s.owner_id AND st.state = 'active'
       WHERE s.owner_id = (SELECT auth.uid())
         AND s.staging_object_key = p_name
         AND s.state IN ('created', 'receiving')
