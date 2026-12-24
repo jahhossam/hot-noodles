@@ -36,6 +36,38 @@ export class InMemoryViewOnceRepository {
     });
   }
 
+  async publishUploadSession({ sessionId, ownerId, now }) {
+    return this.#exclusive(() => {
+      const session = this.#uploadSessions.get(sessionId);
+      if (!session || session.ownerId !== ownerId || session.state !== "validated") return null;
+      const status = this.#statuses.get(session.statusId);
+      if (!status || status.ownerId !== ownerId || status.state !== "active") return null;
+      const published = new Date(now).getTime();
+      if (!Number.isFinite(published) || published < Date.parse(status.createdAt)) {
+        throw new Error("A valid View Once publication timestamp is required.");
+      }
+      const active = [...this.#clips.values()].filter(clip =>
+        clip.statusId === session.statusId && clip.state === "published" && Date.parse(clip.expiresAt) > published);
+      if (active.length >= MAX_CLIPS_PER_STATUS) throw new Error("A status can contain at most six unexpired clips.");
+      if (this.#clips.has(session.assetId)) return null;
+      const clip = {
+        id: session.assetId, statusId: session.statusId, ownerId,
+        objectKey: session.finalObjectKey, coverObjectKey: session.coverObjectKey,
+        durationMs: session.durationMs, byteSize: session.uploadedSize,
+        sha256: session.actualSha256, contentType: session.contentType,
+        publishedAt: new Date(published).toISOString(),
+        expiresAt: new Date(published + TWELVE_HOURS_MS).toISOString(),
+        state: "published",
+      };
+      this.#clips.set(clip.id, clip);
+      session.state = "published";
+      session.publishedClipId = clip.id;
+      session.publishedAt = clip.publishedAt;
+      session.updatedAt = clip.publishedAt;
+      return clone(clip);
+    });
+  }
+
   async publishClip({ statusId, ownerId, clipId, objectKey, coverObjectKey = null, durationMs, byteSize = 1, sha256 = null, contentType = "application/octet-stream", publishedAt }) {
     return this.#exclusive(() => {
       const status = this.#statuses.get(statusId);
