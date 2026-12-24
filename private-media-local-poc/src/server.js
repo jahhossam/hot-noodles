@@ -26,6 +26,7 @@ const verifySupabaseAccessToken = SUPABASE_AUTH_MODE
     })
   : null;
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
+const MAX_COVER_BYTES = 512 * 1024;
 const MAX_JSON_BYTES = 8 * 1024;
 const UPLOAD_SESSION_TTL_MS = 30 * 60 * 1000;
 const PLAYBACK_SESSION_IDLE_TTL_MS = 10 * 60 * 1000;
@@ -670,6 +671,41 @@ async function handle(request, response) {
           } else if (session.state === "receiving") session.state = "created";
           throw error;
         }
+      }
+    }
+
+    if (request.method === "POST") {
+      const coverSessionId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/cover$/);
+      if (coverSessionId) {
+        const session = await getOwnedUploadSession(request, coverSessionId);
+        if (session.product !== "view_once") throw new HttpError(404, "View Once upload session not found.");
+        if (session.state !== "uploaded") throw new HttpError(409, "Upload the video before attaching its cover frame.");
+        if (request.headers["content-type"] !== "image/jpeg") throw new HttpError(415, "Cover frame must be JPEG.");
+        const bytes = await readBody(request, MAX_COVER_BYTES);
+        if (bytes.length < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+          throw new HttpError(415, "Cover frame is not a valid JPEG image.");
+        }
+        const coverStagingKey = "staging/view-once-covers/" + coverSessionId + "/" + randomUUID() + ".jpg";
+        storage.createStagingObject(coverStagingKey);
+        const stored = await storage.writeStagingObject(coverStagingKey, bytes, MAX_COVER_BYTES);
+        if (stored.size !== bytes.length) {
+          await Promise.resolve(storage.deleteStagingObject(coverStagingKey)).catch(() => {});
+          throw new HttpError(422, "Cover frame byte count mismatch.");
+        }
+        const updated = await viewOnceRepository.transitionUploadSession({
+          sessionId: coverSessionId, ownerId: session.ownerId,
+          fromState: "uploaded", toState: "uploaded",
+          patch: { coverStagingObjectKey: coverStagingKey },
+          now: viewOnceNow().toISOString(),
+        });
+        if (!updated) {
+          await Promise.resolve(storage.deleteStagingObject(coverStagingKey)).catch(() => {});
+          throw new HttpError(409, "Upload session changed while attaching the cover frame.");
+        }
+        if (session.coverStagingObjectKey || session.coverStagingKey) {
+          await Promise.resolve(storage.deleteStagingObject(session.coverStagingObjectKey || session.coverStagingKey)).catch(() => {});
+        }
+        return sendJson(response, 201, { sessionId: coverSessionId, coverUploaded: true });
       }
     }
 
