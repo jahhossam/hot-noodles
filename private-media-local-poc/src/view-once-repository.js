@@ -304,7 +304,8 @@ export class InMemoryViewOnceRepository {
       const transitions = {
         created: ["receiving", "cancelled", "expired", "rejected"],
         receiving: ["created", "uploaded", "rejected"],
-        uploaded: ["uploaded", "finalized", "expired", "rejected"],
+        uploaded: ["uploaded", "finalizing", "expired", "rejected"],
+        finalizing: ["uploaded", "finalized", "rejected"],
         finalized: ["published", "rejected"],
       };
       if (!session || session.ownerId !== ownerId || session.state !== fromState ||
