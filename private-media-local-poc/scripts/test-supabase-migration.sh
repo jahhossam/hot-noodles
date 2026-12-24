@@ -28,6 +28,8 @@ CREATE POLICY test_existing_public_insert ON storage.objects
   AS PERMISSIVE FOR INSERT TO PUBLIC WITH CHECK (true);
 CREATE POLICY test_existing_public_update ON storage.objects
   AS PERMISSIVE FOR UPDATE TO PUBLIC USING (true) WITH CHECK (true);
+CREATE POLICY test_existing_public_delete ON storage.objects
+  AS PERMISSIVE FOR DELETE TO PUBLIC USING (true);
 SQL
 
 # Apply only the private-media gateway schema chain. Other application migrations
@@ -239,6 +241,15 @@ BEGIN
   END;
 
   BEGIN
+    UPDATE storage.objects SET name = 'public/escaped-video.mp4'
+    WHERE bucket_id = 'private-media'
+      AND name = 'staging/view-once/44444444-4444-4444-8444-444444444444';
+    RAISE EXCEPTION 'staging object path escape unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
     INSERT INTO storage.objects (bucket_id, name, metadata)
     VALUES ('private-media', 'staging/view-once/44444444-4444-4444-8444-444444444444', '{"size":"1024","mimetype":"application/octet-stream"}');
     RAISE EXCEPTION 'non-MP4 TUS metadata unexpectedly succeeded';
@@ -293,6 +304,13 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
   END;
+
+  DELETE FROM storage.objects
+  WHERE bucket_id = 'private-media'
+    AND name = 'staging/view-once/44444444-4444-4444-8444-444444444444';
+  IF FOUND THEN
+    RAISE EXCEPTION 'cancelled TUS object was unexpectedly deletable by its old upload capability';
+  END IF;
 END
 $revocation$;
 RESET ROLE;
