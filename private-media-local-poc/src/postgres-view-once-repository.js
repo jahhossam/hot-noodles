@@ -279,39 +279,42 @@ export class PostgresViewOnceRepository {
     return claimFromRow(result.rows[0]);
   }
 
-  async getActiveClaimByCookie({ clipId, cookieTokenHash, now, startPlayback = false }) {
+  async getActiveClaimByCookie({ clipId, cookieTokenHash, now }) {
+    if (!/^[a-f0-9]{64}$/i.test(cookieTokenHash || "")) return null;
+    const result = await this.#transaction(client => client.query(
+      `SELECT claim.viewer_id, claim.clip_id, claim.state, claim.lease_id,
+              claim.cookie_token_hash, claim.claimed_at, claim.playback_started_at,
+              claim.lease_expires_at, claim.completed_at, claim.released_at, clip.owner_id
+       FROM private_media.view_once_claims claim
+       JOIN private_media.view_once_clips clip ON clip.clip_id = claim.clip_id
+       JOIN private_media.view_once_statuses status ON status.id = clip.status_id
+       WHERE claim.clip_id = $1 AND claim.cookie_token_hash = $2
+         AND claim.state = 'reserved' AND claim.lease_expires_at > $3
+         AND clip.state = 'published' AND clip.expires_at > $3
+         AND status.state = 'active'`,
+      [clipId, Buffer.from(cookieTokenHash, "hex"), now],
+    ));
+    return claimFromRow(result.rows[0]);
+  }
+
+  async startPlaybackByCookie({ clipId, cookieTokenHash, now }) {
     if (!/^[a-f0-9]{64}$/i.test(cookieTokenHash || "")) return null;
     return this.#transaction(async client => {
-      const values = [clipId, Buffer.from(cookieTokenHash, "hex"), now];
-      const result = startPlayback
-        ? await client.query(
-          `UPDATE private_media.view_once_claims claim
-           SET playback_started_at = COALESCE(claim.playback_started_at, $3)
-           FROM private_media.view_once_clips clip
-           JOIN private_media.view_once_statuses status ON status.id = clip.status_id
-           WHERE claim.clip_id = $1 AND claim.cookie_token_hash = $2
-             AND claim.state = 'reserved' AND claim.lease_expires_at > $3
-             AND clip.clip_id = claim.clip_id AND clip.state = 'published'
-             AND clip.expires_at > $3 AND status.state = 'active'
-           RETURNING claim.viewer_id, claim.clip_id, claim.state, claim.lease_id,
-                     claim.cookie_token_hash, claim.claimed_at, claim.playback_started_at,
-                     claim.lease_expires_at, claim.completed_at, claim.released_at,
-                     clip.owner_id`,
-          values,
-        )
-        : await client.query(
-          `SELECT claim.viewer_id, claim.clip_id, claim.state, claim.lease_id,
-                  claim.cookie_token_hash, claim.claimed_at, claim.playback_started_at,
-                  claim.lease_expires_at, claim.completed_at, claim.released_at, clip.owner_id
-           FROM private_media.view_once_claims claim
-           JOIN private_media.view_once_clips clip ON clip.clip_id = claim.clip_id
-           JOIN private_media.view_once_statuses status ON status.id = clip.status_id
-           WHERE claim.clip_id = $1 AND claim.cookie_token_hash = $2
-             AND claim.state = 'reserved' AND claim.lease_expires_at > $3
-             AND clip.state = 'published' AND clip.expires_at > $3
-             AND status.state = 'active'`,
-          values,
-        );
+      const result = await client.query(
+        `UPDATE private_media.view_once_claims claim
+         SET playback_started_at = COALESCE(claim.playback_started_at, $3)
+         FROM private_media.view_once_clips clip
+         JOIN private_media.view_once_statuses status ON status.id = clip.status_id
+         WHERE claim.clip_id = $1 AND claim.cookie_token_hash = $2
+           AND claim.state = 'reserved' AND claim.lease_expires_at > $3
+           AND clip.clip_id = claim.clip_id AND clip.state = 'published'
+           AND clip.expires_at > $3 AND status.state = 'active'
+         RETURNING claim.viewer_id, claim.clip_id, claim.state, claim.lease_id,
+                   claim.cookie_token_hash, claim.claimed_at, claim.playback_started_at,
+                   claim.lease_expires_at, claim.completed_at, claim.released_at,
+                   clip.owner_id`,
+        [clipId, Buffer.from(cookieTokenHash, "hex"), now],
+      );
       return claimFromRow(result.rows[0]);
     });
   }
