@@ -77,6 +77,36 @@ if (postgresTestCreatorId) {
     throw new Error("PRIVATE_MEDIA_TEST_MEMBER_ID must be a UUID in the local Auth test environment.");
   }
   identities.add(testMemberId);
+  const testSecondViewerId = process.env.PRIVATE_MEDIA_TEST_SECOND_VIEWER_ID || null;
+  if (testSecondViewerId) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(testSecondViewerId)) {
+      throw new Error("PRIVATE_MEDIA_TEST_SECOND_VIEWER_ID must be a UUID in the local Auth test environment.");
+    }
+    identities.add(testSecondViewerId);
+  }
+  const testClipId = process.env.PRIVATE_MEDIA_TEST_CLIP_ID || null;
+  const testStatusId = process.env.PRIVATE_MEDIA_TEST_STATUS_ID || null;
+  if (testClipId || testStatusId) {
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!testClipId || !uuidPattern.test(testClipId) || !testStatusId || !uuidPattern.test(testStatusId)) {
+      throw new Error("PostgreSQL View Once test clip and status IDs must both be UUIDs.");
+    }
+    const testViewOnceAsset = assets.find((asset) => asset.product === "view_once");
+    const testMediaSeed = storageSeed.find((item) => item.key === "fixture/view-once/clip-a");
+    if (!testViewOnceAsset || !testMediaSeed) throw new Error("PostgreSQL View Once test media fixture is unavailable.");
+    const publishedAt = new Date(Date.now() - 60_000);
+    testViewOnceAsset.id = testClipId;
+    testViewOnceAsset.ownerId = postgresTestCreatorId;
+    testViewOnceAsset.statusId = testStatusId;
+    testViewOnceAsset.publishedAt = publishedAt;
+    testViewOnceAsset.expiresAt = new Date(publishedAt.getTime() + 12 * 60 * 60 * 1000);
+    testViewOnceAsset.lifecycleState = "published";
+    testViewOnceAsset.durationMs = 5000;
+    testViewOnceAsset.durationSeconds = 5;
+    testViewOnceAsset.byteSize = testMediaSeed.bytes.length;
+    testViewOnceAsset.sha256 = createHash("sha256").update(testMediaSeed.bytes).digest("hex");
+    testViewOnceAsset.contentType = "application/octet-stream";
+  }
   const testAsset = assets.find((asset) => asset.id === "library-video-a");
   const testCatalogueEntry = creatorLibraryCatalogue.get("library-video-a");
   if (!testAsset || !testCatalogueEntry) throw new Error("PostgreSQL smoke-test media fixture is unavailable.");
