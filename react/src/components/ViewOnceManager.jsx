@@ -28,6 +28,8 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
   const [success, setSuccess] = useState('')
   const videoRef = useRef(null)
   const fileInputRef = useRef(null)
+  const uploadAbortRef = useRef(null)
+  const activeUploadSessionRef = useRef(null)
   const clips = status?.clips || []
 
   useEffect(() => {
@@ -134,6 +136,8 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
     setBusy(true)
     setError('')
     setSuccess('')
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
     try {
       setStep('Preparing secure upload')
       const bytes = await file.arrayBuffer()
@@ -149,12 +153,13 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
         })
         setPendingUpload(session)
       }
+      activeUploadSessionRef.current = session.sessionId
 
       if (!session.uploaded) {
         setStep('Uploading private video')
         await viewOnceApi.uploadTus(session, file, uploaded => {
           setUploadProgress(Math.min(100, Math.round((uploaded / file.size) * 100)))
-        })
+        }, controller.signal)
         setStep('Verifying upload and checksum')
         await viewOnceApi.completeUpload(session.sessionId)
         viewOnceApi.clearTusResume(session.sessionId)
@@ -180,10 +185,32 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
       void onRefresh?.()
       window.setTimeout(() => onClose?.(), 700)
     } catch (uploadError) {
-      setError(uploadError.message || 'The clip could not be published.')
+      if (controller.signal.aborted) {
+        setError('')
+        setSuccess('Upload cancelled. No clip was published.')
+      } else {
+        setError(uploadError.message || 'The clip could not be published.')
+      }
     } finally {
+      uploadAbortRef.current = null
+      activeUploadSessionRef.current = null
       setBusy(false)
       setStep('')
+    }
+  }
+
+  async function cancelCurrentUpload() {
+    const sessionId = activeUploadSessionRef.current
+    if (!sessionId) return
+    uploadAbortRef.current?.abort()
+    try {
+      await viewOnceApi.cancelUpload(sessionId)
+      setPendingUpload(null)
+      setUploadProgress(0)
+      setError('')
+      setSuccess('Upload cancelled. No clip was published.')
+    } catch (cancelError) {
+      setError(cancelError.message || 'The upload could not be cancelled.')
     }
   }
 
@@ -263,6 +290,7 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
           {busy && step.toLowerCase().includes('uploading private video') && <div className="hn-view-once-upload-progress" role="status" aria-live="polite">
             <progress max="100" value={uploadProgress} />
             <small>{uploadProgress}% uploaded</small>
+            <button type="button" className="button button-light" onClick={cancelCurrentUpload}>Cancel upload</button>
           </div>}
           {file && <div className="hn-view-once-manager-actions">
             <button type="button" className="button button-light" disabled={busy} onClick={() => {
