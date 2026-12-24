@@ -40,8 +40,9 @@ async function harness(overrides = {}) {
     },
   };
   const storage = {
-    async downloadToFile(key, target) {
+    async downloadToFile(key, target, options = {}) {
       calls.downloads.push(key);
+      calls.signals.push(options.signal);
       await writeFile(target, source, { mode: 0o600 });
     },
     async putFileIdempotent(args) { calls.uploads.push(args); },
