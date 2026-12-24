@@ -256,7 +256,7 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
             ref={videoRef}
             src={'/media/view-once/' + encodeURIComponent(clip.clipId)}
             playsInline
-            preload="metadata"
+            preload="none"
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
             onTimeUpdate={event => {
