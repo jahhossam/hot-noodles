@@ -649,6 +649,10 @@ async function handle(request, response) {
         process.env.STORAGE_ADAPTER === "supabase" && !SUPABASE_AUTH_TEST_STUB
         ? resolveSupabaseTusEndpoint() : null;
       const useTus = Boolean(tusEndpoint);
+      const bucketName = process.env.SUPABASE_STORAGE_BUCKET || "private-media";
+      if (useTus && bucketName !== "private-media") {
+        throw new HttpError(503, "View Once TUS uploads require the private-media bucket policy.");
+      }
       const maximumUploadBytes = useTus ? MAX_VIEW_ONCE_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
       if (!Number.isSafeInteger(input.expectedSize) || input.expectedSize < 1 ||
           input.expectedSize > maximumUploadBytes) {
@@ -707,7 +711,7 @@ async function handle(request, response) {
           sessionId, state: session.state,
           uploadMethod: useTus ? "TUS" : "PUT",
           tusEndpoint,
-          bucketName: process.env.SUPABASE_STORAGE_BUCKET || "private-media",
+          bucketName,
           objectName: stagingKey,
           completePath: "/api/uploads/" + sessionId + "/complete",
           uploadPath: "/api/uploads/" + sessionId,
