@@ -1287,6 +1287,21 @@ async function handle(request, response) {
         });
       }
 
+      const replyClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/replies$/);
+      if (replyClipId) {
+        const actor = resolveActor(request);
+        const body = await readJson(request);
+        const reply = await viewOnceRepository.sendPrivateReply({
+          clipId: replyClipId,
+          senderId: actor,
+          replyId: randomUUID(),
+          text: body.text,
+          now: viewOnceNow().toISOString(),
+        });
+        if (!reply) throw new HttpError(403, "A live or completed View Once claim is required to reply.");
+        return sendJson(response, 201, { reply });
+      }
+
       const completeClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/complete$/);
       if (completeClipId) {
         const actor = resolveActor(request);
@@ -1309,6 +1324,26 @@ async function handle(request, response) {
           state: completed.state, completedAt: completed.completedAt,
           minimumElapsedPlaybackRatio: 0.9,
         }, { "Set-Cookie": clearViewOnceCookies(completeClipId) });
+      }
+    }
+
+    if (request.method === "GET") {
+      const repliesClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/replies$/);
+      if (repliesClipId) {
+        const actor = resolveActor(request);
+        const clip = await viewOnceRepository.getClip(repliesClipId);
+        if (!clip) throw new HttpError(404, "View Once clip not found.");
+        const claim = await viewOnceRepository.getClaim({ viewerId: actor, clipId: repliesClipId });
+        const now = viewOnceNow().getTime();
+        const hasViewerAccess = claim && (
+          claim.state === "completed" ||
+          (claim.state === "reserved" && Date.parse(claim.leaseExpiresAt) > now)
+        );
+        if (actor !== clip.ownerId && !hasViewerAccess) {
+          throw new HttpError(403, "Only the clip owner and its viewer can read private replies.");
+        }
+        const replies = await viewOnceRepository.listPrivateReplies({ actorId: actor, clipId: repliesClipId });
+        return sendJson(response, 200, { replies });
       }
     }
 
