@@ -1435,7 +1435,7 @@ async function handle(request, response) {
           try {
             promoted = await storage.promoteStagingObject(stagingKey, finalKey, session.expectedSize);
             if (coverStagingKey) {
-              const coverMetadata = await storage.getMetadata(coverStagingKey);
+              const coverMetadata = await storage.getStagingMetadata(coverStagingKey);
               if (!coverMetadata || !Number.isSafeInteger(coverMetadata.size) || coverMetadata.size < 3 ||
                   coverMetadata.size > MAX_COVER_BYTES) {
                 throw new HttpError(422, "Stored cover frame failed its size check.");
