@@ -52,19 +52,31 @@ export class SupabaseStorageAdapter {
   async promoteStagingObject(sourceKey, destinationKey, expectedSize) {
     encodeObjectPath(sourceKey);
     encodeObjectPath(destinationKey);
-    const response = await this.#fetch(this.#base + "/move", {
-      method: "POST",
-      headers: this.#headers({ "Content-Type": "application/json" }),
-      body: JSON.stringify({
-        bucketId: this.#bucket,
-        sourceKey,
-        destinationKey,
-      }),
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      throw new Error("Supabase Storage promotion failed (" + response.status + "): " + (await response.text()).slice(0, 500));
+    let response = null;
+    let transportError = null;
+    try {
+      response = await this.#fetch(this.#base + "/move", {
+        method: "POST",
+        headers: this.#headers({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          bucketId: this.#bucket,
+          sourceKey,
+          destinationKey,
+        }),
+        cache: "no-store",
+      });
+    } catch (error) {
+      transportError = error;
     }
+
+    if (transportError || !response?.ok) {
+      const detail = response ? await response.text().catch(() => "") : transportError?.message || "network failure";
+      const existing = await this.getObjectMetadata(destinationKey).catch(() => null);
+      if (existing && existing.size === expectedSize) return existing;
+      throw new Error("Supabase Storage promotion failed" +
+        (response ? " (" + response.status + ")" : "") + ": " + detail.slice(0, 500));
+    }
+
     const metadata = await this.getObjectMetadata(destinationKey);
     if (!metadata || metadata.size !== expectedSize) {
       await this.deleteObject(destinationKey).catch(() => {});
