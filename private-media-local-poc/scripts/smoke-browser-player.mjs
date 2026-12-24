@@ -107,7 +107,53 @@ try {
   }
   const statusText = await page.locator("#status").textContent();
   assert.match(statusText, /HttpOnly cookie/);
-  console.log(JSON.stringify({ result: "PASS", browser: "Google Chrome (Chromium engine)", viewport: "390x844", media: initial, cookie: { httpOnly: playbackCookie.httpOnly, sameSite: playbackCookie.sameSite, path: playbackCookie.path }, mediaRequests, mediaResponses: mediaResponses.map(({status,headers}) => ({status,contentType:headers["content-type"],cacheControl:headers["cache-control"]})) }, null, 2));
+
+  const viewOnceClaim = await page.evaluate(async () => {
+    const response = await fetch("/api/view-once/clip-a/claim", {
+      method: "POST", headers: { "X-Demo-User": "member-1" },
+    });
+    return { status: response.status, body: await response.json() };
+  });
+  assert.equal(viewOnceClaim.status, 201, "View Once claim should issue scoped cookies");
+  const viewOnceCookies = await context.cookies();
+  const apiViewOnceCookie = viewOnceCookies.find(cookie => cookie.name === "hn_view_once_api");
+  const mediaViewOnceCookie = viewOnceCookies.find(cookie => cookie.name === "hn_view_once_media");
+  assert.ok(apiViewOnceCookie, "Expected browser to store the API-scoped View Once cookie");
+  assert.ok(mediaViewOnceCookie, "Expected browser to store the media-scoped View Once cookie");
+  assert.equal(apiViewOnceCookie.httpOnly, true);
+  assert.equal(mediaViewOnceCookie.httpOnly, true);
+  assert.equal(apiViewOnceCookie.path, "/api/view-once/clip-a");
+  assert.equal(mediaViewOnceCookie.path, "/media/view-once/clip-a");
+
+  const viewOnceStart = await page.evaluate(async () => {
+    const response = await fetch("/api/view-once/clip-a/start", {
+      method: "POST", headers: { "X-Demo-User": "member-1" },
+    });
+    return { status: response.status, body: await response.json() };
+  });
+  assert.equal(viewOnceStart.status, 200, "API-scoped cookie must be sent to the play-start route");
+
+  const viewOnceRange = await page.evaluate(async () => {
+    const response = await fetch("/media/view-once/clip-a", { headers: { Range: "bytes=0-15" } });
+    return { status: response.status, bytes: (await response.arrayBuffer()).byteLength };
+  });
+  assert.equal(viewOnceRange.status, 206, "Media-scoped cookie must authorize byte-range delivery");
+  assert.equal(viewOnceRange.bytes, 16);
+  const viewOnceJsCookie = await page.evaluate(() => document.cookie);
+  assert.equal(viewOnceJsCookie.includes("hn_view_once_api"), false);
+  assert.equal(viewOnceJsCookie.includes("hn_view_once_media"), false);
+
+  const viewOnceRelease = await page.evaluate(async leaseId => {
+    const response = await fetch("/api/view-once/clip-a/claim?leaseId=" + encodeURIComponent(leaseId), {
+      method: "DELETE", headers: { "X-Demo-User": "member-1" },
+    });
+    return response.status;
+  }, viewOnceClaim.body.claimId);
+  assert.equal(viewOnceRelease, 200);
+  const remainingViewOnceCookies = await context.cookies();
+  assert.equal(remainingViewOnceCookies.some(cookie => cookie.name.startsWith("hn_view_once_")), false);
+
+  console.log(JSON.stringify({ result: "PASS", browser: "Google Chrome (Chromium engine)", viewport: "390x844", media: initial, cookie: { httpOnly: playbackCookie.httpOnly, sameSite: playbackCookie.sameSite, path: playbackCookie.path }, viewOnceCookies: { apiPath: apiViewOnceCookie.path, mediaPath: mediaViewOnceCookie.path, bothHttpOnly: apiViewOnceCookie.httpOnly && mediaViewOnceCookie.httpOnly }, viewOnceRange: viewOnceRange.status, mediaRequests, mediaResponses: mediaResponses.map(({status,headers}) => ({status,contentType:headers["content-type"],cacheControl:headers["cache-control"]})) }, null, 2));
   await context.close();
 } catch (error) {
   console.error(error);
