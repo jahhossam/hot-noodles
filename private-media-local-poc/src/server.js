@@ -1273,7 +1273,7 @@ async function handle(request, response) {
       const startClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/start$/);
       if (startClipId) {
         const actor = resolveActor(request);
-        const cookieToken = readViewOnceCookie(request, VIEW_ONCE_MEDIA_COOKIE_NAME);
+        const cookieToken = readViewOnceCookie(request, VIEW_ONCE_API_COOKIE_NAME);
         if (!cookieToken) throw new HttpError(401, "A scoped View Once playback cookie is required.");
         const started = await viewOnceRepository.startPlaybackByCookie({
           clipId: startClipId, cookieTokenHash: hashPlaybackToken(cookieToken),
@@ -1290,7 +1290,7 @@ async function handle(request, response) {
       const completeClipId = matchPath(url.pathname, /^\/api\/view-once\/([^/]+)\/complete$/);
       if (completeClipId) {
         const actor = resolveActor(request);
-        const cookieToken = readViewOnceCookie(request);
+        const cookieToken = readViewOnceCookie(request, VIEW_ONCE_API_COOKIE_NAME);
         if (!cookieToken) throw new HttpError(401, "A scoped View Once playback cookie is required.");
         const cookieTokenHash = hashPlaybackToken(cookieToken);
         const activeClaim = await viewOnceRepository.getActiveClaimByCookie({
@@ -1386,7 +1386,7 @@ async function handle(request, response) {
         if (!asset) throw new HttpError(404, "Media not found.");
         refreshAssetLifecycle(asset);
         ensureAssetNotPublished(asset);
-        const cookieToken = readViewOnceCookie(request);
+        const cookieToken = readViewOnceCookie(request, VIEW_ONCE_MEDIA_COOKIE_NAME);
         if (!cookieToken) throw new HttpError(401, "A scoped View Once playback cookie is required.");
         const activeClaim = await viewOnceRepository.getActiveClaimByCookie({
           clipId: asset.id, cookieTokenHash: hashPlaybackToken(cookieToken),
