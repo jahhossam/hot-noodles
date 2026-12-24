@@ -811,6 +811,84 @@ async function handle(request, response) {
     }
 
     if (request.method === "POST") {
+      const completeSessionId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/complete$/);
+      if (completeSessionId) {
+        let session = await getOwnedUploadSession(request, completeSessionId);
+        if (session.product !== "view_once") throw new HttpError(404, "View Once upload session not found.");
+        if (["uploaded", "finalizing", "finalized", "processed", "validated", "published"].includes(session.state)) {
+          return sendJson(response, 200, {
+            sessionId: session.id, state: session.state,
+            uploadedSize: session.uploadedSize, checksumMatches: true,
+          });
+        }
+        if (!["created", "receiving"].includes(session.state)) {
+          throw new HttpError(409, "This upload session cannot be completed.");
+        }
+        if (session.state === "created") {
+          const reserved = await viewOnceRepository.transitionUploadSession({
+            sessionId: session.id, ownerId: session.ownerId,
+            fromState: "created", toState: "receiving",
+            now: viewOnceNow().toISOString(),
+          });
+          if (!reserved) throw new HttpError(409, "This upload session is already being finalized.");
+          session = reserved;
+        }
+
+        const stagingKey = session.stagingObjectKey || session.stagingKey;
+        const metadata = await storage.getStagingMetadata(stagingKey);
+        if (!metadata) {
+          await viewOnceRepository.transitionUploadSession({
+            sessionId: session.id, ownerId: session.ownerId,
+            fromState: "receiving", toState: "created",
+            now: viewOnceNow().toISOString(),
+          }).catch(() => {});
+          throw new HttpError(409, "The resumable upload is not complete yet.");
+        }
+        if (!Number.isSafeInteger(metadata.size) || metadata.size !== session.expectedSize ||
+            metadata.size > MAX_VIEW_ONCE_UPLOAD_BYTES) {
+          await viewOnceRepository.transitionUploadSession({
+            sessionId: session.id, ownerId: session.ownerId,
+            fromState: "receiving", toState: "rejected",
+            now: viewOnceNow().toISOString(),
+          });
+          await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
+          throw new HttpError(422, "Completed upload size does not match the reserved session.");
+        }
+
+        const facts = await storage.hashStagingObject(stagingKey, MAX_VIEW_ONCE_UPLOAD_BYTES);
+        if (facts.size !== session.expectedSize || facts.sha256 !== session.expectedSha256) {
+          await viewOnceRepository.transitionUploadSession({
+            sessionId: session.id, ownerId: session.ownerId,
+            fromState: "receiving", toState: "rejected",
+            now: viewOnceNow().toISOString(),
+          });
+          await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
+          throw new HttpError(422, "Completed upload checksum mismatch; staging data was discarded.");
+        }
+        const uploaded = await viewOnceRepository.transitionUploadSession({
+          sessionId: session.id, ownerId: session.ownerId,
+          fromState: "receiving", toState: "uploaded",
+          patch: { uploadedSize: facts.size, actualSha256: facts.sha256 },
+          now: viewOnceNow().toISOString(),
+        });
+        if (!uploaded) {
+          const current = await getOwnedUploadSession(request, session.id);
+          if (current?.state === "uploaded") {
+            return sendJson(response, 200, {
+              sessionId: session.id, state: "uploaded",
+              uploadedSize: current.uploadedSize, checksumMatches: true,
+            });
+          }
+          throw new HttpError(409, "Upload session changed while verifying the completed TUS upload.");
+        }
+        return sendJson(response, 200, {
+          sessionId: session.id, state: "uploaded",
+          uploadedSize: facts.size, checksumMatches: true,
+        });
+      }
+    }
+
+    if (request.method === "POST") {
       const coverSessionId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/cover$/);
       if (coverSessionId) {
         const session = await getOwnedUploadSession(request, coverSessionId);
