@@ -275,6 +275,24 @@ export class PostgresViewOnceRepository {
     });
   }
 
+  async reclaimStaleFinalizingUploadSession({ sessionId, ownerId, now, staleAfterMs = 120_000 }) {
+    const instant = new Date(now);
+    if (!Number.isFinite(instant.getTime()) || !Number.isInteger(staleAfterMs) || staleAfterMs < 30_000) {
+      throw new Error("A valid timestamp and bounded finalization lease are required.");
+    }
+    return this.#transaction(async client => {
+      const result = await client.query(
+        `UPDATE private_media.view_once_upload_sessions
+         SET updated_at = $3
+         WHERE id = $1 AND owner_id = $2 AND state = 'finalizing'
+           AND updated_at <= $3::timestamptz - ($4 * interval '1 millisecond')
+         RETURNING *`,
+        [sessionId, ownerId, instant.toISOString(), staleAfterMs],
+      );
+      return uploadSessionFromRow(result.rows[0]);
+    });
+  }
+
   async publishUploadSession({ sessionId, ownerId, now }) {
     const published = new Date(now);
     if (!Number.isFinite(published.getTime())) throw new Error("A valid publication timestamp is required.");
