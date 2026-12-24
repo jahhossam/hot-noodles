@@ -161,6 +161,9 @@ export class PostgresViewOnceRepository {
     durationMs, contentType = "video/mp4", stagingObjectKey, now, expiresAt,
   }) {
     validateObjectKey(stagingObjectKey);
+    if (!stagingObjectKey.startsWith("staging/view-once/")) {
+      throw new Error("View Once upload staging keys must use the dedicated staging prefix.");
+    }
     const created = new Date(now);
     const expires = new Date(expiresAt);
     if (!sessionId || !assetId || !ownerId || !statusId ||
@@ -236,7 +239,15 @@ export class PostgresViewOnceRepository {
       throw new Error("Upload session patch contains an unsupported field.");
     }
     for (const [key, value] of entries) {
-      if (key.endsWith("ObjectKey") && value !== null) validateObjectKey(value);
+      if (key.endsWith("ObjectKey") && value !== null) {
+        validateObjectKey(value);
+        const prefix = key === "coverStagingObjectKey" ? "staging/view-once-covers/"
+          : key === "finalObjectKey" ? "private/view-once/"
+          : key === "coverObjectKey" ? "private/view-once-covers/" : null;
+        if (prefix && !value.startsWith(prefix)) {
+          throw new Error("Upload session object key does not use its dedicated private prefix.");
+        }
+      }
     }
     const instant = new Date(now);
     if (!Number.isFinite(instant.getTime())) throw new Error("A valid upload session timestamp is required.");
