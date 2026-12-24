@@ -38,7 +38,7 @@ test("typed staging upload and ambiguous Storage move recover from the destinati
     if (method === "GET") {
       const object = objects.get(key);
       if (!object) return new Response("", { status: 404 });
-      const match = /bytes=(\\d+)-(\\d+)/.exec(options.headers.Range || "");
+      const match = /bytes=(\d+)-(\d+)/.exec(options.headers.Range || "");
       if (!match) return new Response(object.bytes, { status: 200 });
       const start = Number(match[1]);
       const end = Number(match[2]);
