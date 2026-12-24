@@ -127,7 +127,9 @@ export class SupabaseStorageAdapter {
       cache: "no-store",
     });
     if (!response.ok && response.status !== 404) {
-      throw new Error("Supabase Storage delete failed (" + response.status + ").");
+      const detail = await response.text().catch(() => "");
+      if (response.status === 400 && /object not found|not found/i.test(detail)) return;
+      throw new Error("Supabase Storage delete failed (" + response.status + "): " + detail.slice(0, 300));
     }
   }
 
