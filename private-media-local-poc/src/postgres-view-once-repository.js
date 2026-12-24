@@ -371,7 +371,7 @@ export class PostgresViewOnceRepository {
            AND clip.clip_id = claim.clip_id AND clip.state = 'published'
            AND clip.expires_at > $3 AND status.state = 'active'
            AND $3 >= claim.playback_started_at +
-             (clip.duration_ms * 0.9 * interval '1 millisecond')
+             ((clip.duration_ms::double precision * 0.9) * interval '1 millisecond')
          RETURNING claim.viewer_id, claim.clip_id, claim.state, claim.lease_id,
                    claim.cookie_token_hash, claim.claimed_at, claim.playback_started_at,
                    claim.lease_expires_at, claim.completed_at, claim.released_at`,
