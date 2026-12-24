@@ -54,7 +54,7 @@ export function createSupabaseViewOnceStorage({
   }
 
   async function request(operation, key, init = {}) {
-    const jwt = await tokenProvider({ operation, objectKey: key, expiresInSeconds: 60 });
+    const jwt = await tokenProvider({ operation, bucketId, objectKey: key, expiresInSeconds: 60 });
     if (typeof jwt !== "string" || jwt.split(".").length !== 3) {
       throw Object.assign(new Error("Scoped Storage token provider returned an invalid JWT."), { code: "storage_token_invalid" });
     }
