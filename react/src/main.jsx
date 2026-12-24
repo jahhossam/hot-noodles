@@ -9,6 +9,7 @@ import './feed.css'
 import './profiles.css'
 import './surfaces.css'
 import './theme.css'
+import './view-once.css'
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
