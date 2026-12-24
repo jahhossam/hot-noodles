@@ -188,7 +188,7 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
       setPendingUpload(null)
       setSuccess('Your clip is safely uploaded and queued for processing. It will appear only after processing and approval are complete.')
       void onRefresh?.()
-      window.setTimeout(() => onClose?.(), 700)
+      window.setTimeout(() => onClose?.(), 1800)
     } catch (uploadError) {
       if (controller.signal.aborted) {
         setError('')
