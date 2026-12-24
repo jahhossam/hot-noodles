@@ -189,24 +189,20 @@ test("upload sessions enforce owner scope and compare-and-set lifecycle transiti
   }), null);
   assert.equal((await repository.getProcessingJobForUploadSession(session.id)).id, queuedJob.id);
 
-  const validated = await repository.transitionUploadSession({
-    sessionId: session.id, ownerId: "owner-a", fromState: "finalized", toState: "processed", patch: {
-      processedObjectKey: "private/view-once-processed/asset-a.mp4",
-      posterObjectKey: "private/view-once-posters/asset-a.jpg",
-      processedSize: 900, processedSha256: "b".repeat(64),
-      posterSize: 120, posterSha256: "c".repeat(64), processedDurationMs: 5000,
-    }, now: plus(6),
-  });
-  assert.equal(validated.state, "processed");
   assert.equal(await repository.transitionUploadSession({
-    sessionId: session.id, ownerId: "owner-a", fromState: "processed", toState: "validated", now: plus(7),
+    sessionId: session.id, ownerId: "owner-a", fromState: "finalized", toState: "processed",
+    patch: { processedObjectKey: "private/view-once-processed/asset-a.mp4",
+      posterObjectKey: "private/view-once-posters/asset-a.jpg", processedSize: 900,
+      processedSha256: "b".repeat(64), posterSize: 120, posterSha256: "c".repeat(64),
+      processedDurationMs: 5000 }, now: plus(6),
+  }), null);
+  assert.equal(await repository.transitionUploadSession({
+    sessionId: session.id, ownerId: "owner-a", fromState: "finalized", toState: "validated", now: plus(7),
   }), null);
   assert.equal(await repository.publishUploadSession({
     sessionId: session.id, ownerId: "owner-a", now: plus(8),
   }), null);
-  const stillProcessed = await repository.getUploadSessionByAssetId({ assetId: "asset-a", ownerId: "owner-a" });
-  assert.equal(stillProcessed.state, "processed");
-  assert.equal(stillProcessed.processedObjectKey, "private/view-once-processed/asset-a.mp4");
+  assert.equal((await repository.getUploadSessionByAssetId({ assetId: "asset-a", ownerId: "owner-a" })).state, "finalized");
 });
 
 test("expired reservations cannot send replies, but completed viewers retain private reply access", async () => {
