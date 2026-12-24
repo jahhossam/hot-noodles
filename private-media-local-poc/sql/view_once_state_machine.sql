@@ -108,9 +108,6 @@ CREATE POLICY view_once_replies_gateway_select
   ON private_media.view_once_replies FOR SELECT TO private_media_gateway USING (true);
 CREATE POLICY view_once_replies_gateway_insert
   ON private_media.view_once_replies FOR INSERT TO private_media_gateway WITH CHECK (true);
-CREATE POLICY view_once_replies_gateway_update
-  ON private_media.view_once_replies FOR UPDATE TO private_media_gateway USING (true) WITH CHECK (true);
-
 REVOKE ALL ON TABLE
   private_media.view_once_statuses,
   private_media.view_once_clips,
@@ -120,6 +117,6 @@ FROM PUBLIC, anon, authenticated, service_role, private_media_gateway;
 GRANT SELECT, INSERT, UPDATE ON TABLE
   private_media.view_once_statuses,
   private_media.view_once_clips,
-  private_media.view_once_claims,
-  private_media.view_once_replies
+  private_media.view_once_claims
 TO private_media_gateway;
+GRANT SELECT, INSERT ON TABLE private_media.view_once_replies TO private_media_gateway;
