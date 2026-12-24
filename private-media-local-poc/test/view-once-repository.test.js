@@ -112,7 +112,7 @@ test("owner cannot consume own status and expired or removed clips cannot be cla
 
 test("private replies are visible only to their sender and the clip owner", async () => {
   const repository = await fixture();
-  const claim = await repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease", now: T0 });
+  const claim = await repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease", cookieTokenHash: "c".repeat(64), now: T0 });
   assert.ok(claim);
   assert.ok(await repository.sendPrivateReply({
     clipId: "clip-a", senderId: "viewer-a", replyId: "reply-a", text: "Nice moment", now: T0,
