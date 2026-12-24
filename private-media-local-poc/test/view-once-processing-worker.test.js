@@ -34,7 +34,7 @@ async function harness(overrides = {}) {
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
       };
     },
-    async completeValidatedJob(args) {
+    async completeProcessingJob(args) {
       calls.complete.push(args);
       return overrides.completeFalse ? null : { state: "validated" };
     },

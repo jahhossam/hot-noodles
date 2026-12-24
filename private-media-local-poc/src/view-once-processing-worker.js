@@ -46,7 +46,7 @@ function normalizedErrorCode(error) {
 /**
  * Orchestrates one durable job. Adapters are intentionally injected:
  * - repository.loadProcessingInput() reloads authoritative DB metadata.
- * - repository.completeValidatedJob() must atomically fence the lease, persist
+ * - repository.completeProcessingJob() must atomically fence the lease, persist
  *   rendition metadata, set the session to validated, and complete the job.
  * - storage methods must stream and enforce exact-object authorization.
  * This module does not create an HTTP endpoint or start itself on import.
@@ -161,7 +161,7 @@ export function createViewOnceProcessingWorker({
       if (!Number.isInteger(durationMs) || durationMs < 1 || durationMs > 10_000) {
         throw workerError("worker_processed_duration_invalid");
       }
-      const completed = await repository.completeValidatedJob({
+      const completed = await repository.completeProcessingJob({
         jobId: job.id, leaseToken: job.lease_token,
         uploadSessionId: input.sessionId,
         rendition: { objectKey: renditionKey, ...rendition, contentType: "video/mp4" },

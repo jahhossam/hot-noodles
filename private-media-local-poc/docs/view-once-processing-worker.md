@@ -21,15 +21,15 @@ A separate `private_media_worker` NOLOGIN role is created. Provision a distinct 
 
 `src/view-once-processing-worker.js` implements one-job orchestration with injected adapters. It reloads authoritative metadata by upload-session ID, validates session state/expiry/object-key prefix/expected size/hash, downloads the quarantine object to a private temporary directory, verifies its actual SHA-256, invokes the isolated media processor, independently verifies the rendition/poster sizes and hashes, uploads to deterministic private keys, and calls one atomic completion method.
 
-The completion adapter contract is intentionally strict: `completeValidatedJob()` must in one PostgreSQL transaction verify the current unexpired job lease token, persist the rendition and poster metadata, transition the upload session from `finalized` to `validated`, and mark the job `completed`. A separate queue completion call is not safe because a lease could expire between session validation and job completion. If the fence fails, uploaded outputs remain private and a retry can reconcile them by deterministic key.
+The completion adapter contract is intentionally strict: `completeProcessingJob()` must in one PostgreSQL transaction verify the current unexpired job lease token, persist the rendition and poster metadata, transition the upload session from `finalized` to `validated`, and mark the job `completed`. A separate queue completion call is not safe because a lease could expire between persisting the processed output and completing the job. A separate moderation/rights gate must move `processed` to `validated` only after the required checks pass. If the fence fails, uploaded outputs remain private and a retry can reconcile them by deterministic key.
 
 The worker heartbeats during processing, stops before further writes when the lease is lost, uses normalized error codes only, and removes its temporary work directory. Unit tests use synthetic bytes and fake adapters only.
 
 ## Not yet implemented
 
-- Production PostgreSQL methods for authoritative input loading and atomic fenced completion.
+- Production PostgreSQL methods for authoritative input loading and atomic fenced processing completion, including a new non-publishable `processed` upload state and its RLS/column grants.
 - Supabase Storage adapter using a dedicated custom JWT role with exact-object RLS claims; do not use the service-role key for this worker.
-- Malware/parser-risk screening and moderation/rights workflows. FFmpeg technical validation does not prove consent, copyright ownership or legality.
+- Malware/parser-risk screening and moderation/rights workflows. FFmpeg technical validation does not prove consent, copyright ownership or legality; the worker's `processed` state must not be treated as publishable.
 - Actual worker process startup or deployment.
 
 The runtime must be a separate container with CPU, memory, disk, wall-clock, process-count and output-size limits, pinned patched FFmpeg/FFprobe, non-root UID, read-only source input, no network egress except the narrowly scoped Storage API, and termination cleanup. Until the missing adapters and runtime controls exist, this orchestration is testable code but cannot process production uploads.
