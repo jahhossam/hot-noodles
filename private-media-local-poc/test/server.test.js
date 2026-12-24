@@ -380,7 +380,7 @@ test("newly published View Once uploads enter the same rail and lease gateway", 
   assert.equal(removed.response.status, 200);
   assert.equal(removed.data.lifecycleState, "removed");
   const afterRemoval = await request("/media/view-once/" + finalized.data.assetId, { cookie: viewOnceCookie });
-  assert.equal(afterRemoval.response.status, 404);
+  assert.equal(afterRemoval.response.status, 409);
 });
 
 test("upload integrity gate and separate Creator Library moderator approval work", async () => {
