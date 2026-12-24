@@ -40,6 +40,7 @@ try {
   const promotedMetadata = await storageAdapter.promoteStagingObject(moveSourceKey, moveDestinationKey, bytes.length);
   movePromoted = true;
   assert.equal(promotedMetadata.size, bytes.length);
+  assert.equal(promotedMetadata.contentType, "video/mp4");
   assert.equal(await storageAdapter.getObjectMetadata(moveSourceKey), null, "Storage move did not remove its staging source.");
   assert.deepEqual(await storageAdapter.readRange(moveDestinationKey, 0, 4095), bytes.subarray(0, 4096));
 
