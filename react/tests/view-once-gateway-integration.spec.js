@@ -30,6 +30,75 @@ async function importApi(page) {
   })
 }
 
+test('View Once TUS client resumes from the server offset after an interrupted chunk', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium', 'Run the TUS protocol test once per browser suite.')
+  await signIn(page, ownerToken, ownerId)
+
+  let offset = 0
+  let patchCount = 0
+  let headCount = 0
+  let createdMetadata = ''
+  await page.route('https://tus.example.test/**', async route => {
+    const method = route.request().method()
+    if (method === 'POST') {
+      createdMetadata = route.request().headers()['upload-metadata'] || ''
+      await route.fulfill({
+        status: 201,
+        headers: {
+          Location: '/storage/v1/upload/resumable/test-upload-123',
+          'Tus-Resumable': '1.0.0',
+        },
+      })
+      return
+    }
+    if (method === 'HEAD') {
+      headCount += 1
+      await route.fulfill({
+        status: 200,
+        headers: { 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset) },
+      })
+      return
+    }
+    if (method === 'PATCH') {
+      patchCount += 1
+      const chunk = route.request().postDataBuffer()
+      offset += chunk.length
+      if (patchCount === 1) {
+        await route.abort('failed')
+        return
+      }
+      await route.fulfill({
+        status: 204,
+        headers: { 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset) },
+      })
+      return
+    }
+    await route.fulfill({ status: 405 })
+  })
+
+  const result = await page.evaluate(async () => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    const file = new Blob([new Uint8Array(7 * 1024 * 1024)], { type: 'video/mp4' })
+    const progress = []
+    const upload = {
+      sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      tusEndpoint: 'https://tus.example.test/storage/v1/upload/resumable',
+      bucketName: 'private-media',
+      objectName: 'staging/view-once/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      maximumBytes: 50 * 1024 * 1024,
+    }
+    const completed = await api.uploadTus(upload, file, (sent, total) => progress.push([sent, total]))
+    return { completed, progress, fileSize: file.size }
+  })
+
+  expect(result.completed.uploadedSize).toBe(result.fileSize)
+  expect(result.progress.at(-1)).toEqual([result.fileSize, result.fileSize])
+  expect(patchCount).toBeGreaterThanOrEqual(2)
+  expect(headCount).toBeGreaterThanOrEqual(2)
+  expect(createdMetadata).toContain('bucketName ')
+  expect(createdMetadata).toContain('objectName ')
+})
+
 test('React View Once API uses bearer auth through same-origin proxy and enforces viewer leases', async ({ browser }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-chromium', 'The shared local gateway has one synthetic clip; run this integration test once per CI job.')
   const ownerContext = await browser.newContext()
