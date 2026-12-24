@@ -240,6 +240,14 @@ BEGIN
 
   BEGIN
     INSERT INTO storage.objects (bucket_id, name, metadata)
+    VALUES ('private-media', 'staging/view-once/44444444-4444-4444-8444-444444444444', '{"size":"1024","mimetype":"application/octet-stream"}');
+    RAISE EXCEPTION 'non-MP4 TUS metadata unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name, metadata)
     VALUES ('private-media', 'staging/view-once/44444444-4444-4444-8444-444444444444/../escape', '{"size":"1024"}');
     RAISE EXCEPTION 'path traversal TUS upload unexpectedly succeeded';
   EXCEPTION WHEN insufficient_privilege THEN
