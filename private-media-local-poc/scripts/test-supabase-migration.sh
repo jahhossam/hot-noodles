@@ -11,7 +11,7 @@ CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
 CREATE FUNCTION auth.uid() RETURNS uuid
   LANGUAGE sql STABLE
-  AS $ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $;
+  AS $auth_uid$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $auth_uid$;
 CREATE SCHEMA storage;
 CREATE TABLE storage.objects (
   bucket_id text NOT NULL,
@@ -38,7 +38,8 @@ for migration_file in \
   supabase/migrations/20261224000215_view_once_state_machine.sql \
   supabase/migrations/20261224005218_view_once_upload_sessions.sql \
   supabase/migrations/20261224120000_view_once_processing_queue.sql \
-  supabase/migrations/20261224143000_view_once_processed_state.sql
+  supabase/migrations/20261224143000_view_once_processed_state.sql \\
+  supabase/migrations/20261224170000_view_once_tus_upload_rls.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
