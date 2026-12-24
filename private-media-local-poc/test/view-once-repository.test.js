@@ -59,11 +59,17 @@ test("only the owner can publish or remove clips", async () => {
 test("claim is exclusive across devices and completion consumes exactly once", async () => {
   const repository = await fixture();
   const attempts = await Promise.all([
-    repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-1", now: T0 }),
-    repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-2", now: T0 }),
+    repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-1", cookieTokenHash: "a".repeat(64), now: T0 }),
+    repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-2", cookieTokenHash: "b".repeat(64), now: T0 }),
   ]);
   assert.equal(attempts.filter(Boolean).length, 1);
   const winner = attempts.find(Boolean);
+  assert.ok(await repository.getActiveClaimByCookie({
+    clipId: "clip-a", cookieTokenHash: winner.cookieTokenHash, now: T0,
+  }));
+  assert.equal(await repository.getActiveClaimByCookie({
+    clipId: "clip-a", cookieTokenHash: "f".repeat(64), now: T0,
+  }), null);
   assert.equal(await repository.completeClipView({
     viewerId: "viewer-a", clipId: "clip-a", leaseId: winner.leaseId,
     now: plus(9000), playbackCompleted: false,
@@ -74,6 +80,9 @@ test("claim is exclusive across devices and completion consumes exactly once", a
   }));
   assert.equal(await repository.claimClip({
     viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease-3", now: plus(11_000),
+  }), null);
+  assert.equal(await repository.getActiveClaimByCookie({
+    clipId: "clip-a", cookieTokenHash: winner.cookieTokenHash, now: plus(11_000),
   }), null);
   assert.equal((await repository.listRail({ viewerId: "viewer-a", now: plus(11_000) })).length, 0);
 });
