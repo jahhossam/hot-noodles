@@ -43,6 +43,7 @@ async function mockBackend(page, viewOnceState = {}) {
   viewOnceState.completed ||= []
   viewOnceState.released ||= []
   viewOnceState.removed ||= []
+  viewOnceState.replies ||= {}
   viewOnceState.mediaCookies ||= []
   page.__viewOnceState = viewOnceState
 
@@ -73,6 +74,21 @@ async function mockBackend(page, viewOnceState = {}) {
     if (action === 'start' && method === 'POST') {
       viewOnceState.started.push(clipId)
       return json(200, { state: 'playing', playbackStartedAt: new Date().toISOString() })
+    }
+    if (action === 'replies' && method === 'POST') {
+      const body = request.postDataJSON()
+      const reply = {
+        replyId: 'reply-' + clipId + '-' + (viewOnceState.replies[clipId] || []).length,
+        senderId: USER_ID,
+        ownerId: MEMBER_ID,
+        text: body.text,
+        createdAt: new Date().toISOString(),
+      }
+      viewOnceState.replies[clipId] = [...(viewOnceState.replies[clipId] || []), reply]
+      return json(201, { reply })
+    }
+    if (action === 'replies' && method === 'GET') {
+      return json(200, { replies: viewOnceState.replies[clipId] || [] })
     }
     if (action === 'complete' && method === 'POST') {
       viewOnceState.completed.push(clipId)
