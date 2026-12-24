@@ -40,11 +40,22 @@ test('View Once TUS client resumes from the server offset after an interrupted c
   let createdMetadata = ''
   await page.route('https://tus.example.test/**', async route => {
     const method = route.request().method()
+    const cors = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, HEAD, PATCH, OPTIONS',
+      'Access-Control-Allow-Headers': 'authorization, apikey, tus-resumable, upload-length, upload-metadata, upload-offset, x-upsert, content-type',
+      'Access-Control-Expose-Headers': 'Location, Upload-Offset, Upload-Length, Tus-Resumable',
+    }
+    if (method === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: cors })
+      return
+    }
     if (method === 'POST') {
       createdMetadata = route.request().headers()['upload-metadata'] || ''
       await route.fulfill({
         status: 201,
         headers: {
+          ...cors,
           Location: '/storage/v1/upload/resumable/test-upload-123',
           'Tus-Resumable': '1.0.0',
         },
@@ -55,7 +66,7 @@ test('View Once TUS client resumes from the server offset after an interrupted c
       headCount += 1
       await route.fulfill({
         status: 200,
-        headers: { 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset), 'Upload-Length': String(7 * 1024 * 1024) },
+        headers: { ...cors, 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset), 'Upload-Length': String(7 * 1024 * 1024) },
       })
       return
     }
@@ -69,11 +80,11 @@ test('View Once TUS client resumes from the server offset after an interrupted c
       }
       await route.fulfill({
         status: 204,
-        headers: { 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset) },
+        headers: { ...cors, 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset) },
       })
       return
     }
-    await route.fulfill({ status: 405 })
+    await route.fulfill({ status: 405, headers: cors })
   })
 
   const result = await page.evaluate(async () => {
