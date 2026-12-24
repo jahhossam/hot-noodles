@@ -105,6 +105,11 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
     return releaseClaim(active.clipId, active.claimId)
   }, [releaseClaim])
 
+  const closeViewer = useCallback(async () => {
+    await releaseActiveLease()
+    onClose()
+  }, [releaseActiveLease, onClose])
+
   useEffect(() => {
     if (!clip?.clipId) {
       setClaiming(false)
@@ -150,20 +155,19 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
     function handleVisibilityChange() {
       if (document.visibilityState !== 'hidden') return
       videoRef.current?.pause()
-      releaseActiveLease()
-      onClose()
+      void closeViewer()
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
-  }, [onClose, releaseActiveLease])
+  }, [closeViewer])
 
   useEffect(() => {
     function handleEscape(event) {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') void closeViewer()
     }
     document.addEventListener('keydown', handleEscape)
     return () => document.removeEventListener('keydown', handleEscape)
-  }, [onClose])
+  }, [closeViewer])
 
   async function startPlayback() {
     if (!lease || !videoRef.current || playing) return
@@ -239,7 +243,7 @@ function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
           <Avatar url={profile?.avatar_url} name={ownerName} />
           <div><strong>{ownerName}</strong><span>{clipIndex + 1} of {clips.length} · View Once</span></div>
         </div>
-        <button className="hn-view-once-close" type="button" aria-label="Close View Once" onClick={onClose}>×</button>
+        <button className="hn-view-once-close" type="button" aria-label="Close View Once" onClick={() => void closeViewer()}>×</button>
       </header>
 
       <div className="hn-view-once-video-stage">
