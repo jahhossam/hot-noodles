@@ -275,6 +275,57 @@ export class PostgresViewOnceRepository {
     });
   }
 
+  async publishUploadSession({ sessionId, ownerId, now }) {
+    const published = new Date(now);
+    if (!Number.isFinite(published.getTime())) throw new Error("A valid publication timestamp is required.");
+    return this.#transaction(async client => {
+      const locked = await client.query(
+        `SELECT * FROM private_media.view_once_upload_sessions
+         WHERE id = $1 AND owner_id = $2 FOR UPDATE`,
+        [sessionId, ownerId],
+      );
+      const session = locked.rows[0];
+      if (!session || session.state !== "validated" || session.expires_at <= published) return null;
+
+      const status = await client.query(
+        `SELECT id, owner_id, state FROM private_media.view_once_statuses
+         WHERE id = $1 FOR UPDATE`,
+        [session.status_id],
+      );
+      if (!status.rows[0] || status.rows[0].owner_id !== ownerId || status.rows[0].state !== "active") return null;
+
+      const count = await client.query(
+        `SELECT count(*)::integer AS count
+         FROM private_media.view_once_clips
+         WHERE status_id = $1 AND state = 'published' AND expires_at > $2`,
+        [session.status_id, published.toISOString()],
+      );
+      if (count.rows[0].count >= 6) throw new Error("A status can contain at most six unexpired clips.");
+
+      const expiresAt = new Date(published.getTime() + STATUS_TTL_MS);
+      const inserted = await client.query(
+        `INSERT INTO private_media.view_once_clips
+          (clip_id, status_id, owner_id, object_key, cover_object_key, duration_ms,
+           byte_size, sha256, content_type, published_at, expires_at, state)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'published')
+         RETURNING *`,
+        [session.asset_id, session.status_id, ownerId, session.final_object_key,
+          session.cover_object_key, session.duration_ms, session.uploaded_size,
+          session.actual_sha256, session.content_type, published.toISOString(), expiresAt.toISOString()],
+      );
+      const updated = await client.query(
+        `UPDATE private_media.view_once_upload_sessions
+         SET state = 'published', published_clip_id = asset_id,
+             published_at = $3, updated_at = $3
+         WHERE id = $1 AND owner_id = $2 AND state = 'validated'
+         RETURNING id`,
+        [sessionId, ownerId, published.toISOString()],
+      );
+      if (!updated.rows[0]) throw new Error("Upload session publication compare-and-set failed.");
+      return clipFromRow(inserted.rows[0]);
+    });
+  }
+
   async publishClip({
     statusId, ownerId, clipId, objectKey, coverObjectKey = null, durationMs,
     byteSize, sha256, contentType = "application/octet-stream", publishedAt,
