@@ -1,6 +1,6 @@
 # View Once state-machine reference
 
-**Status:** the local HTTP gateway supports both an in-memory test adapter and a PostgreSQL-backed state repository. A versioned migration is committed and validated against disposable PostgreSQL in CI; it has not been applied to either hosted Supabase project. The React rail/viewer UI and trusted playback-completion verifier are not implemented.
+**Status:** the local HTTP gateway supports both an in-memory test adapter and a PostgreSQL-backed state repository. A versioned migration is committed and validated against disposable PostgreSQL in CI; it has not been applied to either hosted Supabase project. The React rail/viewer UI is not implemented. The gateway has a server-validated completion gate, but it is not cryptographic proof that a person watched the video.
 
 ## Product rules represented
 
@@ -21,14 +21,14 @@ The existing upload/finalize/validate/publish flow now registers newly published
 - `GET /api/view-once/rail` — viewer-specific status/clip IDs and available counts.
 - `POST /api/view-once/:clipId/claim` — obtains a 30-second viewer/device lease.
 - `DELETE /api/view-once/:clipId/claim?leaseId=...` — releases an interrupted claim.
-- `GET|HEAD /media/view-once/:clipId` — every request requires a current lease and retains byte-range support.
-- `POST /api/view-once/:clipId/complete` — deliberately rejects client-originated completion.
+- `GET|HEAD /media/view-once/:clipId` — every request requires the current path-scoped lease cookie and retains byte-range support. The first GET records the server playback-start time; HEAD does not.
+- `POST /api/view-once/:clipId/complete` — consumes the claim only when the same cookie is active and at least 90% of the declared clip duration has elapsed since the first media GET. Early completion attempts return 409; successful completion clears the cookie.
 
-With the default local configuration, state remains in process memory and uses a deterministic fixture clock. With `ACCESS_REPOSITORY=postgres`, the gateway selects `PostgresViewOnceRepository` and rehydrates published clip metadata from PostgreSQL after process restart. The claim endpoint verifies Supabase Auth, then issues a path-scoped HttpOnly cookie whose SHA-256 hash is stored with the active lease. Every native video/Range request revalidates that cookie against the live database lease, so an HTML video element does not need to expose an access token or construct a signed URL. The rail response does not yet include profile-image metadata, and there is no React rail/viewer UI. The completion endpoint remains intentionally disabled until a trusted playback verifier can establish natural completion.
+With the default local configuration, state remains in process memory and uses a deterministic fixture clock. With `ACCESS_REPOSITORY=postgres`, the gateway selects `PostgresViewOnceRepository` and rehydrates published clip metadata from PostgreSQL after process restart. The claim endpoint verifies Supabase Auth, then issues a path-scoped HttpOnly cookie whose SHA-256 hash is stored with the active lease. Every native video/Range request revalidates that cookie against the live database lease, so an HTML video element does not need to expose an access token or construct a signed URL. The rail response does not yet include profile-image metadata, and there is no React rail/viewer UI. The 90% elapsed-time threshold is a conservative initial policy based on declared duration, not a proof of human attention; a modified client could still wait and forge an ended event.
 
 ## Trust and completion boundary
 
-The complete-clip operation is an internal trusted-service operation, not a client endpoint. The local proof requires an explicit playback-completed signal to make the transition visible in tests. A production gateway must own and validate the completion event against the active playback lease and media timeline; it must never accept a bare client boolean as proof. The exact natural-completion threshold and handling of playback-rate manipulation must be finalized during gateway integration.
+The browser's ended event is only a completion signal, not proof by itself. The gateway verifies the active cookie-bound lease, records the first GET time server-side, checks the clip is still published/unexpired, and requires at least 90% of the declared duration to have elapsed before consuming the claim. This prevents immediate client-forged completion and ensures HEAD/claim creation alone do not consume a view. It cannot prove human attention or prevent a modified client from waiting and then forging an ended event. The 90% threshold is provisional; playback-rate manipulation and stronger segment-level evidence remain future hardening work. Actual encoded duration must be established by server-side media probing before production.
 
 A browser/PWA cannot guarantee screenshot or screen-recording prevention. The model does not claim otherwise.
 
@@ -39,7 +39,7 @@ The in-memory adapter serializes transitions for deterministic tests. `PostgresV
 1. Clip publication and the six-live-clip cap are atomic per status/owner.
 2. Clip expiry is immutable: published_at + 12 hours.
 3. Claim acquisition is an atomic insert-or-lease-takeover with a unique (viewer_id, clip_id) key. A live lease cannot be taken by another device for that viewer.
-4. Completion is a compare-and-set from the matching active lease to completed. Concurrent completion/release/expiry has one winner.
+4. Completion is a compare-and-set from the matching active lease to completed, requiring a server-observed playback start and 90% elapsed declared duration. Concurrent completion/release/expiry has one winner.
 5. Every media byte request is authorized against the current clip state, viewer claim and lease. No signed URL or client cache is an authorization boundary.
 6. Reply insert/read operations check the exact sender/owner identities. No public or authenticated direct table access is granted.
 7. Expiry cleanup is asynchronous housekeeping only; authorization checks expiry synchronously and never depend on a cleanup job.
@@ -49,6 +49,6 @@ The migration belongs in the existing non-exposed `private_media` schema and use
 ## Explicitly not included
 
 - No hosted Supabase migration has been applied; the committed migration is exercised only against disposable CI PostgreSQL.
-- No transcoding, trusted natural-completion verifier, push notification or React rail/viewer UI.
+- No transcoding, server-side encoded-duration probe, stronger segment-level playback proof, push notification or React rail/viewer UI.
 - No creator membership, billing, payments, wallet, boost credits or payouts.
 - No absolute capture-prevention guarantee.
