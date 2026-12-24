@@ -1,0 +1,385 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { supabase } from '../lib/supabase.js'
+import { viewOnceRequest } from '../lib/viewOnceApi.js'
+import { Avatar } from './CommunityComponents.jsx'
+import './ViewOnceRail.css'
+
+function displayProfile(profile, fallback = 'Member') {
+  return profile?.display_name || profile?.username || fallback
+}
+
+function formatExpiry(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Expiry unavailable'
+  return 'Expires ' + date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+}
+
+function ViewOnceOwnerManager({ status, profile, onClose, onChanged }) {
+  const [removingId, setRemovingId] = useState('')
+  const [error, setError] = useState('')
+  const clips = status.clips || []
+
+  async function removeClip(clipId) {
+    setRemovingId(clipId)
+    setError('')
+    try {
+      await viewOnceRequest('/api/view-once/' + encodeURIComponent(clipId), { method: 'DELETE' })
+      await onChanged()
+      if (clips.length <= 1) onClose()
+    } catch (requestError) {
+      setError(requestError.message || 'Could not remove this clip.')
+    } finally {
+      setRemovingId('')
+    }
+  }
+
+  return (
+    <div className="hn-view-once-backdrop" role="presentation" onMouseDown={event => {
+      if (event.target === event.currentTarget) onClose()
+    }}>
+      <section className="hn-view-once-owner-panel" role="dialog" aria-modal="true" aria-label="Your View Once status">
+        <header className="hn-view-once-panel-header">
+          <div className="hn-view-once-owner-identity">
+            <Avatar url={profile?.avatar_url} name={displayProfile(profile, 'You')} />
+            <div><strong>Your status</strong><span>{clips.length} active {clips.length === 1 ? 'clip' : 'clips'}</span></div>
+          </div>
+          <button className="hn-view-once-close" type="button" aria-label="Close your status" onClick={onClose}>×</button>
+        </header>
+        <p className="hn-view-once-owner-note">Each clip expires 12 hours after its own publication. Adding another clip does not extend older clips.</p>
+        {error && <p className="hn-view-once-error" role="alert">{error}</p>}
+        <div className="hn-view-once-owner-list">
+          {clips.map((clip, index) => (
+            <article className="hn-view-once-owner-clip" key={clip.clipId}>
+              <div className="hn-view-once-owner-clip-index">{index + 1}</div>
+              <div className="hn-view-once-owner-clip-copy">
+                <strong>Clip {index + 1}</strong>
+                <span>{Math.round((clip.durationMs || 0) / 1000)} sec · {formatExpiry(clip.expiresAt)}</span>
+              </div>
+              <button
+                type="button"
+                className="hn-view-once-remove"
+                disabled={removingId === clip.clipId}
+                onClick={() => removeClip(clip.clipId)}
+              >{removingId === clip.clipId ? 'Removing…' : 'Remove'}</button>
+            </article>
+          ))}
+          {!clips.length && <p className="hn-view-once-empty">No active clips right now.</p>}
+        </div>
+        <footer className="hn-view-once-panel-footer">Removed clips are blocked immediately. Private storage cleanup runs separately.</footer>
+      </section>
+    </div>
+  )
+}
+
+function ViewOnceViewer({ status, profile, onClose, onConsumed }) {
+  const [clipIndex, setClipIndex] = useState(0)
+  const [lease, setLease] = useState(null)
+  const [claiming, setClaiming] = useState(true)
+  const [playing, setPlaying] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [error, setError] = useState('')
+  const [completing, setCompleting] = useState(false)
+  const videoRef = useRef(null)
+  const leaseRef = useRef(null)
+  const startPromiseRef = useRef(null)
+  const completedRef = useRef(false)
+  const clips = status.clips || []
+  const clip = clips[clipIndex]
+
+  const releaseClaim = useCallback((clipToRelease, claimId) => {
+    if (!clipToRelease || !claimId) return
+    void viewOnceRequest(
+      '/api/view-once/' + encodeURIComponent(clipToRelease) + '/claim?leaseId=' + encodeURIComponent(claimId),
+      { method: 'DELETE', keepalive: true },
+    ).catch(() => {})
+  }, [])
+
+  const releaseActiveLease = useCallback(() => {
+    const active = leaseRef.current
+    if (!active || completedRef.current) return
+    leaseRef.current = null
+    releaseClaim(active.clipId, active.claimId)
+  }, [releaseClaim])
+
+  useEffect(() => {
+    if (!clip?.clipId) {
+      setClaiming(false)
+      return undefined
+    }
+    let cancelled = false
+    setClaiming(true)
+    setLease(null)
+    setPlaying(false)
+    setProgress(0)
+    setError('')
+    startPromiseRef.current = null
+    completedRef.current = false
+    leaseRef.current = null
+
+    viewOnceRequest('/api/view-once/' + encodeURIComponent(clip.clipId) + '/claim', { method: 'POST' })
+      .then(result => {
+        const nextLease = { clipId: clip.clipId, claimId: result.claimId }
+        if (cancelled) {
+          releaseClaim(nextLease.clipId, nextLease.claimId)
+          return
+        }
+        leaseRef.current = nextLease
+        setLease(nextLease)
+      })
+      .catch(requestError => {
+        if (!cancelled) setError(requestError.status === 409
+          ? 'This clip is already being viewed or has already been watched.'
+          : requestError.message || 'This clip is unavailable.')
+      })
+      .finally(() => {
+        if (!cancelled) setClaiming(false)
+      })
+
+    return () => {
+      cancelled = true
+      const active = leaseRef.current
+      if (active?.clipId === clip.clipId) releaseActiveLease()
+    }
+  }, [clip?.clipId, releaseClaim, releaseActiveLease])
+
+  useEffect(() => {
+    function handleVisibilityChange() {
+      if (document.visibilityState !== 'hidden') return
+      videoRef.current?.pause()
+      releaseActiveLease()
+      onClose()
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }, [onClose, releaseActiveLease])
+
+  useEffect(() => {
+    function handleEscape(event) {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => document.removeEventListener('keydown', handleEscape)
+  }, [onClose])
+
+  async function startPlayback() {
+    if (!lease || !videoRef.current || playing) return
+    setError('')
+    const startRequest = viewOnceRequest(
+      '/api/view-once/' + encodeURIComponent(lease.clipId) + '/start',
+      { method: 'POST' },
+    )
+    startPromiseRef.current = startRequest
+    try {
+      const playRequest = videoRef.current.play()
+      await Promise.all([playRequest, startRequest])
+      setPlaying(true)
+    } catch (requestError) {
+      videoRef.current?.pause()
+      setPlaying(false)
+      setError(requestError.message || 'Playback could not start. Try again.')
+      releaseActiveLease()
+    }
+  }
+
+  async function completePlayback() {
+    if (!lease || completing || completedRef.current) return
+    setCompleting(true)
+    setError('')
+    try {
+      if (startPromiseRef.current) await startPromiseRef.current
+      await viewOnceRequest(
+        '/api/view-once/' + encodeURIComponent(lease.clipId) + '/complete',
+        { method: 'POST' },
+      )
+      completedRef.current = true
+      leaseRef.current = null
+      setLease(null)
+      setPlaying(false)
+      setProgress(100)
+      await onConsumed()
+      if (clipIndex + 1 < clips.length) {
+        setClipIndex(index => index + 1)
+      } else {
+        onClose()
+      }
+    } catch (requestError) {
+      setError(requestError.status === 409
+        ? 'Completion is not confirmed yet. Keep this viewer open and retry.'
+        : requestError.message || 'Could not confirm this view.')
+    } finally {
+      setCompleting(false)
+    }
+  }
+
+  const ownerName = displayProfile(profile, 'Member')
+
+  return (
+    <div className="hn-view-once-viewer" role="dialog" aria-modal="true" aria-label={ownerName + ' View Once status'} data-no-page-swipe>
+      <header className="hn-view-once-viewer-header">
+        <div className="hn-view-once-progress" aria-label={'Clip ' + (clipIndex + 1) + ' of ' + clips.length}>
+          {clips.map((item, index) => (
+            <span className="hn-view-once-progress-track" key={item.clipId}>
+              <i style={{ width: index < clipIndex ? '100%' : index === clipIndex ? progress + '%' : '0%' }} />
+            </span>
+          ))}
+        </div>
+        <div className="hn-view-once-viewer-identity">
+          <Avatar url={profile?.avatar_url} name={ownerName} />
+          <div><strong>{ownerName}</strong><span>{clipIndex + 1} of {clips.length} · View Once</span></div>
+        </div>
+        <button className="hn-view-once-close" type="button" aria-label="Close View Once" onClick={onClose}>×</button>
+      </header>
+
+      <div className="hn-view-once-video-stage">
+        {clip && lease && (
+          <video
+            key={clip.clipId}
+            ref={videoRef}
+            src={'/media/view-once/' + encodeURIComponent(clip.clipId)}
+            playsInline
+            preload="metadata"
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onTimeUpdate={event => {
+              const video = event.currentTarget
+              if (video.duration > 0) setProgress(Math.min(100, video.currentTime / video.duration * 100))
+            }}
+            onEnded={completePlayback}
+            onError={() => setError('This clip could not be loaded. Your claim can be retried after it is released or expires.')}
+          />
+        )}
+        {claiming && <div className="hn-view-once-loading">Preparing private clip…</div>}
+        {!claiming && lease && !playing && (
+          <button className="hn-view-once-play" type="button" onClick={startPlayback}>
+            <span aria-hidden="true">▶</span><strong>Play clip</strong>
+          </button>
+        )}
+        {!claiming && error && (
+          <div className="hn-view-once-viewer-error" role="alert">
+            <p>{error}</p>
+            {lease && !completedRef.current && <button type="button" onClick={completePlayback} disabled={completing}>Retry completion</button>}
+          </div>
+        )}
+        {!claiming && !lease && !error && <div className="hn-view-once-loading">Opening next clip…</div>}
+      </div>
+
+      <footer className="hn-view-once-viewer-footer">
+        <span>Private · One view per clip</span>
+        <span>{clip?.durationMs ? Math.round(clip.durationMs / 1000) + ' sec max' : ''}</span>
+      </footer>
+    </div>
+  )
+}
+
+export default function ViewOnceRail({ userId, profile, enabled = true }) {
+  const [statuses, setStatuses] = useState([])
+  const [profiles, setProfiles] = useState({})
+  const [activeStatus, setActiveStatus] = useState(null)
+  const [ownerStatus, setOwnerStatus] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  const loadRail = useCallback(async (signal) => {
+    const result = await viewOnceRequest('/api/view-once/rail', { signal })
+    const nextStatuses = Array.isArray(result.statuses) ? result.statuses : []
+    setStatuses(nextStatuses)
+    const ownerIds = [...new Set(nextStatuses.map(status => status.ownerId).filter(Boolean))]
+    if (userId) ownerIds.push(userId)
+    const uniqueIds = [...new Set(ownerIds)]
+    if (uniqueIds.length) {
+      const { data, error: profileError } = await supabase
+        .from('profiles')
+        .select('id,username,display_name,avatar_url')
+        .in('id', uniqueIds)
+      if (profileError) throw profileError
+      const map = Object.fromEntries((data || []).map(item => [item.id, item]))
+      if (profile?.id) map[profile.id] = { ...map[profile.id], ...profile }
+      setProfiles(map)
+    } else {
+      setProfiles({})
+    }
+    return nextStatuses
+  }, [userId, profile])
+
+  const refreshRail = useCallback(async () => {
+    try {
+      setError('')
+      await loadRail()
+    } catch (requestError) {
+      setError(requestError.message || 'View Once is temporarily unavailable.')
+    }
+  }, [loadRail])
+
+  useEffect(() => {
+    if (!enabled || !userId) {
+      setStatuses([])
+      return undefined
+    }
+    const controller = new AbortController()
+    setLoading(true)
+    loadRail(controller.signal)
+      .catch(requestError => {
+        if (requestError.name !== 'AbortError') setError(requestError.message || 'View Once is temporarily unavailable.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [enabled, userId, loadRail])
+
+  const orderedStatuses = useMemo(() => [...statuses].sort((left, right) => {
+    if (left.ownerId === userId) return -1
+    if (right.ownerId === userId) return 1
+    return 0
+  }), [statuses, userId])
+
+  const handleCloseViewer = useCallback(() => setActiveStatus(null), [])
+  const handleConsumed = useCallback(async () => { await refreshRail() }, [refreshRail])
+
+  if (!enabled || (!orderedStatuses.length && !loading && !error)) return null
+
+  return (
+    <>
+      <aside className="hn-view-once-rail" aria-label="View Once statuses" data-no-page-swipe onWheel={event => event.stopPropagation()}>
+        {orderedStatuses.map(status => {
+          const own = status.ownerId === userId
+          const ownerProfile = profiles[status.ownerId]
+          const name = own ? 'You' : displayProfile(ownerProfile, 'Member')
+          return (
+            <button
+              type="button"
+              className={'hn-view-once-cube' + (own ? ' is-own' : '')}
+              key={status.statusId}
+              aria-label={own ? 'Open your View Once status' : 'Open ' + name + ' status'}
+              title={name}
+              onClick={() => own ? setOwnerStatus(status) : setActiveStatus(status)}
+            >
+              <span className="hn-view-once-cube-image"><Avatar url={ownerProfile?.avatar_url} name={name} /></span>
+              <span className="hn-view-once-cube-name">{name}</span>
+            </button>
+          )
+        })}
+        {loading && !orderedStatuses.length && <span className="hn-view-once-rail-loading" aria-label="Loading statuses" />}
+        {error && <span className="hn-view-once-rail-error" role="status">!</span>}
+      </aside>
+
+      {activeStatus && (
+        <ViewOnceViewer
+          key={activeStatus.statusId}
+          status={activeStatus}
+          profile={profiles[activeStatus.ownerId]}
+          onClose={handleCloseViewer}
+          onConsumed={handleConsumed}
+        />
+      )}
+      {ownerStatus && (
+        <ViewOnceOwnerManager
+          status={ownerStatus}
+          profile={profiles[userId] || profile}
+          onClose={() => setOwnerStatus(null)}
+          onChanged={refreshRail}
+        />
+      )}
+    </>
+  )
+}
