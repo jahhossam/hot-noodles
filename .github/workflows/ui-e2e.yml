@@ -30,6 +30,10 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+    env:
+      SUPABASE_URL: https://ehnbkcvprcofbjkyerzq.supabase.co
+      SUPABASE_STORAGE_BUCKET: private-media-transport-poc
+      SUPABASE_STORAGE_SECRET_KEY: ${{ secrets.PEOPLEKNOW_STORAGE_SERVICE_ROLE_KEY }}
     defaults:
       run:
         working-directory: react
@@ -73,3 +77,10 @@ jobs:
       - run: npx playwright test
         env:
           CI: true
+      - name: Clean up isolated React E2E Storage objects
+        if: always()
+        run: node scripts/cleanup-react-postgres-e2e.mjs
+        working-directory: private-media-local-poc
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/private_media_test
+          PRIVATE_MEDIA_TEST_CREATOR_ID: 10000000-0000-4000-8000-000000000001
