@@ -32,7 +32,7 @@ test("downloads only with an exact-object scoped token and enforces byte limits"
     const facts = await storage.downloadToFile("private/view-once/source.mp4", target, { maxBytes: 100 });
     assert.deepEqual(facts, { size: body.length, sha256: hash(body) });
     assert.deepEqual(await readFile(target), body);
-    assert.deepEqual(issued[0], { operation: "select", objectKey: "private/view-once/source.mp4", expiresInSeconds: 60 });
+    assert.deepEqual(issued[0], { operation: "select", bucketId: "private-media", objectKey: "private/view-once/source.mp4", expiresInSeconds: 60 });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
