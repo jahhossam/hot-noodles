@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PostgresAccessRepository } from "../src/postgres-access-repository.js";
+import { PostgresViewOnceRepository } from "../src/postgres-view-once-repository.js";
 
 // The driver is loaded inside the test callback so ordinary local test discovery stays dependency-free.
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -19,8 +20,14 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
   const creatorId = randomUUID();
   const assetId = "asset-" + randomUUID();
   const sessionId = randomUUID();
+  const viewOnceOwnerId = randomUUID();
+  const viewOnceViewerA = randomUUID();
+  const viewOnceViewerB = randomUUID();
+  const viewOnceStatusId = randomUUID();
+  const viewOnceClipId = randomUUID();
   const cookieHash = "ab".repeat(32);
   const repository = new PostgresAccessRepository({ pool: gatewayPool, databaseRole: "private_media_gateway" });
+  const viewOnceRepository = new PostgresViewOnceRepository({ pool: gatewayPool, databaseRole: "private_media_gateway" });
 
   try {
     await pool.query(`
@@ -140,6 +147,10 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
       "INSERT INTO auth.users (id) VALUES ($1), ($2) ON CONFLICT (id) DO NOTHING",
       [memberId, creatorId],
     );
+    await pool.query(
+      "INSERT INTO auth.users (id) VALUES ($1), ($2), ($3) ON CONFLICT (id) DO NOTHING",
+      [viewOnceOwnerId, viewOnceViewerA, viewOnceViewerB],
+    );
 
     await pool.query(
       `INSERT INTO private_media.creator_memberships
@@ -160,6 +171,125 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
       expiresAt: "2026-12-23T12:10:00.000Z",
       absoluteExpiresAt: "2026-12-23T13:00:00.000Z",
     };
+
+    await t.test("View Once claims are transactional, viewer-specific and durable across pools", async () => {
+      const status = await viewOnceRepository.createStatus({
+        statusId: viewOnceStatusId, ownerId: viewOnceOwnerId, now,
+      });
+      assert.equal(status.id, viewOnceStatusId);
+
+      const clip = await viewOnceRepository.publishClip({
+        statusId: viewOnceStatusId,
+        ownerId: viewOnceOwnerId,
+        clipId: viewOnceClipId,
+        objectKey: "private/view-once/" + viewOnceClipId,
+        durationMs: 7_000,
+        byteSize: 1024,
+        sha256: "cd".repeat(32),
+        contentType: "video/mp4",
+        publishedAt: now,
+      });
+      assert.equal(clip.expiresAt, "2026-12-24T00:00:00.000Z");
+
+      const otherGatewayPool = new Pool({ connectionString: gatewayUrl.toString(), max: 2 });
+      try {
+        const secondGateway = new PostgresViewOnceRepository({
+          pool: otherGatewayPool, databaseRole: "private_media_gateway",
+        });
+        const concurrent = await Promise.all([
+          viewOnceRepository.claimClip({
+            viewerId: viewOnceViewerA, clipId: viewOnceClipId, leaseId: randomUUID(),
+            now: "2026-12-23T12:01:00.000Z", leaseMs: 30_000,
+          }),
+          secondGateway.claimClip({
+            viewerId: viewOnceViewerA, clipId: viewOnceClipId, leaseId: randomUUID(),
+            now: "2026-12-23T12:01:00.000Z", leaseMs: 30_000,
+          }),
+        ]);
+        assert.equal(concurrent.filter(Boolean).length, 1);
+        const winningClaim = concurrent.find(Boolean);
+        assert.equal(winningClaim.state, "reserved");
+        assert.ok(await viewOnceRepository.getActiveClaim({
+          viewerId: viewOnceViewerA, clipId: viewOnceClipId, now: "2026-12-23T12:01:01.000Z",
+        }));
+
+        const independentViewerClaim = await secondGateway.claimClip({
+          viewerId: viewOnceViewerB, clipId: viewOnceClipId, leaseId: randomUUID(),
+          now: "2026-12-23T12:01:00.000Z", leaseMs: 30_000,
+        });
+        assert.ok(independentViewerClaim);
+
+        const ownerCannotClaim = await viewOnceRepository.claimClip({
+          viewerId: viewOnceOwnerId, clipId: viewOnceClipId, leaseId: randomUUID(),
+          now: "2026-12-23T12:01:00.000Z",
+        });
+        assert.equal(ownerCannotClaim, null);
+
+        const completed = await viewOnceRepository.completeClipView({
+          viewerId: viewOnceViewerA, clipId: viewOnceClipId, leaseId: winningClaim.leaseId,
+          now: "2026-12-23T12:01:10.000Z", playbackCompleted: true,
+        });
+        assert.equal(completed.state, "completed");
+        assert.equal(await viewOnceRepository.claimClip({
+          viewerId: viewOnceViewerA, clipId: viewOnceClipId, leaseId: randomUUID(),
+          now: "2026-12-23T12:01:11.000Z",
+        }), null);
+
+        const ownerRail = await viewOnceRepository.listRail({
+          viewerId: viewOnceOwnerId, now: "2026-12-23T12:01:12.000Z",
+        });
+        const viewerARail = await viewOnceRepository.listRail({
+          viewerId: viewOnceViewerA, now: "2026-12-23T12:01:12.000Z",
+        });
+        const viewerBRail = await viewOnceRepository.listRail({
+          viewerId: viewOnceViewerB, now: "2026-12-23T12:01:12.000Z",
+        });
+        assert.equal(ownerRail[0].availableClipCount, 1);
+        assert.equal(viewerARail.length, 0);
+        assert.equal(viewerBRail[0].availableClipCount, 1);
+
+        const reply = await viewOnceRepository.sendPrivateReply({
+          clipId: viewOnceClipId, senderId: viewOnceViewerB, replyId: randomUUID(),
+          text: "Nice clip", now: "2026-12-23T12:01:15.000Z",
+        });
+        assert.equal(reply.text, "Nice clip");
+        assert.equal((await viewOnceRepository.listPrivateReplies({
+          actorId: viewOnceOwnerId, clipId: viewOnceClipId,
+        })).length, 1);
+        assert.equal((await viewOnceRepository.listPrivateReplies({
+          actorId: viewOnceViewerB, clipId: viewOnceClipId,
+        })).length, 1);
+        assert.equal((await viewOnceRepository.listPrivateReplies({
+          actorId: viewOnceViewerA, clipId: viewOnceClipId,
+        })).length, 0);
+
+        const restartedPool = new Pool({ connectionString: gatewayUrl.toString(), max: 2 });
+        try {
+          const restarted = new PostgresViewOnceRepository({
+            pool: restartedPool, databaseRole: "private_media_gateway",
+          });
+          assert.equal((await restarted.getClip(viewOnceClipId)).objectKey, clip.objectKey);
+          assert.equal((await restarted.getClaim({
+            viewerId: viewOnceViewerA, clipId: viewOnceClipId,
+          })).state, "completed");
+          assert.equal((await restarted.listPrivateReplies({
+            actorId: viewOnceOwnerId, clipId: viewOnceClipId,
+          })).length, 1);
+        } finally {
+          await restartedPool.end();
+        }
+
+        const removed = await viewOnceRepository.removeClip({
+          ownerId: viewOnceOwnerId, clipId: viewOnceClipId, now: "2026-12-23T12:02:00.000Z",
+        });
+        assert.equal(removed.lifecycleState, "removed");
+        assert.equal((await viewOnceRepository.listRail({
+          viewerId: viewOnceViewerB, now: "2026-12-23T12:02:01.000Z",
+        })).length, 0);
+      } finally {
+        await otherGatewayPool.end();
+      }
+    });
 
     await t.test("membership-gated session creation and native media authorization", async () => {
       const created = await repository.createAuthorizedPlaybackSession(session, now);
@@ -253,6 +383,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
     });
   } finally {
     await pool.query("DELETE FROM private_media.playback_sessions WHERE viewer_id = $1", [memberId]).catch(() => {});
+    await pool.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [[viewOnceOwnerId, viewOnceViewerA, viewOnceViewerB]]).catch(() => {});
     await pool.query("DELETE FROM private_media.creator_memberships WHERE member_id = $1", [memberId]).catch(() => {});
     await gatewayPool.end().catch(() => {});
     await pool.end().catch(() => {});
