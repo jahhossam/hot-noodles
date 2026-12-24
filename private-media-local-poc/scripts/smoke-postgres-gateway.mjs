@@ -14,13 +14,16 @@ const pool = new Pool({ connectionString: databaseUrl, max: 4 });
 const memberId = randomUUID();
 const creatorId = randomUUID();
 const publishableKey = "sb_publishable_local_gateway_smoke_key";
+const testTokenExpiry = Math.floor(Date.now() / 1000) + 3600;
 function testBearer(subject) {
   const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
   return [encode({ alg: "HS256", typ: "JWT" }), encode({
     sub: subject, aud: "authenticated", role: "authenticated",
-    exp: Math.floor(Date.now() / 1000) + 3600,
+    exp: testTokenExpiry,
   }), "local-test-signature"].join(".");
 }
+const creatorToken = creatorToken;
+const memberToken = memberToken;
 const gatewayUrl = new URL(databaseUrl);
 gatewayUrl.username = "private_media_gateway_login";
 gatewayUrl.password = "ci-only-private-media-gateway-password";
@@ -61,6 +64,10 @@ async function startGateway(port) {
       SUPABASE_AUTH_TEST_STUB: "true",
       SUPABASE_AUTH_URL: "http://127.0.0.1:" + port,
       SUPABASE_PUBLISHABLE_KEY: publishableKey,
+      SUPABASE_AUTH_TEST_OWNER_TOKEN: creatorToken,
+      SUPABASE_AUTH_TEST_OWNER_ID: creatorId,
+      SUPABASE_AUTH_TEST_VIEWER_TOKEN: memberToken,
+      SUPABASE_AUTH_TEST_VIEWER_ID: memberId,
       PRIVATE_MEDIA_TEST_CREATOR_ID: creatorId,
       PRIVATE_MEDIA_TEST_MEMBER_ID: memberId,
       MEDIA_FIXTURE_DIR: "",
@@ -130,7 +137,7 @@ try {
 
   const viewOnceClaim = await fetch(base + `/api/view-once/${viewOnceClipId}/claim`, {
     method: "POST",
-    headers: { Authorization: "Bearer " + testBearer(memberId), apikey: publishableKey },
+    headers: { Authorization: "Bearer " + memberToken, apikey: publishableKey },
   });
   await expectStatus(viewOnceClaim, 201);
   const claimData = await viewOnceClaim.json();
@@ -145,13 +152,13 @@ try {
 
   const secondViewOnceClaim = await fetch(base + `/api/view-once/${viewOnceClipId}/claim`, {
     method: "POST",
-    headers: { Authorization: "Bearer " + testBearer(memberId), apikey: publishableKey },
+    headers: { Authorization: "Bearer " + memberToken, apikey: publishableKey },
   });
   await expectStatus(secondViewOnceClaim, 409);
 
   const create = await fetch(base + `/api/creators/${creatorId}/library/library-video-a/playback-sessions`, {
     method: "POST",
-    headers: { Authorization: "Bearer " + testBearer(memberId), apikey: publishableKey },
+    headers: { Authorization: "Bearer " + memberToken, apikey: publishableKey },
   });
   await expectStatus(create, 201);
   const created = await create.json();
@@ -165,7 +172,7 @@ try {
   const playbackStarted = await fetch(base + `/api/view-once/${viewOnceClipId}/start`, {
     method: "POST",
     headers: {
-      Authorization: "Bearer " + testBearer(memberId),
+      Authorization: "Bearer " + memberToken,
       apikey: publishableKey,
       Cookie: viewOnceApiCookie,
     },
@@ -182,7 +189,7 @@ try {
   assert.equal((await viewOnceMedia.arrayBuffer()).byteLength, 16);
 
   const completionHeaders = {
-    Authorization: "Bearer " + testBearer(memberId),
+    Authorization: "Bearer " + memberToken,
     apikey: publishableKey,
     Cookie: viewOnceApiCookie,
   };
@@ -212,7 +219,7 @@ try {
 
   const suspend = await fetch(base + `/api/creators/${creatorId}/memberships/${memberId}/suspend`, {
     method: "POST",
-    headers: { Authorization: "Bearer " + testBearer(creatorId), apikey: publishableKey },
+    headers: { Authorization: "Bearer " + creatorToken, apikey: publishableKey },
   });
   await expectStatus(suspend, 200);
   const denied = await fetch(base + mediaPath, {
