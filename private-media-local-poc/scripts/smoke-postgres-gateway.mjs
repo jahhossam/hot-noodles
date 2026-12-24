@@ -22,8 +22,8 @@ function testBearer(subject) {
     exp: testTokenExpiry,
   }), "local-test-signature"].join(".");
 }
-const creatorToken = creatorToken;
-const memberToken = memberToken;
+const creatorToken = testBearer(creatorId);
+const memberToken = testBearer(memberId);
 const gatewayUrl = new URL(databaseUrl);
 gatewayUrl.username = "private_media_gateway_login";
 gatewayUrl.password = "ci-only-private-media-gateway-password";
