@@ -42,6 +42,27 @@ REVOKE ALL ON FUNCTION storage.view_once_upload_session_allows(text, text, jsonb
 GRANT EXECUTE ON FUNCTION storage.view_once_upload_session_allows(text, text, jsonb)
   TO authenticated;
 
+-- TUS HEAD requests and UPDATE row visibility require an owner-scoped
+-- SELECT policy. This also permits the owner to inspect only their own active
+-- quarantine object; it does not expose other users' staging paths.
+DROP POLICY IF EXISTS view_once_authenticated_tus_select ON storage.objects;
+CREATE POLICY view_once_authenticated_tus_select
+  ON storage.objects FOR SELECT TO authenticated
+  USING (
+    bucket_id = 'private-media'
+    AND name LIKE 'staging/view-once/%'
+    AND storage.view_once_upload_session_allows(bucket_id, name, metadata)
+  );
+
+DROP POLICY IF EXISTS view_once_authenticated_tus_select_guard ON storage.objects;
+CREATE POLICY view_once_authenticated_tus_select_guard
+  ON storage.objects AS RESTRICTIVE FOR SELECT TO authenticated
+  USING (
+    bucket_id <> 'private-media'
+    OR name NOT LIKE 'staging/view-once/%'
+    OR storage.view_once_upload_session_allows(bucket_id, name, metadata)
+  );
+
 -- Permissive policies grant only the intended staging operation. The
 -- restrictive guards below also constrain any pre-existing broad PUBLIC
 -- Storage policies without changing unrelated buckets or object prefixes.
