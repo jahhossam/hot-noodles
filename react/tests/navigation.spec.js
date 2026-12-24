@@ -36,6 +36,58 @@ const post = {
 async function mockBackend(page) {
   let isFollowing = false
   let isSaved = false
+  await page.route('**/api/view-once/**', async route => {
+    const url = new URL(route.request().url())
+    const method = route.request().method()
+    const path = url.pathname
+    const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' }
+    if (path === '/api/view-once/rail' && method === 'GET') {
+      return route.fulfill({
+        status: 200, headers,
+        body: JSON.stringify({
+          statuses: [{
+            statusId: 'status-maya-001',
+            ownerId: MEMBER_ID,
+            availableClipCount: 1,
+            clips: [{
+              clipId: 'clip-maya-001',
+              durationMs: 5000,
+              publishedAt: '2026-12-24T08:00:00.000Z',
+              expiresAt: '2026-12-24T20:00:00.000Z',
+            }],
+          }],
+        }),
+      })
+    }
+    if (path.endsWith('/claim') && method === 'POST') {
+      return route.fulfill({
+        status: 200, headers,
+        body: JSON.stringify({ clipId: 'clip-maya-001', claimId: 'claim-maya-001', state: 'claimed' }),
+      })
+    }
+    if (path.endsWith('/start') && method === 'POST') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ state: 'playing' }) })
+    }
+    if (path.endsWith('/complete') && method === 'POST') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ state: 'completed' }) })
+    }
+    if (path.endsWith('/replies') && method === 'POST') {
+      return route.fulfill({ status: 201, headers, body: JSON.stringify({ replyId: 'reply-001', state: 'sent' }) })
+    }
+    if (path.endsWith('/replies') && method === 'GET') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ replies: [] }) })
+    }
+    if (path.includes('/claim') && method === 'DELETE') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ state: 'released' }) })
+    }
+    if (method === 'DELETE') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ state: 'removed' }) })
+    }
+    return route.fulfill({ status: 404, headers, body: JSON.stringify({ error: 'Not found' }) })
+  })
+  await page.route('**/media/view-once/**', route =>
+    route.fulfill({ status: 404, headers: { 'cache-control': 'no-store' }, body: '' }),
+  )
   await page.route(SUPABASE + '/**', async route => {
     const request = route.request()
     const url = new URL(request.url())
