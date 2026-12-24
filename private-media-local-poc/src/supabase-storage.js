@@ -132,7 +132,7 @@ export class SupabaseStorageAdapter {
     if (response.status === 404) return null;
     if (!response.ok) {
       const detail = await response.text();
-      if (response.status === 400 && /object not found|not found/i.test(detail)) return null;
+      if (response.status === 400 && (!detail.trim() || /object not found|not found/i.test(detail))) return null;
       throw new Error("Supabase Storage metadata request failed (" + response.status + "): " + detail.slice(0, 300));
     }
     const size = Number(response.headers.get("content-length"));
