@@ -36,7 +36,7 @@ const post = {
 async function mockBackend(page) {
   let isFollowing = false
   let isSaved = false
-  await page.route('**/api/view-once/**', async route => {
+  await page.route('**/api/**', async route => {
     const url = new URL(route.request().url())
     const method = route.request().method()
     const path = url.pathname
