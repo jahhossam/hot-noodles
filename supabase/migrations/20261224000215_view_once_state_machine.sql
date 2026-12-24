@@ -42,19 +42,22 @@ CREATE TABLE private_media.view_once_claims (
   clip_id uuid NOT NULL REFERENCES private_media.view_once_clips(clip_id) ON DELETE CASCADE,
   state text NOT NULL CHECK (state IN ('available', 'reserved', 'completed')),
   lease_id uuid,
+  cookie_token_hash bytea,
   claimed_at timestamptz,
   lease_expires_at timestamptz,
   completed_at timestamptz,
   released_at timestamptz,
   PRIMARY KEY (viewer_id, clip_id),
   CHECK (
-    (state = 'reserved' AND lease_id IS NOT NULL AND claimed_at IS NOT NULL AND
+    (state = 'reserved' AND lease_id IS NOT NULL AND cookie_token_hash IS NOT NULL AND
+      octet_length(cookie_token_hash) = 32 AND claimed_at IS NOT NULL AND
       lease_expires_at IS NOT NULL AND completed_at IS NULL)
     OR
-    (state = 'completed' AND lease_id IS NULL AND lease_expires_at IS NULL AND
-      completed_at IS NOT NULL)
+    (state = 'completed' AND lease_id IS NULL AND cookie_token_hash IS NULL AND
+      lease_expires_at IS NULL AND completed_at IS NOT NULL)
     OR
-    (state = 'available' AND lease_id IS NULL AND lease_expires_at IS NULL AND completed_at IS NULL)
+    (state = 'available' AND lease_id IS NULL AND cookie_token_hash IS NULL AND
+      lease_expires_at IS NULL AND completed_at IS NULL)
   )
 );
 
