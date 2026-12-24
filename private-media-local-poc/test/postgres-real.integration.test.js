@@ -366,29 +366,40 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
           now: "2026-12-23T12:03:03.000Z",
         });
         assert.equal(finalizing.state, "finalizing");
+        const recoveryAttempts = await Promise.all([
+          viewOnceRepository.reclaimStaleFinalizingUploadSession({
+            sessionId: uploadId, ownerId: viewOnceOwnerId,
+            now: "2026-12-23T12:08:03.001Z", staleAfterMs: 5 * 60 * 1000,
+          }),
+          competingRepository.reclaimStaleFinalizingUploadSession({
+            sessionId: uploadId, ownerId: viewOnceOwnerId,
+            now: "2026-12-23T12:08:03.001Z", staleAfterMs: 5 * 60 * 1000,
+          }),
+        ]);
+        assert.equal(recoveryAttempts.filter(Boolean).length, 1);
         const finalizedSession = await viewOnceRepository.transitionUploadSession({
           sessionId: uploadId, ownerId: viewOnceOwnerId,
           fromState: "finalizing", toState: "finalized",
           patch: {
             finalObjectKey: "private/view-once/" + futureClipId,
-            finalizedAt: "2026-12-23T12:03:03.500Z",
+            finalizedAt: "2026-12-23T12:08:03.500Z",
           },
-          now: "2026-12-23T12:03:03.500Z",
+          now: "2026-12-23T12:08:03.500Z",
         });
         assert.equal(finalizedSession.state, "finalized");
 
         const validated = await viewOnceRepository.transitionUploadSession({
           sessionId: uploadId, ownerId: viewOnceOwnerId,
           fromState: "finalized", toState: "validated",
-          now: "2026-12-23T12:03:03.750Z",
+          now: "2026-12-23T12:08:03.750Z",
         });
         assert.equal(validated.state, "validated");
         const publicationAttempts = await Promise.all([
           viewOnceRepository.publishUploadSession({
-            sessionId: uploadId, ownerId: viewOnceOwnerId, now: "2026-12-23T12:03:04.000Z",
+            sessionId: uploadId, ownerId: viewOnceOwnerId, now: "2026-12-23T12:08:04.000Z",
           }),
           competingRepository.publishUploadSession({
-            sessionId: uploadId, ownerId: viewOnceOwnerId, now: "2026-12-23T12:03:04.000Z",
+            sessionId: uploadId, ownerId: viewOnceViewerA, now: "2026-12-23T12:08:04.000Z",
           }),
         ]);
         assert.equal(publicationAttempts.filter(Boolean).length, 1);
