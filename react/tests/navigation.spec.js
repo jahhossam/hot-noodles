@@ -510,3 +510,114 @@ test('mobile: bottom navigation, safe swipe paging, profile return, and viewport
     }
   }
 })
+
+
+test('View Once rail opens an immersive viewer and consumes a clip only after playback ends', async ({ page }) => {
+  const state = page.__viewOnceState
+  state.statuses = [{
+    statusId: 'status-maya',
+    ownerId: MEMBER_ID,
+    availableClipCount: 1,
+    clipIds: ['clip-maya-1'],
+    clips: [{
+      clipId: 'clip-maya-1',
+      durationMs: 1_000,
+      publishedAt: '2026-12-24T10:00:00.000Z',
+      expiresAt: '2026-12-24T22:00:00.000Z',
+    }],
+  }]
+  await page.addInitScript(() => {
+    HTMLMediaElement.prototype.play = function () {
+      const media = this
+      Object.defineProperty(media, 'duration', { configurable: true, value: 1 })
+      media.dispatchEvent(new Event('play'))
+      window.setTimeout(() => {
+        Object.defineProperty(media, 'currentTime', { configurable: true, value: 1 })
+        media.dispatchEvent(new Event('timeupdate'))
+        media.dispatchEvent(new Event('ended'))
+      }, 180)
+      return Promise.resolve()
+    }
+    HTMLMediaElement.prototype.pause = function () {
+      this.dispatchEvent(new Event('pause'))
+    }
+  })
+  await signIn(page)
+
+  const rail = page.locator('.hn-view-once-rail')
+  await expect(rail).toBeVisible()
+  const cube = page.getByRole('button', { name: 'Open Maya status' })
+  await expect(cube).toBeVisible()
+  await cube.click()
+
+  const viewer = page.getByRole('dialog', { name: 'Maya View Once status' })
+  await expect(viewer).toBeVisible()
+  await expect(viewer.getByText('1 of 1 · View Once')).toBeVisible()
+  await expect(viewer.locator('video')).toHaveAttribute('preload', 'none')
+  await viewer.getByRole('button', { name: 'Play clip' }).click()
+
+  await expect.poll(() => state.started.length).toBe(1)
+  await expect.poll(() => state.completed.length).toBe(1)
+  await expect(viewer).toHaveCount(0)
+  await expect(cube).toHaveCount(0)
+  expect(state.claims).toEqual(['clip-maya-1'])
+  expect(state.started).toEqual(['clip-maya-1'])
+  expect(state.completed).toEqual(['clip-maya-1'])
+})
+
+test('owner can inspect their active clips and remove them individually', async ({ page }) => {
+  const state = page.__viewOnceState
+  state.statuses = [{
+    statusId: 'status-self',
+    ownerId: USER_ID,
+    availableClipCount: 2,
+    clipIds: ['own-clip-1', 'own-clip-2'],
+    clips: [
+      { clipId: 'own-clip-1', durationMs: 4_000, publishedAt: '2026-12-24T10:00:00.000Z', expiresAt: '2026-12-24T22:00:00.000Z' },
+      { clipId: 'own-clip-2', durationMs: 7_000, publishedAt: '2026-12-24T11:00:00.000Z', expiresAt: '2026-12-24T23:00:00.000Z' },
+    ],
+  }]
+  await signIn(page)
+
+  await page.getByRole('button', { name: 'Open your View Once status' }).click()
+  const manager = page.getByRole('dialog', { name: 'Your View Once status' })
+  await expect(manager).toBeVisible()
+  await expect(manager.getByText('2 active clips')).toBeVisible()
+  await manager.getByRole('button', { name: 'Remove' }).first().click()
+  await expect(manager.getByText('Clip 2')).toBeVisible()
+  await expect(manager.getByText('Clip 1')).toHaveCount(0)
+  await manager.getByRole('button', { name: 'Remove' }).click()
+
+  await expect(manager).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Open your View Once status' })).toHaveCount(0)
+  expect(state.removed).toEqual(['own-clip-1', 'own-clip-2'])
+})
+
+test('mobile View Once rail scrolls independently without adding page width', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-chromium', 'Mobile-only independent rail scrolling.')
+  const state = page.__viewOnceState
+  state.statuses = Array.from({ length: 12 }, (_, index) => ({
+    statusId: 'status-' + index,
+    ownerId: 'owner-' + index,
+    availableClipCount: 1,
+    clipIds: ['clip-' + index],
+    clips: [{
+      clipId: 'clip-' + index,
+      durationMs: 3_000,
+      publishedAt: '2026-12-24T10:00:00.000Z',
+      expiresAt: '2026-12-24T22:00:00.000Z',
+    }],
+  }))
+  await page.setViewportSize({ width: 360, height: 780 })
+  await signIn(page)
+
+  const rail = page.locator('.hn-view-once-rail')
+  await expect(rail).toBeVisible()
+  const before = await page.evaluate(() => window.scrollY)
+  await rail.evaluate(element => { element.scrollTop = element.scrollHeight })
+  const after = await rail.evaluate(element => ({ top: element.scrollTop, max: element.scrollHeight - element.clientHeight }))
+  expect(after.max).toBeGreaterThan(0)
+  expect(after.top).toBeGreaterThan(0)
+  expect(await page.evaluate(() => window.scrollY)).toBe(before)
+  await expectNoHorizontalOverflow(page)
+})
