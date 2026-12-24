@@ -47,7 +47,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm install --no-save --no-audit --no-fund @playwright/test
       - name: Run private-media gateway unit tests
-        run: node --test
+        run: npm test
         working-directory: private-media-local-poc
       - name: Install PostgreSQL client and gateway driver
         id: install-postgres-driver
