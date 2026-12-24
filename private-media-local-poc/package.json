@@ -12,6 +12,7 @@
     "fixtures:media": "bash scripts/generate-media-fixtures.sh",
     "fixtures:normalize": "bash scripts/normalize-media-fixtures.sh",
     "gateway:smoke": "bash scripts/smoke-file-gateway.sh",
-    "view-once:process-fixture": "node scripts/process-view-once-fixture.mjs"
+    "view-once:process-fixture": "node scripts/process-view-once-fixture.mjs",
+    "pretest": "npm run fixtures:media"
   }
 }
