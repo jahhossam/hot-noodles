@@ -15,12 +15,14 @@ test("TUS upload authorization is tied to the authenticated owner and exact dura
 test("only the private-media View Once staging prefix is writable by authenticated TUS clients", () => {
   assert.match(sql, /bucket_id = 'private-media'/i);
   assert.match(sql, /name LIKE 'staging\/view-once\/%'/i);
+  assert.match(sql, /FOR SELECT TO authenticated/i);
   assert.match(sql, /FOR INSERT TO authenticated/i);
   assert.match(sql, /FOR UPDATE TO authenticated/i);
   assert.doesNotMatch(sql, /FOR DELETE TO authenticated/i);
 });
 
 test("restrictive guards stop broad existing Storage policies from bypassing session checks", () => {
+  assert.match(sql, /AS RESTRICTIVE FOR SELECT TO authenticated/i);
   assert.match(sql, /AS RESTRICTIVE FOR INSERT TO authenticated/i);
   assert.match(sql, /AS RESTRICTIVE FOR UPDATE TO authenticated/i);
   assert.match(sql, /REVOKE ALL ON FUNCTION storage\.view_once_upload_session_allows[\s\S]*?FROM PUBLIC, anon, service_role/i);
