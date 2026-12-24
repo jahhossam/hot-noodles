@@ -1,0 +1,185 @@
+import { test, expect } from '@playwright/test'
+
+const supabaseStorageKey = 'sb-uqtrujlkxkvercdcdwml-auth-token'
+const ownerToken = 'owner-local-test-token-0000000001'
+const viewerToken = 'viewer-local-test-token-0000000002'
+const secondViewerToken = 'viewer-two-local-test-token-0003'
+const ownerId = '10000000-0000-4000-8000-000000000001'
+const viewerId = '10000000-0000-4000-8000-000000000002'
+const secondViewerId = '10000000-0000-4000-8000-000000000003'
+
+async function signIn(page, token, userId) {
+  await page.addInitScript(({ storageKey, accessToken, id }) => {
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600
+    if (!localStorage.getItem(storageKey)) localStorage.setItem(storageKey, JSON.stringify({
+      access_token: accessToken,
+      token_type: 'bearer',
+      expires_in: 3600,
+      expires_at: expiresAt,
+      refresh_token: 'local-test-refresh-token-not-used',
+      user: { id, aud: 'authenticated', role: 'authenticated', email: id + '@local.test' },
+    }))
+  }, { storageKey: supabaseStorageKey, accessToken: token, id: userId })
+  await page.goto('/')
+}
+
+async function importApi(page) {
+  return page.evaluate(async () => {
+    const module = await import('/src/lib/viewOnceApi.js')
+    return module.isViewOnceEnabled
+  })
+}
+
+test('React View Once API uses bearer auth through same-origin proxy and enforces viewer leases', async ({ browser }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium', 'The shared local gateway has one synthetic clip; run this integration test once per CI job.')
+  const ownerContext = await browser.newContext()
+  const ownerPage = await ownerContext.newPage()
+  await signIn(ownerPage, ownerToken, ownerId)
+  expect(await importApi(ownerPage)).toBe(true)
+  if (process.env.DATABASE_URL) {
+    const healthResponse = await fetch('http://127.0.0.1:4179/health')
+    const health = await healthResponse.json()
+    expect(health.accessRepository).toBe('postgresql-local-poc')
+  }
+  const ownerRail = await ownerPage.evaluate(async () => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.rail()).statuses)
+  expect(ownerRail.some(status => status.ownerId === ownerId)).toBe(true)
+  const uploadGate = await ownerPage.evaluate(async () => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    const bytes = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    const digest = await crypto.subtle.digest('SHA-256', bytes)
+    const expectedSha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+    const session = await api.createUpload({
+      product: 'view_once',
+      expectedSize: bytes.length,
+      expectedSha256,
+      durationMs: 5000,
+      contentType: 'video/mp4',
+    })
+    await api.uploadBytes(session.uploadPath, new Blob([bytes], { type: 'video/mp4' }), 'video/mp4')
+    const finalized = await api.finalize(session.sessionId)
+    let validationError = ''
+    let publishError = ''
+    try { await api.validate(finalized.assetId) } catch (error) { validationError = error.message }
+    try { await api.publish(finalized.assetId) } catch (error) { publishError = error.message }
+    const afterRail = await api.rail()
+    const appearsInRail = afterRail.statuses.some(status => (status.clips || []).some(clip => clip.clipId === finalized.assetId))
+    return { assetId: finalized.assetId, lifecycleState: finalized.lifecycleState, validationError, publishError, appearsInRail }
+  })
+  expect(uploadGate.lifecycleState).toBe('awaiting_validation')
+  expect(uploadGate.validationError).toMatch(/worker processing and a separate approval gate/)
+  expect(uploadGate.publishError).toMatch(/must pass validation/)
+  expect(uploadGate.appearsInRail).toBe(false)
+
+  const seededClip = ownerRail.flatMap(status => status.clips || []).find(clip => clip.clipId)
+  expect(seededClip).toBeTruthy()
+  const viewerContext = await browser.newContext()
+  const viewerPage = await viewerContext.newPage()
+  await signIn(viewerPage, viewerToken, viewerId)
+  const viewerRail = await viewerPage.evaluate(async () => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.rail()).statuses)
+  const clip = viewerRail.flatMap(status => status.clips || []).find(item => item.clipId === seededClip.clipId)
+  expect(clip).toBeTruthy()
+  const clipId = clip.clipId
+
+  const claim = await viewerPage.evaluate(async clipId => {
+    const result = await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.claim(clipId)
+    return { state: result.state, claimId: result.claimId }
+  }, clipId)
+  expect(claim.state).toBe('reserved')
+  expect(claim.claimId).toBeTruthy()
+  const mediaStatus = await viewerPage.evaluate(async clipId => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    const response = await fetch(api.mediaUrl(clipId), { headers: { Range: 'bytes=0-15' }, credentials: 'include' })
+    return { status: response.status, contentRange: response.headers.get('content-range') }
+  }, clipId)
+  expect(mediaStatus.status).toBe(206)
+  expect(mediaStatus.contentRange).toMatch(/^bytes 0-15\//)
+
+  const replyCheck = await viewerPage.evaluate(async clipId => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    const sent = await api.sendReply(clipId, 'Private integration reply')
+    const ownReplies = await api.replies(clipId)
+    return { sentText: sent.reply.text, texts: ownReplies.replies.map(reply => reply.text) }
+  }, clipId)
+  expect(replyCheck.sentText).toBe('Private integration reply')
+  expect(replyCheck.texts).toContain('Private integration reply')
+  const ownerReplies = await ownerPage.evaluate(async clipId => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    return (await api.replies(clipId)).replies.map(reply => reply.text)
+  }, clipId)
+  expect(ownerReplies).toContain('Private integration reply')
+
+  let claimToRelease = claim.claimId
+  if (process.env.DATABASE_URL) {
+    const expiredResponse = await fetch('http://127.0.0.1:4179/__test/expire-view-once-claim', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + viewerToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clipId, leaseId: claim.claimId }),
+    })
+    expect(expiredResponse.status).toBe(200)
+    const recoveredClaim = await viewerPage.evaluate(async clipId => {
+      const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+      const result = await api.claim(clipId)
+      return { state: result.state, claimId: result.claimId }
+    }, clipId)
+    expect(recoveredClaim.state).toBe('reserved')
+    expect(recoveredClaim.claimId).not.toBe(claim.claimId)
+    const repliesAfterRecovery = await viewerPage.evaluate(async clipId => {
+      const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+      return (await api.replies(clipId)).replies.map(reply => reply.text)
+    }, clipId)
+    expect(repliesAfterRecovery).toContain('Private integration reply')
+    claimToRelease = recoveredClaim.claimId
+  }
+  await viewerPage.evaluate(async ({ clipId, claimId }) => {
+    await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.release(clipId, claimId)
+  }, { clipId, claimId: claimToRelease })
+
+  await viewerPage.evaluate(async ({ storageKey, accessToken, id }) => {
+    const { supabase } = await import('/src/lib/supabase.js')
+    await supabase.auth.signOut({ scope: 'local' })
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600
+    localStorage.setItem(storageKey, JSON.stringify({
+      access_token: accessToken,
+      token_type: 'bearer',
+      expires_in: 3600,
+      expires_at: expiresAt,
+      refresh_token: 'local-test-refresh-token-not-used',
+      user: { id, aud: 'authenticated', role: 'authenticated', email: id + '@local.test' },
+    }))
+  }, { storageKey: supabaseStorageKey, accessToken: secondViewerToken, id: secondViewerId })
+  await viewerPage.reload()
+  const switchedRail = await viewerPage.evaluate(async () => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.rail()).statuses)
+  expect(switchedRail.some(status => status.ownerId === ownerId)).toBe(true)
+  const privateReplyDenied = await viewerPage.evaluate(async clipId => {
+    try {
+      await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.replies(clipId)
+      return 'allowed'
+    } catch (error) { return error.message }
+  }, clipId)
+  expect(privateReplyDenied).toMatch(/Only the clip owner and its viewer/)
+  const secondViewerClaim = await viewerPage.evaluate(async clipId => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.claim(clipId)).state, clipId)
+  expect(secondViewerClaim).toBe('reserved')
+  const secondViewerMediaStatus = await viewerPage.evaluate(async clipId => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    const response = await fetch(api.mediaUrl(clipId), { headers: { Range: 'bytes=0-15' }, credentials: 'include' })
+    return response.status
+  }, clipId)
+  expect(secondViewerMediaStatus).toBe(206)
+  const secondViewerReplies = await viewerPage.evaluate(async clipId => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    return (await api.replies(clipId)).replies.length
+  }, clipId)
+  expect(secondViewerReplies).toBe(0)
+
+  const removal = await ownerPage.evaluate(async clipId => (await (await import('/src/lib/viewOnceApi.js')).viewOnceApi.remove(clipId)).lifecycleState, clipId)
+  expect(removal).toBe('removed')
+  const mediaAfterRemoval = await viewerPage.evaluate(async clipId => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    const response = await fetch(api.mediaUrl(clipId), { credentials: 'include' })
+    return response.status
+  }, clipId)
+  expect([401, 403, 404, 409, 410]).toContain(mediaAfterRemoval)
+
+  await viewerContext.close()
+  await ownerContext.close()
+})

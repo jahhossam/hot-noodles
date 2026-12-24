@@ -1,8 +1,14 @@
 name: Hot-noodles end-to-end navigation tests
 
 on:
+  push:
+    branches: [feature/view-once-react-rail-viewer, integration/view-once-full-stack, integration/view-once-full-stack-v2]
+    paths:
+      - 'react/**'
+      - 'private-media-local-poc/**'
+      - '.github/workflows/ui-e2e.yml'
   pull_request:
-    branches: [main]
+    branches: [main, integration/pr4-pr7-reconciled]
     paths:
       - 'react/**'
       - '.github/workflows/ui-e2e.yml'
@@ -10,6 +16,24 @@ on:
 jobs:
   navigation-e2e:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: private_media_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d private_media_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      SUPABASE_URL: https://ehnbkcvprcofbjkyerzq.supabase.co
+      SUPABASE_STORAGE_BUCKET: private-media-transport-poc
+      SUPABASE_STORAGE_SECRET_KEY: ${{ secrets.PEOPLEKNOW_STORAGE_SERVICE_ROLE_KEY }}
     defaults:
       run:
         working-directory: react
@@ -22,12 +46,47 @@ jobs:
           cache-dependency-path: react/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm install --no-save --no-audit --no-fund @playwright/test
+      - name: Install FFmpeg for synthetic media fixtures
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ffmpeg
+      - name: Run private-media gateway unit tests
+        run: npm test
+        working-directory: private-media-local-poc
+      - name: Install PostgreSQL client and gateway driver
+        id: install-postgres-driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          npm install --no-save --no-audit --no-fund pg
+        working-directory: private-media-local-poc
+      - name: Apply private-media migrations to disposable PostgreSQL 17
+        run: bash private-media-local-poc/scripts/test-supabase-migration.sh
+        working-directory: .
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/private_media_test
+      - name: Seed synthetic View Once records
+        id: seed-e2e
+        run: node scripts/seed-react-postgres-e2e.mjs
+        working-directory: private-media-local-poc
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/private_media_test
+      - name: Export disposable PostgreSQL URL for the gateway process
+        run: echo "DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/private_media_test" >> "$GITHUB_ENV"
       - run: npm run build
         env:
           VITE_BASE_PATH: /
           VITE_SUPABASE_URL: https://uqtrujlkxkvercdcdwml.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_e2e_test_key
+          VITE_PRIVATE_MEDIA_GATEWAY_URL: /same-origin
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
         env:
           CI: true
+      - name: Clean up isolated React E2E Storage objects
+        if: always() && steps.install-postgres-driver.outcome == 'success'
+        run: node scripts/cleanup-react-postgres-e2e.mjs
+        working-directory: private-media-local-poc
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/private_media_test
+          PRIVATE_MEDIA_TEST_CREATOR_ID: 10000000-0000-4000-8000-000000000001
