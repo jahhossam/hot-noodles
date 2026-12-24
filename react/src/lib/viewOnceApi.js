@@ -15,7 +15,7 @@ function sleep(milliseconds) {
   return new Promise(resolve => window.setTimeout(resolve, milliseconds))
 }
 
-async function storageRequest(url, method, file, headers = {}) {
+async function storageRequest(url, method, file, headers = {}, signal) {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
   return fetch(url, {
@@ -28,10 +28,11 @@ async function storageRequest(url, method, file, headers = {}) {
       ...headers,
     },
     body: file,
+    signal,
   })
 }
 
-async function createTusUpload(upload, file) {
+async function createTusUpload(upload, file, signal) {
   const metadata = [
     ['bucketName', upload.bucketName],
     ['objectName', upload.objectName],
@@ -42,7 +43,7 @@ async function createTusUpload(upload, file) {
     'Upload-Length': String(file.size),
     'Upload-Metadata': metadata,
     'x-upsert': 'false',
-  })
+  }, signal)
   if (response.status !== 201) {
     throw new Error('Supabase could not start the resumable upload (' + response.status + ').')
   }
@@ -51,15 +52,15 @@ async function createTusUpload(upload, file) {
   return new URL(location, upload.tusEndpoint).toString()
 }
 
-async function readTusOffset(uploadUrl) {
-  const response = await storageRequest(uploadUrl, 'HEAD')
+async function readTusOffset(uploadUrl, signal) {
+  const response = await storageRequest(uploadUrl, 'HEAD', undefined, {}, signal)
   if (!response.ok) throw new Error('The resumable upload session is no longer available (' + response.status + ').')
   const offset = Number(response.headers.get('Upload-Offset'))
   if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Supabase returned an invalid upload offset.')
   return offset
 }
 
-async function uploadTus(upload, file, onProgress) {
+async function uploadTus(upload, file, onProgress, signal) {
   if (!upload?.tusEndpoint || !upload?.bucketName || !upload?.objectName || !upload?.sessionId) {
     throw new Error('The server did not provide a complete secure upload configuration.')
   }
@@ -72,7 +73,7 @@ async function uploadTus(upload, file, onProgress) {
   try { uploadUrl = window.localStorage.getItem(resumeKey) } catch {}
   if (uploadUrl) {
     try {
-      const offset = await readTusOffset(uploadUrl)
+      const offset = await readTusOffset(uploadUrl, signal)
       if (offset > file.size) throw new Error('The saved upload belongs to a different file.')
       onProgress?.(offset, file.size)
     } catch {
@@ -81,11 +82,11 @@ async function uploadTus(upload, file, onProgress) {
     }
   }
   if (!uploadUrl) {
-    uploadUrl = await createTusUpload(upload, file)
+    uploadUrl = await createTusUpload(upload, file, signal)
     try { window.localStorage.setItem(resumeKey, uploadUrl) } catch {}
   }
 
-  let offset = await readTusOffset(uploadUrl)
+  let offset = await readTusOffset(uploadUrl, signal)
   let retries = 0
   while (offset < file.size) {
     const end = Math.min(offset + TUS_CHUNK_BYTES, file.size)
@@ -98,9 +99,10 @@ async function uploadTus(upload, file, onProgress) {
           'Upload-Offset': String(offset),
           'Content-Type': 'application/offset+octet-stream',
         },
+        signal,
       )
       if (response.status === 409) {
-        const nextOffset = await readTusOffset(uploadUrl)
+        const nextOffset = await readTusOffset(uploadUrl, signal)
         if (nextOffset === offset) throw new Error('Another device is using this resumable upload.')
         offset = nextOffset
         retries = 0
@@ -117,6 +119,7 @@ async function uploadTus(upload, file, onProgress) {
       retries = 0
       onProgress?.(offset, file.size)
     } catch (error) {
+      if (signal?.aborted) throw error
       if (retries >= TUS_RETRY_DELAYS.length - 1) throw error
       await sleep(TUS_RETRY_DELAYS[++retries])
       offset = await readTusOffset(uploadUrl)
