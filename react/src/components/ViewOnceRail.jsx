@@ -27,9 +27,11 @@ function ViewOnceOwnerManager({ status, profile, onClose, onChanged }) {
     setError('')
     try {
       await viewOnceRequest('/api/view-once/' + encodeURIComponent(clipId), { method: 'DELETE' })
-      setRemainingClips(current => current.filter(clip => clip.clipId !== clipId))
-      await onChanged()
-      if (clips.length <= 1) onClose()
+      const nextStatuses = await onChanged()
+      const updatedStatus = nextStatuses?.find(item => item.statusId === status.statusId)
+      const nextClips = updatedStatus?.clips || clips.filter(clip => clip.clipId !== clipId)
+      setRemainingClips(nextClips)
+      if (!nextClips.length) onClose()
     } catch (requestError) {
       setError(requestError.message || 'Could not remove this clip.')
     } finally {
@@ -329,9 +331,10 @@ export default function ViewOnceRail({ userId, profile, enabled = true }) {
   const refreshRail = useCallback(async () => {
     try {
       setError('')
-      await loadRail()
+      return await loadRail()
     } catch (requestError) {
       setError(requestError.message || 'View Once is temporarily unavailable.')
+      return null
     }
   }, [loadRail])
 
