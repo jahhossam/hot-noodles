@@ -221,6 +221,7 @@ function assetFromUploadSession(session) {
     sha256: session.actualSha256 || session.expectedSha256,
     contentType: session.contentType,
     lifecycleState: session.state === "published" ? "published"
+      : session.state === "validated" ? "validation_passed"
       : session.state === "rejected" ? "rejected" : "awaiting_validation",
     moderationStatus: "not_required",
   };
