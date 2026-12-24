@@ -1,0 +1,33 @@
+name: View Once React rail and viewer tests
+
+on:
+  push:
+    branches: [feature/react-view-once-rail-viewer]
+
+jobs:
+  view-once-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: react
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: react/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund @playwright/test
+      - run: npm run build
+        env:
+          VITE_BASE_PATH: /
+          VITE_SUPABASE_URL: https://uqtrujlkxkvercdcdwml.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_e2e_test_key
+          VITE_CREATOR_LIBRARY_LOCAL_MOCK: 'true'
+          VITE_CREATOR_LIBRARY_SUPABASE_AUTH: 'true'
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test tests/navigation.spec.js
+        env:
+          CI: true
