@@ -38,9 +38,10 @@ BEGIN
         'private_media.view_once_statuses'::regclass,
         'private_media.view_once_clips'::regclass,
         'private_media.view_once_claims'::regclass,
-        'private_media.view_once_replies'::regclass
-      ) AND relrowsecurity AND relforcerowsecurity) <> 6 THEN
-    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all six private-media tables';
+        'private_media.view_once_replies'::regclass,
+        'private_media.view_once_upload_sessions'::regclass
+      ) AND relrowsecurity AND relforcerowsecurity) <> 7 THEN
+    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all seven private-media tables';
   END IF;
 
   IF has_schema_privilege('anon', 'private_media', 'USAGE')
@@ -55,7 +56,8 @@ BEGIN
       'private_media.playback_sessions',
       'private_media.view_once_statuses',
       'private_media.view_once_clips',
-      'private_media.view_once_claims'
+      'private_media.view_once_claims',
+      'private_media.view_once_upload_sessions'
     ]) AS t(table_name)
     WHERE has_table_privilege('anon', t.table_name, 'SELECT')
        OR has_table_privilege('authenticated', t.table_name, 'SELECT')
@@ -72,8 +74,8 @@ BEGIN
     RAISE EXCEPTION 'gateway table privileges do not match SELECT/INSERT/UPDATE only';
   END IF;
 
-  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 17 THEN
-    RAISE EXCEPTION 'expected exactly seventeen gateway-only RLS policies';
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 20 THEN
+    RAISE EXCEPTION 'expected exactly twenty gateway-only RLS policies';
   END IF;
 
   IF EXISTS (
@@ -89,6 +91,14 @@ BEGIN
        OR has_table_privilege('private_media_gateway', t.table_name, 'TRUNCATE')
   ) THEN
     RAISE EXCEPTION 'View Once state tables must grant SELECT/INSERT/UPDATE only';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'INSERT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'UPDATE')
+     OR has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'DELETE')
+     OR has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'View Once upload sessions must grant SELECT/INSERT/UPDATE only';
   END IF;
 
   IF NOT has_table_privilege('private_media_gateway', 'private_media.view_once_replies', 'SELECT')
