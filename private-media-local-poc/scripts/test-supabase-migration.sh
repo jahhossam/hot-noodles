@@ -248,6 +248,46 @@ BEGIN
 END
 $rls$;
 RESET ROLE;
+
+-- A cancelled or expired session must immediately revoke further TUS requests.
+UPDATE private_media.view_once_upload_sessions
+SET state = 'cancelled', updated_at = now()
+WHERE id = '44444444-4444-4444-8444-444444444444';
+
+INSERT INTO private_media.view_once_upload_sessions
+  (id, asset_id, owner_id, status_id, expected_size, expected_sha256,
+   duration_ms, content_type, staging_object_key, state, created_at, expires_at, updated_at)
+VALUES
+  ('66666666-6666-4666-8666-666666666666',
+   '77777777-7777-4777-8777-777777777777',
+   '11111111-1111-4111-8111-111111111111',
+   '33333333-3333-4333-8333-333333333333',
+   512, repeat('b', 64), 5000, 'video/mp4',
+   'staging/view-once/66666666-6666-4666-8666-666666666666',
+   'created', now() - interval '2 hours', now() - interval '1 hour', now());
+
+SET ROLE authenticated;
+SET request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+DO $revocation$
+BEGIN
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name, metadata)
+    VALUES ('private-media', 'staging/view-once/44444444-4444-4444-8444-444444444444', '{"size":"1024"}');
+    RAISE EXCEPTION 'cancelled TUS session unexpectedly accepted another request';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name, metadata)
+    VALUES ('private-media', 'staging/view-once/66666666-6666-4666-8666-666666666666', '{"size":"512"}');
+    RAISE EXCEPTION 'expired TUS session unexpectedly accepted another request';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END
+$revocation$;
+RESET ROLE;
 SQL
 
 echo "PASS: clean PostgreSQL migration install, RLS, role grants, policies and default ACLs"
