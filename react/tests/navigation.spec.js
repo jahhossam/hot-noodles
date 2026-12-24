@@ -36,6 +36,84 @@ const post = {
 async function mockBackend(page) {
   let isFollowing = false
   let isSaved = false
+  await page.route('**/api/view-once/**', async route => {
+    const url = new URL(route.request().url())
+    const method = route.request().method()
+    const path = url.pathname
+    const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' }
+    if (path === '/api/view-once/rail' && method === 'GET') {
+      return route.fulfill({
+        status: 200, headers,
+        body: JSON.stringify({
+          statuses: [{
+            statusId: 'status-maya-001',
+            ownerId: MEMBER_ID,
+            availableClipCount: 1,
+            clips: [{
+              clipId: 'clip-maya-001',
+              durationMs: 5000,
+              publishedAt: '2026-12-24T08:00:00.000Z',
+              expiresAt: '2026-12-24T20:00:00.000Z',
+            }],
+          }],
+        }),
+      })
+    }
+    if (path.endsWith('/claim') && method === 'POST') {
+      return route.fulfill({
+        status: 200, headers,
+        body: JSON.stringify({ clipId: 'clip-maya-001', claimId: 'claim-maya-001', state: 'claimed' }),
+      })
+    }
+    if (path.endsWith('/start') && method === 'POST') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ state: 'playing' }) })
+    }
+    if (path.endsWith('/complete') && method === 'POST') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ state: 'completed' }) })
+    }
+    if (path.endsWith('/replies') && method === 'POST') {
+      return route.fulfill({ status: 201, headers, body: JSON.stringify({ replyId: 'reply-001', state: 'sent' }) })
+    }
+    if (path.endsWith('/replies') && method === 'GET') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ replies: [] }) })
+    }
+    if (path === '/api/uploads' && method === 'POST') {
+      return route.fulfill({
+        status: 201, headers,
+        body: JSON.stringify({
+          sessionId: 'upload-session-001',
+          uploadPath: '/api/uploads/upload-session-001',
+          coverPath: '/api/uploads/upload-session-001/cover',
+          finalizePath: '/api/uploads/upload-session-001/finalize',
+        }),
+      })
+    }
+    if (path === '/api/uploads/upload-session-001' && method === 'PUT') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ state: 'uploaded' }) })
+    }
+    if (path === '/api/uploads/upload-session-001/cover' && method === 'POST') {
+      return route.fulfill({ status: 201, headers, body: JSON.stringify({ coverUploaded: true }) })
+    }
+    if (path === '/api/uploads/upload-session-001/finalize' && method === 'POST') {
+      return route.fulfill({ status: 201, headers, body: JSON.stringify({ state: 'finalized', assetId: 'asset-001' }) })
+    }
+    if (path === '/api/assets/asset-001/validate' && method === 'POST') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ lifecycleState: 'validation_passed' }) })
+    }
+    if (path === '/api/assets/asset-001/publish' && method === 'POST') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ lifecycleState: 'published' }) })
+    }
+    if (path.includes('/claim') && method === 'DELETE') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ state: 'released' }) })
+    }
+    if (method === 'DELETE') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ state: 'removed' }) })
+    }
+    return route.fulfill({ status: 404, headers, body: JSON.stringify({ error: 'Not found' }) })
+  })
+  await page.route('**/media/view-once/**', route =>
+    route.fulfill({ status: 404, headers: { 'cache-control': 'no-store' }, body: '' }),
+  )
   await page.route(SUPABASE + '/**', async route => {
     const request = route.request()
     const url = new URL(request.url())
@@ -126,6 +204,27 @@ async function mockBackend(page) {
     }
     return route.fulfill({ status: 200, headers, body: JSON.stringify([]) })
   })
+}
+
+
+async function expectMemberProfileVisible(page, expectedName = 'Maya', requireFollowButton = true) {
+  const diagnostics = []
+  page.on('pageerror', error => diagnostics.push('pageerror: ' + error.message))
+  page.on('console', message => {
+    if (message.type() === 'error') diagnostics.push('console: ' + message.text())
+  })
+  page.on('requestfailed', request => diagnostics.push('requestfailed: ' + request.method() + ' ' + request.url() + ' — ' + (request.failure()?.errorText || 'unknown')))
+  page.on('response', response => {
+    if (response.url().includes('/rest/v1/') && response.status() >= 400) diagnostics.push('API ' + response.status() + ': ' + response.url())
+  })
+  try {
+    await expect(page.locator('.member-profile-page')).toBeVisible()
+    await expect(page.locator('.member-profile-identity')).toContainText(expectedName)
+    if (requireFollowButton) await expect(page.locator('.member-follow-button')).toBeVisible()
+  } catch (error) {
+    const body = await page.locator('body').innerText().catch(() => '[body unavailable]')
+    throw new Error(['Member profile did not render.', 'URL: ' + page.url(), 'Diagnostics: ' + (diagnostics.join(' | ') || 'none captured'), 'Body: ' + body.slice(0, 2500), 'Original: ' + error.message].join('\\n'))
+  }
 }
 
 async function signIn(page) {
@@ -220,7 +319,7 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
   await expect(page.getByText('A sample community moment')).toBeVisible()
   await page.getByRole('button', { name: "Open Maya's profile" }).first().click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
-  await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
+  await expectMemberProfileVisible(page)
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/discover')
 
@@ -232,7 +331,7 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
   await expect(page.getByRole('button', { name: "Open Maya's profile" })).toBeVisible()
   await page.getByRole('button', { name: "Open Maya's profile" }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
-  await expect(page.locator('.member-follow-button')).toHaveText('Following')
+  await expect(page.locator('.member-follow-button')).toHaveText('Following · Unfollow')
   await page.locator('.member-follow-button').click()
   await expect(page.locator('.member-follow-button')).toHaveText('Follow')
   await page.getByRole('button', { name: 'Back to community' }).click()
@@ -271,7 +370,7 @@ test('desktop: all primary routes, profile origins, notifications, overlays, and
 
   await page.getByRole('button', { name: "Open Test User's profile" }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + USER_ID)
-  await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
+  await expectMemberProfileVisible(page, 'Test User', false)
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
 
@@ -326,7 +425,7 @@ test('direct routes and unknown routes recover without leaving a blank page', as
   await expect(page.getByRole('heading', { name: 'Your feed' })).toBeVisible()
 
   await page.goto('/#/profile/' + MEMBER_ID)
-  await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
+  await expectMemberProfileVisible(page)
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
 
@@ -374,9 +473,9 @@ test('mobile: bottom navigation, safe swipe paging, profile return, and viewport
 
   await page.getByRole('button', { name: "Open Maya's profile" }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
-  await expect(page.getByRole('heading', { name: 'Member profile' })).toBeVisible()
+  await expectMemberProfileVisible(page)
   await expectNoHorizontalOverflow(page)
-  await dispatchSwipe(page, '.member-profile-dialog-header', 'left')
+  await dispatchSwipe(page, '.member-profile-page', 'left')
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/profile/' + MEMBER_ID)
   await page.getByRole('button', { name: 'Back to community' }).click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/feed')
@@ -395,4 +494,70 @@ test('mobile: bottom navigation, safe swipe paging, profile return, and viewport
       await expectNoHorizontalOverflow(page)
     }
   }
+})
+
+
+test('View Once rail opens the owner manager and an immersive viewer', async ({ page }) => {
+  await signIn(page)
+  const rail = page.getByRole('complementary', { name: 'View Once statuses' })
+  await expect(rail).toBeVisible()
+  await page.getByRole('button', { name: 'Your status. Add or manage clips.' }).click()
+  await expect(page.getByRole('dialog', { name: 'Your View Once' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close status manager' }).click()
+  await page.getByRole('button', { name: 'Maya, 1 unseen clips' }).click()
+  await expect(page.getByRole('dialog', { name: 'View Once viewer' })).toBeVisible()
+  await expect(page.getByText('Maya', { exact: true }).last()).toBeVisible()
+  await expect(page.getByLabel('Private reply')).toBeVisible()
+  await page.getByRole('button', { name: 'Close View Once' }).click()
+  await expect(page.getByRole('dialog', { name: 'View Once viewer' })).toHaveCount(0)
+})
+
+test('mobile View Once rail is a fixed, independently scrollable touch region', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-chromium', 'Mobile-only rail touch behavior.')
+  await signIn(page)
+  const rail = page.locator('.hn-view-once-rail')
+  await expect(rail).toBeVisible()
+  const metrics = await rail.evaluate(element => {
+    const style = getComputedStyle(element.querySelector('.hn-view-once-rail-list'))
+    return {
+      position: getComputedStyle(element).position,
+      overflowY: style.overflowY,
+      overscrollBehavior: style.overscrollBehavior,
+      touchAction: style.touchAction,
+      pageSwipeGuard: element.hasAttribute('data-no-page-swipe'),
+    }
+  })
+  expect(metrics).toEqual({
+    position: 'fixed',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    touchAction: 'pan-y',
+    pageSwipeGuard: true,
+  })
+  await expectNoHorizontalOverflow(page)
+})
+
+
+test('owner can upload, validate and publish a short MP4 View Once clip', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLMediaElement.prototype, 'duration', {
+      configurable: true,
+      get() { return 5 },
+    })
+  })
+  await signIn(page)
+  await page.getByRole('button', { name: 'Your status. Add or manage clips.' }).click()
+  await expect(page.getByRole('dialog', { name: 'Your View Once' })).toBeVisible()
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'test-clip.mp4',
+    mimeType: 'video/mp4',
+    buffer: Buffer.from([0, 0, 0, 12, 0x66, 0x74, 0x79, 0x70, 0, 0, 0, 0]),
+  })
+  const preview = page.locator('.hn-view-once-preview-wrap video')
+  await expect(preview).toBeVisible()
+  await preview.evaluate(video => video.dispatchEvent(new Event('loadedmetadata')))
+  const publish = page.getByRole('button', { name: 'Publish clip' })
+  await expect(publish).toBeEnabled()
+  await publish.click()
+  await expect(page.getByRole('dialog', { name: 'Your View Once' })).toHaveCount(0, { timeout: 5000 })
 })

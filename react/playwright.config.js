@@ -25,6 +25,7 @@ export default defineConfig({
       VITE_BASE_PATH: '/',
       VITE_SUPABASE_URL: 'https://uqtrujlkxkvercdcdwml.supabase.co',
       VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_e2e_test_key',
+      VITE_PRIVATE_MEDIA_GATEWAY_URL: 'http://127.0.0.1:4173',
     },
   },
 })
