@@ -5,6 +5,7 @@ on:
     branches: [feature/view-once-react-rail-viewer, integration/view-once-full-stack, integration/view-once-full-stack-v2]
     paths:
       - 'react/**'
+      - 'private-media-local-poc/**'
       - '.github/workflows/ui-e2e.yml'
   pull_request:
     branches: [main, integration/pr4-pr7-reconciled]
@@ -27,6 +28,9 @@ jobs:
           cache-dependency-path: react/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm install --no-save --no-audit --no-fund @playwright/test
+      - name: Run private-media gateway unit tests
+        run: node --test
+        working-directory: private-media-local-poc
       - run: npm run build
         env:
           VITE_BASE_PATH: /
