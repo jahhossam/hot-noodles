@@ -377,16 +377,39 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
           }),
         ]);
         assert.equal(recoveryAttempts.filter(Boolean).length, 1);
-        const finalizedSession = await viewOnceRepository.transitionUploadSession({
+        const finalizedSession = await viewOnceRepository.finalizeUploadSessionAndEnqueueJob({
           sessionId: uploadId, ownerId: viewOnceOwnerId,
-          fromState: "finalizing", toState: "finalized",
           patch: {
             finalObjectKey: "private/view-once/" + futureClipId,
+            coverObjectKey: null,
             finalizedAt: "2026-12-23T12:08:03.500Z",
           },
           now: "2026-12-23T12:08:03.500Z",
         });
         assert.equal(finalizedSession.state, "finalized");
+        const queuedJob = await pool.query(
+          `SELECT upload_session_id, state, attempts
+           FROM private_media.view_once_processing_jobs WHERE upload_session_id = $1`,
+          [uploadId],
+        );
+        assert.deepEqual(queuedJob.rows[0], {
+          upload_session_id: uploadId, state: "queued", attempts: 0,
+        });
+        assert.equal(await viewOnceRepository.finalizeUploadSessionAndEnqueueJob({
+          sessionId: uploadId, ownerId: viewOnceOwnerId,
+          patch: {
+            finalObjectKey: "private/view-once/" + futureClipId,
+            coverObjectKey: null,
+            finalizedAt: "2026-12-23T12:08:03.600Z",
+          },
+          now: "2026-12-23T12:08:03.600Z",
+        }), null);
+        const jobCount = await pool.query(
+          `SELECT count(*)::integer AS count
+           FROM private_media.view_once_processing_jobs WHERE upload_session_id = $1`,
+          [uploadId],
+        );
+        assert.equal(jobCount.rows[0].count, 1);
 
         const validated = await viewOnceRepository.transitionUploadSession({
           sessionId: uploadId, ownerId: viewOnceOwnerId,
