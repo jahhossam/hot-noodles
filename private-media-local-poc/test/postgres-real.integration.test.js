@@ -376,20 +376,18 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
   });
   assert.equal(finalizedSession.state, "finalized");
 
-        const clip = await viewOnceRepository.publishClip({
-          statusId: viewOnceStatusId, ownerId: viewOnceOwnerId, clipId: futureClipId,
-          objectKey: finalizedSession.finalObjectKey, durationMs: finalized.durationMs,
-          byteSize: finalized.expectedSize, sha256: uploadHash, contentType: "video/mp4",
-          publishedAt: "2026-12-23T12:03:04.000Z",
-        });
-        assert.ok(clip);
-        const published = await viewOnceRepository.transitionUploadSession({
+        const validated = await viewOnceRepository.transitionUploadSession({
           sessionId: uploadId, ownerId: viewOnceOwnerId,
-          fromState: "finalized", toState: "published",
-          patch: { publishedClipId: futureClipId, publishedAt: "2026-12-23T12:03:04.000Z" },
+          fromState: "finalized", toState: "validated",
+          now: "2026-12-23T12:03:03.750Z",
+        });
+        assert.equal(validated.state, "validated");
+        const publishedClip = await viewOnceRepository.publishUploadSession({
+          sessionId: uploadId, ownerId: viewOnceOwnerId,
           now: "2026-12-23T12:03:04.000Z",
         });
-        assert.equal(published.state, "published");
+        assert.equal(publishedClip.id, futureClipId);
+        assert.equal((await viewOnceRepository.getUploadSession({ sessionId: uploadId, ownerId: viewOnceOwnerId })).state, "published");
 
         const freshPool = new Pool({ connectionString: gatewayUrl.toString(), max: 2 });
         try {
