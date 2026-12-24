@@ -139,7 +139,7 @@ export class InMemoryViewOnceRepository {
     return clone(claim);
   }
 
-  async getActiveClaimByCookie({ clipId, cookieTokenHash, now, startPlayback = false }) {
+  async getActiveClaimByCookie({ clipId, cookieTokenHash, now }) {
     const instant = new Date(now).getTime();
     if (!Number.isFinite(instant) || !cookieTokenHash) return null;
     const clip = this.#clips.get(clipId);
@@ -147,7 +147,21 @@ export class InMemoryViewOnceRepository {
     for (const claim of this.#claims.values()) {
       if (claim.clipId === clipId && claim.cookieTokenHash === cookieTokenHash &&
           claim.state === "reserved" && Date.parse(claim.leaseExpiresAt) > instant) {
-        if (startPlayback && !claim.playbackStartedAt) claim.playbackStartedAt = new Date(instant).toISOString();
+        return clone(claim);
+      }
+    }
+    return null;
+  }
+
+  async startPlaybackByCookie({ clipId, cookieTokenHash, now }) {
+    const instant = new Date(now).getTime();
+    if (!Number.isFinite(instant) || !cookieTokenHash) return null;
+    const clip = this.#clips.get(clipId);
+    if (!clip || clip.state !== "published" || Date.parse(clip.expiresAt) <= instant) return null;
+    for (const claim of this.#claims.values()) {
+      if (claim.clipId === clipId && claim.cookieTokenHash === cookieTokenHash &&
+          claim.state === "reserved" && Date.parse(claim.leaseExpiresAt) > instant) {
+        if (!claim.playbackStartedAt) claim.playbackStartedAt = new Date(instant).toISOString();
         return clone(claim);
       }
     }
