@@ -31,7 +31,15 @@ AS $function$
         AND (
           NOT (p_metadata ? 'size')
           OR CASE
-            WHEN (p_metadata ->> 'size') ~ '^[0-9]+
+            WHEN (p_metadata ->> 'size') ~ '^[0-9]+' AND (p_metadata ->> 'size') !~ '[^0-9]'
+              THEN (p_metadata ->> 'size')::bigint = s.expected_size
+            ELSE false
+          END
+        )
+        AND (
+          NOT (p_metadata ? 'mimetype')
+          OR p_metadata ->> 'mimetype' = 'video/mp4'
+        )
     ),
     false
   );
