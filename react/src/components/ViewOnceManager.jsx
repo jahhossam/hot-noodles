@@ -22,6 +22,7 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
   const [coverBlob, setCoverBlob] = useState(null)
   const [busy, setBusy] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
+  const [pendingUpload, setPendingUpload] = useState(null)
   const [step, setStep] = useState('')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -51,6 +52,8 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
   }, [videoUrl])
 
   function selectFile(event) {
+    if (pendingUpload?.sessionId) void viewOnceApi.cancelUpload(pendingUpload.sessionId).catch(() => {})
+    setPendingUpload(null)
     const next = event.target.files?.[0] || null
     event.target.value = ''
     setError('')
@@ -135,13 +138,17 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
       setStep('Preparing secure upload')
       const bytes = await file.arrayBuffer()
       const expectedSha256 = await digestHex(bytes)
-      const session = await viewOnceApi.createUpload({
-        product: 'view_once',
-        expectedSize: file.size,
-        expectedSha256,
-        durationMs,
-        contentType: 'video/mp4',
-      })
+      let session = pendingUpload
+      if (!session) {
+        session = await viewOnceApi.createUpload({
+          product: 'view_once',
+          expectedSize: file.size,
+          expectedSha256,
+          durationMs,
+          contentType: 'video/mp4',
+        })
+        setPendingUpload(session)
+      }
 
       setStep('Uploading private video')
       await viewOnceApi.uploadTus(session, file, uploaded => {
@@ -161,6 +168,7 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
       if (finalized.lifecycleState !== 'awaiting_validation') {
         throw new Error('The upload was not accepted into the private processing queue.')
       }
+      setPendingUpload(null)
       setSuccess('Your clip is safely uploaded and queued for processing. It will appear only after processing and approval are complete.')
       void onRefresh?.()
       window.setTimeout(() => onClose?.(), 700)
@@ -251,7 +259,8 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
           </div>}
           {file && <div className="hn-view-once-manager-actions">
             <button type="button" className="button button-light" disabled={busy} onClick={() => {
-              setFile(null); setVideoUrl(''); setCoverBlob(null); setDurationMs(0); setError(''); setSuccess('')
+              if (pendingUpload?.sessionId) void viewOnceApi.cancelUpload(pendingUpload.sessionId).catch(() => {})
+              setPendingUpload(null); setFile(null); setVideoUrl(''); setCoverBlob(null); setDurationMs(0); setError(''); setSuccess('')
             }}>Choose another</button>
             <button type="button" className="button button-primary" disabled={busy || !durationMs || durationMs > MAX_CLIP_DURATION_MS || clips.length >= 6} onClick={publishClip}>
               {busy ? (step || 'Working…') : 'Publish clip'}
