@@ -125,7 +125,7 @@ test("private replies are visible only to their sender and the clip owner", asyn
 
 test("a new repository instance has no previous claims or private replies", async () => {
   const repository = await fixture();
-  const claim = await repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease", now: T0 });
+  const claim = await repository.claimClip({ viewerId: "viewer-a", clipId: "clip-a", leaseId: "lease", cookieTokenHash: "d".repeat(64), now: T0 });
   await repository.getActiveClaimByCookie({
     clipId: "clip-a", cookieTokenHash: claim.cookieTokenHash, now: T0, startPlayback: true,
   });
