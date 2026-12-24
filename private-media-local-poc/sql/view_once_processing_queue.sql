@@ -1,6 +1,4 @@
--- Durable View Once processing queue.
--- Apply after view_once_state_machine.sql. Reference migration for the isolated PoC;
--- production rollout must review roles, grants and queue retention before applying.
+-- Durable View Once processing jobs with a separate worker database role.
 DO $roles$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'private_media_worker') THEN
@@ -11,7 +9,7 @@ $roles$;
 ALTER ROLE private_media_worker NOLOGIN NOINHERIT NOBYPASSRLS;
 GRANT USAGE ON SCHEMA private_media TO private_media_worker;
 
-CREATE TABLE IF NOT EXISTS private_media.view_once_processing_jobs (
+CREATE TABLE private_media.view_once_processing_jobs (
   id uuid PRIMARY KEY,
   upload_session_id uuid NOT NULL UNIQUE
     REFERENCES private_media.view_once_upload_sessions(id) ON DELETE CASCADE,
@@ -29,27 +27,19 @@ CREATE TABLE IF NOT EXISTS private_media.view_once_processing_jobs (
   completed_at timestamptz,
   CHECK (
     (state = 'processing' AND lease_token IS NOT NULL AND leased_until IS NOT NULL)
-    OR
-    (state <> 'processing' AND lease_token IS NULL AND leased_until IS NULL)
+    OR (state <> 'processing' AND lease_token IS NULL AND leased_until IS NULL)
   )
 );
 
-CREATE INDEX IF NOT EXISTS view_once_processing_jobs_ready_idx
+CREATE INDEX view_once_processing_jobs_ready_idx
   ON private_media.view_once_processing_jobs (available_at, created_at)
   WHERE state = 'queued';
-CREATE INDEX IF NOT EXISTS view_once_processing_jobs_lease_idx
+CREATE INDEX view_once_processing_jobs_lease_idx
   ON private_media.view_once_processing_jobs (leased_until)
   WHERE state = 'processing';
 
 ALTER TABLE private_media.view_once_processing_jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private_media.view_once_processing_jobs FORCE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS view_once_jobs_gateway_insert
-  ON private_media.view_once_processing_jobs;
-DROP POLICY IF EXISTS view_once_jobs_worker_select
-  ON private_media.view_once_processing_jobs;
-DROP POLICY IF EXISTS view_once_jobs_worker_update
-  ON private_media.view_once_processing_jobs;
 
 CREATE POLICY view_once_jobs_gateway_insert
   ON private_media.view_once_processing_jobs
