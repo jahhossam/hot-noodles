@@ -38,7 +38,7 @@ CREATE TABLE private_media.view_once_upload_sessions (
   state text NOT NULL CHECK (
     state IN ('created', 'receiving', 'uploaded', 'finalized', 'published', 'rejected', 'expired', 'cancelled')
   ),
-  published_clip_id uuid REFERENCES private_media.view_once_clips(clip_id) ON DELETE SET NULL,
+  published_clip_id uuid REFERENCES private_media.view_once_clips(clip_id) ON DELETE CASCADE,
   created_at timestamptz NOT NULL,
   expires_at timestamptz NOT NULL,
   finalized_at timestamptz,
