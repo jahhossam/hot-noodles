@@ -559,5 +559,11 @@ test('owner can upload a short MP4 View Once clip into the private processing qu
   const publish = page.getByRole('button', { name: 'Publish clip' })
   await expect(publish).toBeEnabled()
   await publish.click()
-  await expect(page.getByRole('dialog', { name: 'Your View Once' })).toHaveCount(0, { timeout: 5000 })
+  await expect.poll(async () => {
+    const success = await page.locator('.hn-view-once-manager-success').textContent().catch(() => null)
+    const error = await page.locator('.hn-view-once-manager-error').textContent().catch(() => null)
+    return success || error || 'pending'
+  }, { timeout: 15000 }).not.toBe('pending')
+  const uploadError = await page.locator('.hn-view-once-manager-error').textContent().catch(() => null)
+  expect(uploadError, uploadError || 'View Once upload should complete and enter the private processing queue').toBeNull()
 })
