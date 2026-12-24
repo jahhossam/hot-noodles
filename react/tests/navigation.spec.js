@@ -44,6 +44,7 @@ async function mockBackend(page, viewOnceState = {}) {
   viewOnceState.released ||= []
   viewOnceState.removed ||= []
   viewOnceState.mediaCookies ||= []
+  page.__viewOnceState = viewOnceState
 
   await page.route('**/api/view-once/**', async route => {
     const request = route.request()
