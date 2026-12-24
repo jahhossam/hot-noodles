@@ -35,7 +35,7 @@ try {
   storageAdapter = new SupabaseStorageAdapter({
     supabaseUrl: base, secretKey: process.env.SUPABASE_STORAGE_SECRET_KEY, bucket,
   });
-  await storageAdapter.uploadFile(moveSourceKey, bytes, "video/mp4");
+  await storageAdapter.writeStagingObject(moveSourceKey, bytes, bytes.length, "video/mp4");
   moveUploaded = true;
   const promotedMetadata = await storageAdapter.promoteStagingObject(moveSourceKey, moveDestinationKey, bytes.length);
   movePromoted = true;
