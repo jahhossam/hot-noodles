@@ -1337,7 +1337,7 @@ async function handle(request, response) {
         const now = viewOnceNow().getTime();
         const hasViewerAccess = claim && (
           claim.state === "completed" ||
-          (claim.state === "reserved" && Date.parse(claim.leaseExpiresAt) > now)
+          (["reserved", "active"].includes(claim.state) && Date.parse(claim.leaseExpiresAt) > now)
         );
         if (actor !== clip.ownerId && !hasViewerAccess) {
           throw new HttpError(403, "Only the clip owner and its viewer can read private replies.");
