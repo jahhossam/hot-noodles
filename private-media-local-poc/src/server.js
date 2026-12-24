@@ -1114,13 +1114,21 @@ async function handle(request, response) {
             statusId = status.id;
             viewOnceStatuses.set(actor, statusId);
           }
-          const publishedClip = await viewOnceRepository.publishClip({
-            statusId, ownerId: actor, clipId: asset.id, objectKey: asset.objectKey,
-            durationMs: (asset.durationSeconds || 10) * 1000,
-            byteSize: asset.byteSize || 1, sha256: asset.sha256 || "0".repeat(64),
-            contentType: asset.contentType || "application/octet-stream",
-            publishedAt: publishedAt.toISOString(),
-          });
+          let publishedClip;
+          try {
+            publishedClip = await viewOnceRepository.publishClip({
+              statusId, ownerId: actor, clipId: asset.id, objectKey: asset.objectKey,
+              durationMs: (asset.durationSeconds || 10) * 1000,
+              byteSize: asset.byteSize || 1, sha256: asset.sha256 || "0".repeat(64),
+              contentType: asset.contentType || "application/octet-stream",
+              publishedAt: publishedAt.toISOString(),
+            });
+          } catch (error) {
+            if (/at most six unexpired clips/i.test(error.message)) {
+              throw new HttpError(409, "A View Once status can contain at most six unexpired clips.");
+            }
+            throw error;
+          }
           if (!publishedClip) throw new HttpError(409, "View Once status is unavailable.");
         }
         asset.publishedAt = publishedAt;
