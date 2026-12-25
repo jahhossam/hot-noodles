@@ -2132,6 +2132,7 @@ async function handle(request, response) {
             items: items.map(item => ({
               sessionId: item.sessionId,
               assetId: item.assetId,
+              ownerId: item.ownerId,
               submittedAt: item.submittedAt,
               durationMs: item.durationMs,
               processedSize: item.processedSize,
