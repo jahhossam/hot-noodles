@@ -39,8 +39,13 @@ BEGIN
       (moderator_id, action, actor_database_role, reason)
     VALUES (NEW.user_id, CASE WHEN NEW.active THEN 'activated' ELSE 'deactivated' END,
       session_user, coalesce(v_reason, 'Direct database-owner status change'));
+  ELSIF TG_OP = 'DELETE' THEN
+    INSERT INTO private_media.view_once_moderator_audit
+      (moderator_id, action, actor_database_role, reason)
+    VALUES (OLD.user_id, 'deactivated', session_user,
+      'Auth account deleted; moderator access removed');
   END IF;
-  RETURN NEW;
+  RETURN coalesce(NEW, OLD);
 END
 $function$;
 
@@ -53,6 +58,9 @@ CREATE TRIGGER view_once_moderator_audit_after_insert
   FOR EACH ROW EXECUTE FUNCTION private_media.audit_view_once_moderator_change();
 CREATE TRIGGER view_once_moderator_audit_after_update
   AFTER UPDATE OF active ON private_media.view_once_moderators
+  FOR EACH ROW EXECUTE FUNCTION private_media.audit_view_once_moderator_change();
+CREATE TRIGGER view_once_moderator_audit_after_delete
+  AFTER DELETE ON private_media.view_once_moderators
   FOR EACH ROW EXECUTE FUNCTION private_media.audit_view_once_moderator_change();
 
 CREATE FUNCTION private_media.activate_view_once_moderator(p_user_id uuid, p_reason text)
@@ -127,6 +135,10 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog
 AS $function$
 BEGIN
+  -- Permit only an Auth-user FK cascade; direct moderator deletion is forbidden.
+  IF pg_trigger_depth() > 1 THEN
+    RETURN OLD;
+  END IF;
   RAISE EXCEPTION 'Moderators must be deactivated, not deleted'
     USING ERRCODE = '23514';
 END
