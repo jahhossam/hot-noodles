@@ -251,14 +251,15 @@ async function authenticateApiRequest(request) {
   }
 }
 
-async function getOwnedUploadSession(request, sessionId) {
+async function getOwnedUploadSession(request, sessionId, { allowExpired = false } = {}) {
   const actor = resolveActor(request);
   const session = uploadSessions.get(sessionId) ||
     await viewOnceRepository.getUploadSession({ sessionId, ownerId: actor });
   if (!session || session.ownerId !== actor) throw new HttpError(404, "Upload session not found.");
-  if (session.state === "expired" || (["created", "receiving", "uploaded"].includes(session.state) && new Date(session.expiresAt).getTime() <= viewOnceNow().getTime())) {
-    throw new HttpError(410, "Upload session expired.");
-  }
+  const expired = session.state === "expired" ||
+    (["created", "receiving", "uploaded"].includes(session.state) &&
+      new Date(session.expiresAt).getTime() <= viewOnceNow().getTime());
+  if (expired && !allowExpired) throw new HttpError(410, "Upload session expired.");
   return session;
 }
 
@@ -934,7 +935,9 @@ async function handle(request, response) {
     if (request.method === "DELETE") {
       const cancelUploadId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)$/);
       if (cancelUploadId) {
-        const session = await getOwnedUploadSession(request, cancelUploadId);
+        // Expired sessions must remain owner-cancellable so their private
+        // staging bytes can still be removed after upload authorization ends.
+        const session = await getOwnedUploadSession(request, cancelUploadId, { allowExpired: true });
         if (session.product !== "view_once") throw new HttpError(404, "View Once upload session not found.");
         if (session.state !== "cancelled") {
           if (!["created", "receiving", "uploaded"].includes(session.state)) {
