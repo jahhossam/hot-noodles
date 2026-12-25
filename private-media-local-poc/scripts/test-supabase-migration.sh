@@ -55,7 +55,8 @@ for migration_file in \
   supabase/migrations/20261225130000_view_once_upload_cleanup_storage.sql \
   supabase/migrations/20261225140000_view_once_publication_approval_gate.sql \
   supabase/migrations/20261225150000_view_once_moderator_review_functions.sql \
-  supabase/migrations/20261225160000_view_once_technical_validation.sql
+  supabase/migrations/20261225160000_view_once_technical_validation.sql \
+  supabase/migrations/20261225170000_view_once_moderation_decision_guard.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
@@ -160,6 +161,16 @@ BEGIN
     WHERE tgname = 'view_once_technical_validation_guard' AND NOT tgisinternal
   ) THEN
     RAISE EXCEPTION 'independent technical validation trigger is missing';
+  END IF;
+
+  IF has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'UPDATE')
+     OR NOT has_column_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'state', 'UPDATE')
+     OR has_column_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'moderation_status', 'UPDATE')
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_trigger
+       WHERE tgname = 'view_once_moderation_preview_required_guard' AND NOT tgisinternal
+     ) THEN
+    RAISE EXCEPTION 'gateway can bypass the preview-audited moderation decision function';
   END IF;
 
   IF NOT EXISTS (
@@ -634,7 +645,7 @@ BEGIN
         moderation_reviewed_by = '22222222-2222-4222-8222-222222222222'
     WHERE id = '44444444-4444-4444-8444-444444444444';
     RAISE EXCEPTION 'unlisted moderator unexpectedly approved a clip';
-  EXCEPTION WHEN check_violation THEN
+  EXCEPTION WHEN check_violation OR insufficient_privilege THEN
     NULL;
   END;
 END
@@ -647,11 +658,16 @@ VALUES ('22222222-2222-4222-8222-222222222222', true);
 
 SET ROLE private_media_gateway;
 BEGIN;
-UPDATE private_media.view_once_upload_sessions
-SET rights_attested_by = owner_id,
-    moderation_status = 'approved',
-    moderation_reviewed_by = '22222222-2222-4222-8222-222222222222'
-WHERE id = '44444444-4444-4444-8444-444444444444';
+SELECT private_media.record_view_once_moderation_preview(
+  '22222222-2222-4222-8222-222222222222',
+  '44444444-4444-4444-8444-444444444444'
+);
+SELECT * FROM private_media.decide_view_once_moderation(
+  '22222222-2222-4222-8222-222222222222',
+  '44444444-4444-4444-8444-444444444444',
+  'approved',
+  NULL
+);
 
 INSERT INTO private_media.view_once_clips
   (clip_id, status_id, owner_id, object_key, cover_object_key, duration_ms,
