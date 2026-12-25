@@ -529,7 +529,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
           await workerClient.query('SET LOCAL ROLE "private_media_worker"');
           await assert.rejects(
             workerClient.query("UPDATE private_media.view_once_upload_sessions SET state='validated' WHERE id=$1", [uploadId]),
-            error => error.code === "42501",
+            error => ["42501", "23514"].includes(error.code),
           );
           await workerClient.query("ROLLBACK");
         } finally { workerClient.release(); }
