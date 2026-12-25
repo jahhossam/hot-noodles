@@ -36,6 +36,7 @@ BEGIN
   FROM private_media.view_once_upload_sessions s
   WHERE s.state = 'validated'
     AND s.moderation_status = 'pending_review'
+    AND s.owner_id <> p_moderator_id
     AND s.rights_attested_at IS NOT NULL
     AND s.rights_attested_by = s.owner_id
     AND s.processed_object_key IS NOT NULL
@@ -110,7 +111,7 @@ DECLARE
   target private_media.view_once_upload_sessions%ROWTYPE;
   normalized_note text := NULLIF(btrim(p_decision_note), '');
 BEGIN
-  IF p_moderator_id IS NULL OR p_session_id IS NULL OR
+  IF p_moderator_id IS NULL OR p_session_id IS NULL OR p_decision IS NULL OR
      p_decision NOT IN ('approved', 'rejected') OR
      (normalized_note IS NOT NULL AND length(normalized_note) > 1000) THEN
     RAISE EXCEPTION 'Invalid moderation decision' USING ERRCODE = '22023';
