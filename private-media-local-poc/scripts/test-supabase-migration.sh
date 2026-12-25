@@ -21,6 +21,7 @@ CREATE FUNCTION auth.jwt() RETURNS jsonb
   AS $auth_jwt$ SELECT COALESCE(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $auth_jwt$;
 CREATE SCHEMA storage;
 CREATE FUNCTION storage.allow_only_operation(text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $allow$ SELECT true $allow$;
+CREATE FUNCTION storage.allow_any_operation(text[]) RETURNS boolean LANGUAGE sql IMMUTABLE AS $allow$ SELECT true $allow$;
 CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL DEFAULT false);
 CREATE TABLE storage.objects (
   bucket_id text NOT NULL,
@@ -53,6 +54,7 @@ for migration_file in \
   supabase/migrations/20261224170000_view_once_tus_upload_rls.sql \
   supabase/migrations/20261225120000_view_once_upload_cleanup_queue.sql \
   supabase/migrations/20261225130000_view_once_upload_cleanup_storage.sql \
+  supabase/migrations/20261225190000_view_once_storage_worker.sql \
   supabase/migrations/20261225140000_view_once_publication_approval_gate.sql \
   supabase/migrations/20261225150000_view_once_moderator_review_functions.sql \
   supabase/migrations/20261225160000_view_once_technical_validation.sql \
@@ -289,6 +291,30 @@ BEGIN
   END IF;
   IF NOT pg_has_role('authenticator', 'private_media_cleanup_storage_worker', 'MEMBER') THEN
     RAISE EXCEPTION 'authenticator cannot assume the cleanup Storage role';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'private_media_storage_worker'
+                 AND NOT rolcanlogin AND rolinherit AND NOT rolbypassrls) THEN
+    RAISE EXCEPTION 'View Once Storage worker role flags are not NOLOGIN INHERIT NOBYPASSRLS';
+  END IF;
+  IF NOT pg_has_role('private_media_storage_worker', 'anon', 'MEMBER')
+     OR NOT pg_has_role('authenticator', 'private_media_storage_worker', 'MEMBER')
+     OR NOT has_table_privilege('private_media_storage_worker', 'storage.objects', 'SELECT')
+     OR NOT has_table_privilege('private_media_storage_worker', 'storage.objects', 'INSERT')
+     OR has_table_privilege('private_media_storage_worker', 'storage.objects', 'UPDATE')
+     OR has_table_privilege('private_media_storage_worker', 'storage.objects', 'DELETE')
+     OR has_table_privilege('private_media_storage_worker', 'storage.objects', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'View Once Storage worker grants exceed exact-object read/insert operations';
+  END IF;
+  IF (SELECT count(*) FROM pg_policies
+      WHERE schemaname = 'storage' AND tablename = 'objects'
+        AND policyname IN (
+          'view_once_worker_select_exact_object',
+          'view_once_worker_select_scope_guard',
+          'view_once_worker_insert_exact_object',
+          'view_once_worker_insert_scope_guard'
+        )) <> 4 THEN
+    RAISE EXCEPTION 'View Once Storage worker exact-object policies are incomplete';
   END IF;
 
   IF has_table_privilege('private_media_cleanup_worker', 'private_media.view_once_upload_cleanup_jobs', 'SELECT')
