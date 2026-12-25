@@ -497,13 +497,13 @@ INSERT INTO private_media.view_once_moderators (user_id, active)
 VALUES ('22222222-2222-4222-8222-222222222222', true);
 
 SET ROLE private_media_gateway;
+BEGIN;
 UPDATE private_media.view_once_upload_sessions
 SET rights_attested_by = owner_id,
     moderation_status = 'approved',
     moderation_reviewed_by = '22222222-2222-4222-8222-222222222222'
 WHERE id = '44444444-4444-4444-8444-444444444444';
 
-BEGIN;
 INSERT INTO private_media.view_once_clips
   (clip_id, status_id, owner_id, object_key, cover_object_key, duration_ms,
    byte_size, sha256, content_type, published_at, expires_at, state)
@@ -535,6 +535,8 @@ BEGIN
   END;
 END
 $immutable_clip$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
 RESET ROLE;
 SQL
 
