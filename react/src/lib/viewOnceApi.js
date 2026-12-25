@@ -230,8 +230,32 @@ async function uploadCover(path, blob) {
   return payload
 }
 
+
+async function moderationPreview(sessionId) {
+  if (!gatewayBase && !sameOriginGateway) throw new Error('View Once is not connected on this deployment.')
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.access_token) throw new Error('Your session has expired. Sign in again.')
+  const response = await fetch(gatewayBase + '/api/moderation/view-once/' + encodeURIComponent(sessionId) + '/media', {
+    method: 'GET',
+    credentials: 'include',
+    cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + session.access_token },
+  })
+  if (!response.ok) {
+    let payload = null
+    try { payload = await response.json() } catch {}
+    throw new Error(payload?.error || 'The private moderator preview could not be loaded.')
+  }
+  const blob = await response.blob()
+  if (!blob.size || blob.type !== 'video/mp4') throw new Error('The preview returned an invalid video.')
+  return URL.createObjectURL(blob)
+}
+
 export const viewOnceApi = {
   rail: ({ signal } = {}) => request('/api/view-once/rail', { signal }),
+  moderationQueue: () => request('/api/moderation/view-once/queue'),
+  moderationPreview,
+  moderationDecision: (sessionId, decision, note) => request('/api/moderation/view-once/' + encodeURIComponent(sessionId) + '/decision', { method: 'POST', body: { decision, note } }),
   createUpload: body => request('/api/uploads', { method: 'POST', body }),
   uploadTus,
   uploadBytes,
