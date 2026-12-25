@@ -53,7 +53,7 @@ for migration_file in \
   supabase/migrations/20261224170000_view_once_tus_upload_rls.sql \
   supabase/migrations/20261225120000_view_once_upload_cleanup_queue.sql \
   supabase/migrations/20261225130000_view_once_upload_cleanup_storage.sql \
-  supabase/migrations/20261225140000_view_once_publication_approval_gate.sql \\
+  supabase/migrations/20261225140000_view_once_publication_approval_gate.sql \
   supabase/migrations/20261225150000_view_once_moderator_review_functions.sql
 do
   echo "Applying $migration_file"
