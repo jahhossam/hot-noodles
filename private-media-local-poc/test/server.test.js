@@ -388,6 +388,8 @@ test("newly finalized View Once uploads remain private until processing and appr
   const assetStatus = await request("/api/assets/" + finalized.data.assetId, { actor: "owner-1" });
   assert.equal(assetStatus.response.status, 200);
   assert.equal(assetStatus.data.lifecycleState, "awaiting_validation");
+  assert.equal(assetStatus.data.rightsAttested, false);
+  assert.equal(assetStatus.data.moderationStatus, "pending_review");
   return;
   const setCookies = claim.response.headers.get("set-cookie") || "";
   const mediaCookie = setCookies.match(/hn_view_once_media=[^;]+/)?.[0];
