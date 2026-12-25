@@ -236,6 +236,7 @@ export const viewOnceApi = {
   uploadTus,
   uploadBytes,
   completeUpload: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId) + '/complete', { method: 'POST' }),
+  attestRights: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId) + '/attest-rights', { method: 'POST' }),
   clearTusResume: sessionId => {
     try {
       for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
