@@ -60,7 +60,8 @@ for migration_file in \
   supabase/migrations/20261225160000_view_once_technical_validation.sql \
   supabase/migrations/20261225170000_view_once_moderation_decision_guard.sql \
   supabase/migrations/20261225180000_view_once_moderator_provisioning_audit.sql \
-  supabase/migrations/20261225200000_creator_library_durable_access_state.sql \\\n  supabase/migrations/20261225210000_creator_library_reports.sql\ndo
+  supabase/migrations/20261225200000_creator_library_durable_access_state.sql \
+  supabase/migrations/20261225210000_creator_library_reports.sql
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
 done
