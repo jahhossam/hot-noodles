@@ -80,3 +80,21 @@ A follow-up inspection of the existing Supabase Edge Functions and React data ho
 - public.profiles for profile identity and presentation; the React member-profile hook reads public.profiles and post_feed, with post_feed exposing post media_id and post metadata.
 
 This narrows the remaining investigation: Creator Library's mock asset/catalogue model must be mapped against the actual columns, constraints, RLS policies and lifecycle semantics of these existing tables. The evidence does not yet establish that every Creator Library video lifecycle field belongs directly on media_objects or that a separate library relation is unnecessary. The next implementation must preserve the existing public media/post cleanup and ownership invariants rather than creating duplicate media records.
+
+
+## Durable Creator Library access state added in this branch
+
+The next isolated persistence increment adds:
+
+- `private_media.creator_library_download_grants`: durable short-lived grants bound to viewer, creator and opaque asset ID, with expiry and revocation state.
+- `private_media.creator_library_access_audit`: append-only access decisions with a database-generated cursor, actor/creator/asset references, action, decision, reason code, HTTP status and range-request flag.
+- `PostgresCreatorLibraryAccessRepository`: create/read/expire/revoke download grants, append audit events and paginate creator-scoped audit history.
+- PostgreSQL migration CI coverage for the new RLS tables and role ACLs. The gateway receives SELECT/INSERT/UPDATE on grants and SELECT/INSERT on audit; it receives no UPDATE or DELETE on audit.
+
+These components are not yet wired into the local HTTP routes or production gateway. The migration is versioned in the branch and included in the isolated clean-PostgreSQL migration script; this does not apply it to hosted Supabase.
+
+## Creator Library media mapping remains an explicit blocker
+
+The existing `media-finalize` Edge Function only accepts image MIME types and registers them in `public.media_objects`. The local Creator Library fixture, by contrast, represents video assets with duration, title, description, publication state and thumbnail object key. The available repository does not yet include the original DDL for the canonical `public.media_objects` and `public.posts` tables, nor does it show a production Creator Library video-ingest lifecycle.
+
+Therefore the new grants and audit use an opaque `asset_id` and intentionally do not create a competing media catalogue or pretend that an image-registration row is already a complete Creator Library video record. Before the catalogue adapter is implemented, the canonical video schema and storage lifecycle must be inspected or recovered from the authoritative database migrations. This is a deliberate compatibility and data-integrity gate, not a reason to invent a parallel asset table.
