@@ -98,7 +98,7 @@ export function createSupabaseViewOnceStorage({
       if (response.ok || response.status === 404) return { deleted: response.ok, alreadyAbsent: response.status === 404 };
       if (response.status === 400) {
         const body = await response.text().catch(() => "");
-        if (/object\s+not\s+found|not\s+found/i.test(body)) return { deleted: false, alreadyAbsent: true };
+        if (/object\s+not\s+found|object\s+does\s+not\s+exist/i.test(body)) return { deleted: false, alreadyAbsent: true };
       }
       throw storageError(response.status);
     },
