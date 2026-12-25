@@ -104,7 +104,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, private_media
 AS $function$
 DECLARE
-  v_changed boolean := false;
+  v_rows bigint := 0;
 BEGIN
   IF session_user NOT IN ('postgres', 'supabase_admin') THEN
     RAISE EXCEPTION 'Moderator provisioning is restricted to database operators'
