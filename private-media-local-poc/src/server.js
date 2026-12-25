@@ -2002,10 +2002,10 @@ async function handle(request, response) {
     if (request.method === "GET") {
       const moderationPreviewMatch = /^\\/api\\/moderation\\/view-once\\/([^/]+)\\/media$/.exec(url.pathname);
       if (moderationPreviewMatch) {
+        const actor = resolveActor(request);
         if (!moderationPreviewStorage || typeof viewOnceRepository.getModerationMedia !== "function") {
           throw new HttpError(503, "Private moderator preview is not configured.");
         }
-        const actor = resolveActor(request);
         const sessionId = decodeURIComponent(moderationPreviewMatch[1]);
         let media;
         try {
