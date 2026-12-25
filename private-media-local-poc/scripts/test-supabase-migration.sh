@@ -526,7 +526,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 -- Publication must remain closed until both independent approvals exist.
 -- Only the dedicated validator role can move processed -> validated,
 -- and it must hold the live lease for this exact validation job.
-SET ROLE private_media_gateway;
+RESET ROLE;
 UPDATE private_media.view_once_upload_sessions
 SET state = 'processed',
     uploaded_size = expected_size,
