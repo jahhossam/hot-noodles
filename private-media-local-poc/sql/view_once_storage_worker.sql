@@ -8,11 +8,10 @@ BEGIN
   END IF;
 END
 $role$;
-ALTER ROLE private_media_storage_worker NOLOGIN INHERIT NOBYPASSRLS;
+ALTER ROLE private_media_storage_worker NOLOGIN NOINHERIT NOBYPASSRLS;
 
--- Supabase Storage's custom-role pattern requires inheriting anon's baseline API grants.
--- Restrictive policies below narrow this role to the exact object in its signed JWT.
-GRANT anon TO private_media_storage_worker;
+-- This role deliberately does not inherit anon's broad Storage table grants.
+-- Its direct SELECT/INSERT grants and restrictive policies bound it to one signed object.
 GRANT private_media_storage_worker TO authenticator;
 GRANT USAGE ON SCHEMA storage TO private_media_storage_worker;
 GRANT SELECT, INSERT ON TABLE storage.objects TO private_media_storage_worker;
