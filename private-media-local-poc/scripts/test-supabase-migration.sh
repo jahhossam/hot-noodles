@@ -272,6 +272,9 @@ BEGIN
   ) OR NOT EXISTS (
     SELECT 1 FROM pg_trigger
     WHERE tgname = 'view_once_clip_approval_guard' AND NOT tgisinternal
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'view_once_clip_session_commit_guard' AND NOT tgisinternal
   ) THEN
     RAISE EXCEPTION 'View Once publication approval triggers are missing';
   END IF;
