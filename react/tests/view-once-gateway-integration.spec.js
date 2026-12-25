@@ -110,6 +110,116 @@ test('View Once TUS client resumes from the server offset after an interrupted c
   expect(createdMetadata).toContain('objectName ')
 })
 
+test('View Once TUS client replaces an expired saved upload URL with a fresh session', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium', 'Run the TUS expiry test once per browser suite.')
+  await signIn(page, ownerToken, ownerId)
+
+  const sessionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  const resumeKey = 'hn:view-once:tus:' + ownerId + ':' + sessionId
+  const oldUrl = 'https://tus.example.test/storage/v1/upload/resumable/expired-upload'
+  const newUrl = 'https://tus.example.test/storage/v1/upload/resumable/fresh-upload'
+  let oldHeadCount = 0
+  let createCount = 0
+  await page.evaluate(({ key, url }) => sessionStorage.setItem(key, url), { key: resumeKey, url: oldUrl })
+
+  await page.route('https://tus.example.test/**', async route => {
+    const method = route.request().method()
+    const cors = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, HEAD, PATCH, OPTIONS',
+      'Access-Control-Allow-Headers': 'authorization, apikey, tus-resumable, upload-length, upload-metadata, upload-offset, x-upsert, content-type',
+      'Access-Control-Expose-Headers': 'Location, Upload-Offset, Upload-Length, Tus-Resumable',
+    }
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+    if (method === 'HEAD' && route.request().url() === oldUrl) {
+      oldHeadCount += 1
+      return route.fulfill({ status: 404, headers: cors })
+    }
+    if (method === 'POST') {
+      createCount += 1
+      return route.fulfill({ status: 201, headers: { ...cors, Location: newUrl, 'Tus-Resumable': '1.0.0' } })
+    }
+    if (method === 'HEAD' && route.request().url() === newUrl) {
+      return route.fulfill({
+        status: 200,
+        headers: { ...cors, 'Tus-Resumable': '1.0.0', 'Upload-Offset': '0', 'Upload-Length': '1024' },
+      })
+    }
+    if (method === 'PATCH') {
+      return route.fulfill({ status: 204, headers: { ...cors, 'Tus-Resumable': '1.0.0', 'Upload-Offset': '1024' } })
+    }
+    return route.fulfill({ status: 405, headers: cors })
+  })
+
+  const result = await page.evaluate(async ({ sessionId }) => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    const file = new Blob([new Uint8Array(1024)], { type: 'video/mp4' })
+    const upload = {
+      sessionId,
+      tusEndpoint: 'https://tus.example.test/storage/v1/upload/resumable',
+      bucketName: 'private-media',
+      objectName: 'staging/view-once/' + sessionId,
+      maximumBytes: 50 * 1024 * 1024,
+    }
+    const completed = await api.uploadTus(upload, file)
+    const key = 'hn:view-once:tus:' + ownerId + ':' + sessionId
+    return { uploadedSize: completed.uploadedSize, savedUrl: sessionStorage.getItem(key) }
+  }, { sessionId })
+
+  expect(oldHeadCount).toBe(1)
+  expect(createCount).toBe(1)
+  expect(result.uploadedSize).toBe(1024)
+  expect(result.savedUrl).toBe(newUrl)
+})
+
+test('View Once TUS client preserves a saved URL when its HEAD check fails transiently', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium', 'Run the TUS retry test once per browser suite.')
+  await signIn(page, ownerToken, ownerId)
+
+  const sessionId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+  const resumeKey = 'hn:view-once:tus:' + ownerId + ':' + sessionId
+  const savedUrl = 'https://tus.example.test/storage/v1/upload/resumable/temporarily-unavailable'
+  let createCount = 0
+  await page.evaluate(({ key, url }) => sessionStorage.setItem(key, url), { key: resumeKey, url: savedUrl })
+
+  await page.route('https://tus.example.test/**', async route => {
+    const method = route.request().method()
+    const cors = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, HEAD, PATCH, OPTIONS',
+      'Access-Control-Allow-Headers': 'authorization, apikey, tus-resumable, upload-length, upload-metadata, upload-offset, x-upsert, content-type',
+      'Access-Control-Expose-Headers': 'Location, Upload-Offset, Upload-Length, Tus-Resumable',
+    }
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+    if (method === 'HEAD') return route.fulfill({ status: 503, headers: cors })
+    if (method === 'POST') {
+      createCount += 1
+      return route.fulfill({ status: 201, headers: { ...cors, Location: savedUrl, 'Tus-Resumable': '1.0.0' } })
+    }
+    return route.fulfill({ status: 405, headers: cors })
+  })
+
+  const result = await page.evaluate(async ({ sessionId }) => {
+    const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
+    const file = new Blob([new Uint8Array(1024)], { type: 'video/mp4' })
+    const upload = {
+      sessionId,
+      tusEndpoint: 'https://tus.example.test/storage/v1/upload/resumable',
+      bucketName: 'private-media',
+      objectName: 'staging/view-once/' + sessionId,
+      maximumBytes: 50 * 1024 * 1024,
+    }
+    let error = ''
+    try { await api.uploadTus(upload, file) } catch (caught) { error = caught.message }
+    const key = 'hn:view-once:tus:' + ownerId + ':' + sessionId
+    return { error, savedUrl: sessionStorage.getItem(key) }
+  }, { sessionId })
+
+  expect(result.error).toContain('503')
+  expect(result.savedUrl).toBe(savedUrl)
+  expect(createCount).toBe(0)
+})
+
 test('View Once TUS client refuses upload locations outside the configured Storage origin', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-chromium', 'Run the TUS security test once per browser suite.')
   await signIn(page, ownerToken, ownerId)
