@@ -48,6 +48,7 @@ async function harness(options = {}) {
     },
   };
   const validateMedia = async () => {
+    if (options.leaseLost) await new Promise(resolve => setTimeout(resolve, 1200));
     if (options.validatorError) throw Object.assign(new Error("internal detail"), { code: "validator_video_profile_invalid" });
     return {
       profile: "hn-view-once-v1", durationMs: 5000, width: 720, height: 1280,
@@ -58,7 +59,7 @@ async function harness(options = {}) {
   };
   const worker = createViewOnceValidationWorker({
     queue, repository, storage, validateMedia, workerId: "validator-test",
-    leaseMs: 90_000, heartbeatEveryMs: 25_000, tempRoot: root,
+    leaseMs: 90_000, heartbeatEveryMs: options.leaseLost ? 1_000 : 25_000, tempRoot: root,
   });
   return { worker, calls, root };
 }
