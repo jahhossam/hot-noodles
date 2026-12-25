@@ -139,29 +139,6 @@ try {
   const status = await viewOnceRepository.createStatus({
     statusId: viewOnceStatusId, ownerId: creatorId, now: now.toISOString(),
   });
-  await pool.query(
-    `INSERT INTO private_media.view_once_upload_sessions
-      (id, asset_id, owner_id, status_id, expected_size, expected_sha256,
-       duration_ms, content_type, staging_object_key, final_object_key,
-       uploaded_size, actual_sha256, state, created_at, expires_at, finalized_at,
-       updated_at, processed_object_key, poster_object_key, processed_size,
-       processed_sha256, poster_size, poster_sha256, processed_duration_ms,
-       rights_attested_at, rights_attested_by, moderation_status,
-       moderation_reviewed_at, moderation_reviewed_by)
-     VALUES ($1,$2,$3,$4,$5,$6,1000,'video/mp4',$7,$8,$5,$6,'validated',
-       $9,$10,$9,$9,$11,$12,$5,$6,4,$13,1000,$9,$3,'approved',$9,$14)`,
-    [
-      viewOnceUploadSessionId, viewOnceClipId, creatorId, status.id,
-      viewOnceFixtureBytes.length, viewOnceFixtureSha256,
-      "staging/view-once/" + viewOnceUploadSessionId,
-      "private/view-once/" + viewOnceClipId,
-      new Date(now.getTime() - 60_000).toISOString(),
-      new Date(now.getTime() + 20 * 60_000).toISOString(),
-      viewOnceProcessedKey, viewOncePosterKey,
-      createHash("sha256").update(Buffer.from([0xff, 0xd8, 0xff, 0xd9])).digest("hex"),
-      moderatorId,
-    ],
-  );
   const moderatorId = randomUUID();
   const uploadSessionId = randomUUID();
   const processedKey = "private/view-once-processed/" + viewOnceClipId;
