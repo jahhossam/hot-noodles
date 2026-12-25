@@ -85,7 +85,7 @@ jobs:
           # narrowly scoped helper functions; this grant exists only in CI.
           tus_migration="$workdir/supabase/migrations/20261224170000_view_once_tus_upload_rls.sql"
           {
-            printf '%s\n' 'GRANT USAGE, CREATE ON SCHEMA storage TO postgres;'
+            printf '%s\n' 'ALTER SCHEMA storage OWNER TO postgres;' 'GRANT USAGE, CREATE ON SCHEMA storage TO postgres;'
             cat "$tus_migration"
           } > "$tus_migration.tmp"
           mv "$tus_migration.tmp" "$tus_migration"
