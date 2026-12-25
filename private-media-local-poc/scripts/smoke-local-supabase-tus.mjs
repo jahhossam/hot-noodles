@@ -106,6 +106,20 @@ try {
   assert.equal(resumed.status, 200, "TUS HEAD resume check failed.");
   assert.equal(resumed.headers.get("upload-offset"), "512", "TUS did not retain the confirmed first chunk offset.");
 
+  // The upload URL itself is a bearer capability, but a different account's
+  // JWT must not authorize mutation of the owner's in-progress upload.
+  const crossOwnerPatch = await fetch(uploadUrl, {
+    method: "PATCH",
+    headers: {
+      ...headers(other.token),
+      "Content-Type": "application/offset+octet-stream",
+      "Upload-Offset": "512",
+    },
+    body: Buffer.from([0x41]),
+  });
+  assert.ok([401, 403, 404].includes(crossOwnerPatch.status),
+    "A different user could append to the owner's TUS upload: " + crossOwnerPatch.status);
+
   const secondPatch = await fetch(uploadUrl, {
     method: "PATCH",
     headers: {
