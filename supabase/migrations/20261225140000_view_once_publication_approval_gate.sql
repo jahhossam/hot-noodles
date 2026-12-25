@@ -126,8 +126,11 @@ BEGIN
          NEW.content_type IS DISTINCT FROM OLD.content_type OR
          NEW.published_at IS DISTINCT FROM OLD.published_at OR
          NEW.expires_at IS DISTINCT FROM OLD.expires_at OR
+         (NEW.removed_at IS DISTINCT FROM OLD.removed_at AND
+          NOT (OLD.state = 'published' AND NEW.state = 'removed')) OR
          (NEW.state IS DISTINCT FROM OLD.state AND
-          NOT (OLD.state = 'published' AND NEW.state = 'removed')) THEN
+          NOT (OLD.state = 'published' AND NEW.state = 'removed')) OR
+         (OLD.state = 'published' AND NEW.state = 'removed' AND NEW.removed_at IS NULL) THEN
         RAISE EXCEPTION 'Published View Once clip metadata is immutable'
           USING ERRCODE = '23514';
       END IF;
@@ -205,6 +208,11 @@ BEGIN
       AND s.processed_size = NEW.byte_size
       AND s.processed_sha256 = NEW.sha256
       AND NEW.content_type = 'video/mp4'
+      AND EXISTS (
+        SELECT 1 FROM private_media.view_once_clips c
+        WHERE c.clip_id = NEW.clip_id AND c.state = 'published'
+          AND c.object_key = NEW.object_key
+      )
   ) THEN
     RAISE EXCEPTION 'Published View Once clip must commit with its approved upload session'
       USING ERRCODE = '23514';
