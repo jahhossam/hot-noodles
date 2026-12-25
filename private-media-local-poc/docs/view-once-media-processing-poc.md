@@ -67,7 +67,7 @@ The dedicated abandoned-upload cleanup path is implemented in code and migration
 
 ### Storage deletion boundary
 
-- Migration `20261225130000_view_once_upload_cleanup_storage.sql` creates a separate `private_media_cleanup_storage_worker` role. It is `NOLOGIN NOINHERIT NOBYPASSRLS), has no list/read/upload/update permissions, and receives only DELETE plus the limited object metadata columns needed for Storage's delete filter.
+- Migration `20261225130000_view_once_upload_cleanup_storage.sql` creates a separate `private_media_cleanup_storage_worker` role. It is `NOLOGIN INHERIT NOBYPASSRLS` and follows Supabase Storage's custom-role membership pattern by inheriting `anon` baseline grants. Operation-specific restrictive RLS guards deny its SELECT, INSERT, and UPDATE paths except for the exact object's metadata lookup during DELETE; only a currently leased cleanup job can authorize the matching DELETE. It cannot list objects, download object bytes, upload, or update through Storage.
 - Storage RLS permits deletion only for the exact bucket and object key in a currently processing cleanup job, with a matching job ID and lease token in the short-lived JWT. A stale token, another key, an expired lease, or a different role is denied.
 - A restrictive SELECT policy permits only the exact object metadata lookup associated with the DELETE operation; it does not permit object downloads.
 - The server-side token issuer mints a distinct cleanup role JWT and binds it to the job, lease, bucket, and exact staging key. The HTTP adapter treats missing objects as idempotent success.
