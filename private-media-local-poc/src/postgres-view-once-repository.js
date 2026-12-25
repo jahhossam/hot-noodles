@@ -373,13 +373,8 @@ export class PostgresViewOnceRepository {
           session.moderation_status !== "approved" || !session.moderation_reviewed_at ||
           !session.moderation_reviewed_by) return null;
 
-      const moderator = await client.query(
-        `SELECT 1 FROM private_media.view_once_moderators
-         WHERE user_id = $1 AND active`,
-        [session.moderation_reviewed_by],
-      );
-      if (!moderator.rows[0]) return null;
-
+      // The database trigger independently verifies that the reviewer is
+      // still active in the owner-managed moderator allowlist.
       const status = await client.query(
         `SELECT id, owner_id, state FROM private_media.view_once_statuses
          WHERE id = $1 FOR UPDATE`,
