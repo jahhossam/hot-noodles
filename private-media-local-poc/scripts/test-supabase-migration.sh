@@ -474,7 +474,7 @@ BEGIN
     UPDATE private_media.view_once_upload_sessions
     SET rights_attested_by = '22222222-2222-4222-8222-222222222222'
     WHERE id = '44444444-4444-4444-8444-444444444444';
-    RAISE EXCEPTION 'another user unexpectedly attested the owner's rights';
+    RAISE EXCEPTION 'another user unexpectedly supplied the owner rights attestation';
   EXCEPTION WHEN check_violation THEN
     NULL;
   END;
