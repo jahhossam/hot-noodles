@@ -168,6 +168,20 @@ BEGIN
     RAISE EXCEPTION 'cleanup worker role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
   END IF;
 
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'private_media_cleanup_storage_worker'
+                 AND NOT rolcanlogin AND NOT rolinherit AND NOT rolbypassrls) THEN
+    RAISE EXCEPTION 'cleanup Storage role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
+  END IF;
+  IF NOT has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'DELETE')
+     OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'SELECT')
+     OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'INSERT')
+     OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'UPDATE') THEN
+    RAISE EXCEPTION 'cleanup Storage role must have DELETE only on storage.objects';
+  END IF;
+  IF NOT pg_has_role('authenticator', 'private_media_cleanup_storage_worker', 'MEMBER') THEN
+    RAISE EXCEPTION 'authenticator cannot assume the cleanup Storage role';
+  END IF;
+
   IF has_table_privilege('private_media_cleanup_worker', 'private_media.view_once_upload_cleanup_jobs', 'SELECT')
      OR has_table_privilege('private_media_cleanup_worker', 'private_media.view_once_upload_cleanup_jobs', 'INSERT')
      OR has_table_privilege('private_media_cleanup_worker', 'private_media.view_once_upload_cleanup_jobs', 'UPDATE')
