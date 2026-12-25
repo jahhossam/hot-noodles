@@ -92,8 +92,9 @@ BEGIN
         'private_media.view_once_upload_sessions'::regclass,
         'private_media.view_once_processing_jobs'::regclass,
         'private_media.view_once_upload_cleanup_jobs'::regclass,
-        'private_media.view_once_moderators'::regclass
-      ) AND relrowsecurity AND relforcerowsecurity) <> 10 THEN
+        'private_media.view_once_moderators'::regclass,
+        'private_media.view_once_validation_jobs'::regclass
+      ) AND relrowsecurity AND relforcerowsecurity) <> 11 THEN
     RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all ten private-media tables';
   END IF;
 
