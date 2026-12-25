@@ -2030,6 +2030,22 @@ async function handle(request, response) {
           if (error?.code === "storage_http_416") throw new HttpError(416, "Requested media range is not satisfiable.");
           throw error;
         }
+        const returnedLength = preview.contentLength && /^\\d+$/.test(preview.contentLength)
+          ? Number(preview.contentLength)
+          : null;
+        if (preview.status === 206) {
+          const match = /^bytes (\\d+)-(\\d+)\\/(\\d+)$/.exec(preview.contentRange || "");
+          if (!match || returnedLength === null ||
+              Number(match[3]) !== media.byteSize ||
+              Number(match[2]) < Number(match[1]) ||
+              returnedLength !== Number(match[2]) - Number(match[1]) + 1) {
+            preview.body.destroy();
+            throw new HttpError(502, "Private media range response failed integrity checks.");
+          }
+        } else if (returnedLength !== null && returnedLength !== media.byteSize) {
+          preview.body.destroy();
+          throw new HttpError(502, "Private media size does not match its approved metadata.");
+        }
         const headers = {
           "Content-Type": "video/mp4",
           "Accept-Ranges": preview.acceptRanges || "bytes",
@@ -2039,7 +2055,7 @@ async function handle(request, response) {
           "X-Content-Type-Options": "nosniff",
           "Referrer-Policy": "no-referrer",
         };
-        if (preview.contentLength && /^\\d+$/.test(preview.contentLength)) headers["Content-Length"] = preview.contentLength;
+        if (returnedLength !== null) headers["Content-Length"] = String(returnedLength);
         if (preview.status === 206 && preview.contentRange) headers["Content-Range"] = preview.contentRange;
         response.writeHead(preview.status, headers);
         preview.body.on("error", () => response.destroy());
