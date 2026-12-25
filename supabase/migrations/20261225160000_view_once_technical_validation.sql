@@ -94,7 +94,7 @@ GRANT UPDATE (
 CREATE FUNCTION private_media.enforce_view_once_technical_validation()
 RETURNS trigger
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = pg_catalog, private_media
 AS $function$
 BEGIN
