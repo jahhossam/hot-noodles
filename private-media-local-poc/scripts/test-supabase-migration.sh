@@ -572,7 +572,7 @@ BEGIN
         validation_lease_token = '99999999-9999-4999-8999-999999999999'
     WHERE id = '44444444-4444-4444-8444-444444444444';
     RAISE EXCEPTION 'gateway unexpectedly bypassed the independent validator role';
-  EXCEPTION WHEN check_violation THEN
+  EXCEPTION WHEN check_violation OR insufficient_privilege THEN
     NULL;
   END;
 END
