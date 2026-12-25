@@ -6,7 +6,7 @@
 -- The bucket is private-media. The only user-writable path is the exact,
 -- server-generated staging key already recorded for the authenticated owner.
 
-CREATE OR REPLACE FUNCTION storage.view_once_upload_session_allows(
+CREATE OR REPLACE FUNCTION private_media.view_once_upload_session_allows(
   p_bucket_id text,
   p_name text,
   p_metadata jsonb DEFAULT '{}'::jsonb
@@ -47,9 +47,9 @@ AS $function$
   );
 $function$;
 
-REVOKE ALL ON FUNCTION storage.view_once_upload_session_allows(text, text, jsonb)
+REVOKE ALL ON FUNCTION private_media.view_once_upload_session_allows(text, text, jsonb)
   FROM PUBLIC, anon, service_role;
-GRANT EXECUTE ON FUNCTION storage.view_once_upload_session_allows(text, text, jsonb)
+GRANT EXECUTE ON FUNCTION private_media.view_once_upload_session_allows(text, text, jsonb)
   TO authenticated, anon;
 
 -- TUS HEAD requests and UPDATE row visibility require an owner-scoped
@@ -61,7 +61,7 @@ CREATE POLICY view_once_authenticated_tus_select
   USING (
     bucket_id = 'private-media'
     AND name LIKE 'staging/view-once/%'
-    AND storage.view_once_upload_session_allows(bucket_id, name, metadata)
+    AND private_media.view_once_upload_session_allows(bucket_id, name, metadata)
   );
 
 DROP POLICY IF EXISTS view_once_authenticated_tus_select_guard ON storage.objects;
@@ -70,7 +70,7 @@ CREATE POLICY view_once_authenticated_tus_select_guard
   USING (
     bucket_id <> 'private-media'
     OR name NOT LIKE 'staging/view-once/%'
-    OR storage.view_once_upload_session_allows(bucket_id, name, metadata)
+    OR private_media.view_once_upload_session_allows(bucket_id, name, metadata)
   );
 
 -- Permissive policies grant only the intended staging operation. The
@@ -82,7 +82,7 @@ CREATE POLICY view_once_authenticated_tus_insert
   WITH CHECK (
     bucket_id = 'private-media'
     AND name LIKE 'staging/view-once/%'
-    AND storage.view_once_upload_session_allows(bucket_id, name, metadata)
+    AND private_media.view_once_upload_session_allows(bucket_id, name, metadata)
   );
 
 DROP POLICY IF EXISTS view_once_authenticated_tus_update ON storage.objects;
@@ -91,12 +91,12 @@ CREATE POLICY view_once_authenticated_tus_update
   USING (
     bucket_id = 'private-media'
     AND name LIKE 'staging/view-once/%'
-    AND storage.view_once_upload_session_allows(bucket_id, name, metadata)
+    AND private_media.view_once_upload_session_allows(bucket_id, name, metadata)
   )
   WITH CHECK (
     bucket_id = 'private-media'
     AND name LIKE 'staging/view-once/%'
-    AND storage.view_once_upload_session_allows(bucket_id, name, metadata)
+    AND private_media.view_once_upload_session_allows(bucket_id, name, metadata)
   );
 
 DROP POLICY IF EXISTS view_once_authenticated_tus_insert_guard ON storage.objects;
@@ -105,12 +105,12 @@ CREATE POLICY view_once_authenticated_tus_insert_guard
   WITH CHECK (
     bucket_id <> 'private-media'
     OR name NOT LIKE 'staging/view-once/%'
-    OR storage.view_once_upload_session_allows(bucket_id, name, metadata)
+    OR private_media.view_once_upload_session_allows(bucket_id, name, metadata)
   );
 
 -- A broad pre-existing UPDATE policy must not let a user move their
 -- staging object into a public or otherwise less-restricted prefix.
-CREATE OR REPLACE FUNCTION storage.protect_view_once_staging_object()
+CREATE OR REPLACE FUNCTION private_media.protect_view_once_staging_object()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -128,7 +128,7 @@ BEGIN
       RAISE EXCEPTION 'View Once staging object paths are immutable'
         USING ERRCODE = '42501';
     END IF;
-    IF NOT storage.view_once_upload_session_allows(NEW.bucket_id, NEW.name, NEW.metadata) THEN
+    IF NOT private_media.view_once_upload_session_allows(NEW.bucket_id, NEW.name, NEW.metadata) THEN
       RAISE EXCEPTION 'View Once upload session is no longer active'
         USING ERRCODE = '42501';
     END IF;
@@ -137,13 +137,13 @@ BEGIN
 END;
 $trigger$;
 
-REVOKE ALL ON FUNCTION storage.protect_view_once_staging_object()
+REVOKE ALL ON FUNCTION private_media.protect_view_once_staging_object()
   FROM PUBLIC, anon, authenticated, service_role;
 DROP TRIGGER IF EXISTS protect_view_once_staging_object ON storage.objects;
 CREATE TRIGGER protect_view_once_staging_object
   BEFORE UPDATE ON storage.objects
   FOR EACH ROW
-  EXECUTE FUNCTION storage.protect_view_once_staging_object();
+  EXECUTE FUNCTION private_media.protect_view_once_staging_object();
 
 DROP POLICY IF EXISTS view_once_authenticated_tus_delete_guard ON storage.objects;
 CREATE POLICY view_once_authenticated_tus_delete_guard
@@ -151,7 +151,7 @@ CREATE POLICY view_once_authenticated_tus_delete_guard
   USING (
     bucket_id <> 'private-media'
     OR name NOT LIKE 'staging/view-once/%'
-    OR storage.view_once_upload_session_allows(bucket_id, name, metadata)
+    OR private_media.view_once_upload_session_allows(bucket_id, name, metadata)
   );
 
 DROP POLICY IF EXISTS view_once_authenticated_tus_update_guard ON storage.objects;
@@ -160,10 +160,10 @@ CREATE POLICY view_once_authenticated_tus_update_guard
   USING (
     bucket_id <> 'private-media'
     OR name NOT LIKE 'staging/view-once/%'
-    OR storage.view_once_upload_session_allows(bucket_id, name, metadata)
+    OR private_media.view_once_upload_session_allows(bucket_id, name, metadata)
   )
   WITH CHECK (
     bucket_id <> 'private-media'
     OR name NOT LIKE 'staging/view-once/%'
-    OR storage.view_once_upload_session_allows(bucket_id, name, metadata)
+    OR private_media.view_once_upload_session_allows(bucket_id, name, metadata)
   );
