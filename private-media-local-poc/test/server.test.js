@@ -372,6 +372,11 @@ test("newly finalized View Once uploads remain private until processing and appr
   assert.equal(complete.response.status, 200);
   assert.equal(complete.data.state, "uploaded");
   assert.equal(complete.data.checksumMatches, true);
+  const lateAttestation = await request(
+    "/api/uploads/" + created.data.sessionId + "/attest-rights",
+    { actor: "owner-1", method: "POST" },
+  );
+  assert.equal(lateAttestation.response.status, 409);
 
   const coverBytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
   const cover = await fetch(BASE + created.data.coverPath, {
