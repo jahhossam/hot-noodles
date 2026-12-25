@@ -21,9 +21,9 @@ test("Postgres cleanup queue calls only scoped database functions under the clea
   const queue=new PostgresViewOnceUploadCleanupQueue({pool});
   assert.equal(await queue.enqueueExpired({now:"2026-12-25T12:00:00Z",batchSize:3}),3);
   assert.deepEqual(await queue.claimNext({now:"2026-12-25T12:00:00Z",leaseMs:90000}),fakeJob);
-  assert.equal(await queue.heartbeat({jobId:fakeJob.id,leaseToken:fakeJob.lease_token,now:"2026-12-25T12:00:00Z"}),"2026-12-25T12:00:00.000Z");
-  assert.equal(await queue.complete({jobId:fakeJob.id,leaseToken:fakeJob.lease_token,now:"2026-12-25T12:00:00Z"}),true);
-  assert.equal(await queue.fail({jobId:fakeJob.id,leaseToken:fakeJob.lease_token,now:"2026-12-25T12:00:00Z",errorCode:"permanent_storage_http_403"}),"dead");
+  assert.equal(await queue.heartbeat({jobId:fakeJob.id,leaseToken:fakeJob.lease_token}),"2026-12-25T12:00:00.000Z");
+  assert.equal(await queue.complete({jobId:fakeJob.id,leaseToken:fakeJob.lease_token}),true);
+  assert.equal(await queue.fail({jobId:fakeJob.id,leaseToken:fakeJob.lease_token,errorCode:"permanent_storage_http_403"}),"dead");
   assert.equal(calls.filter(x=>x.sql==='SET LOCAL ROLE "private_media_cleanup_worker"').length,5);
   assert.equal(calls.filter(x=>x.sql==="RELEASE").length,5);
 });
