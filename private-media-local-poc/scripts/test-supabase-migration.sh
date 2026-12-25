@@ -517,6 +517,19 @@ SET state = 'published',
     published_clip_id = asset_id,
     published_at = statement_timestamp()
 WHERE id = '44444444-4444-4444-8444-444444444444';
+
+DO $immutable_clip$
+BEGIN
+  BEGIN
+    UPDATE private_media.view_once_clips
+    SET object_key = 'private/view-once-processed/tampered'
+    WHERE clip_id = '55555555-5555-4555-8555-555555555555';
+    RAISE EXCEPTION 'published View Once rendition key unexpectedly changed';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+END
+$immutable_clip$;
 RESET ROLE;
 SQL
 
