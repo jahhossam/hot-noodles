@@ -33,8 +33,8 @@ function digestStream(maxBytes) {
 
 /**
  * Minimal private-bucket adapter. tokenProvider must mint a short-lived
- * private_media_storage_worker JWT for exactly one operation and object key.
- * No service-role/secret key, signed URL, list, delete, or overwrite path exists.
+ * private_media_storage_worker JWT for one read/insert, or a lease-bound cleanup
+ * JWT for one exact staging-object deletion. No service-role key, list, or signed URL.
  */
 export function createSupabaseViewOnceStorage({
   projectUrl, bucketId, publishableKey, tokenProvider, fetchImpl = fetch,
@@ -55,9 +55,9 @@ export function createSupabaseViewOnceStorage({
     return new URL(`/storage/v1/object/${encodeURIComponent(bucketId)}/${encoded}`, base).toString();
   }
 
-  async function request(operation, key, init = {}) {
+  async function request(operation, key, init = {}, cleanupScope = {}) {
     const url = objectUrl(key);
-    const jwt = await tokenProvider({ operation, bucketId, objectKey: key, expiresInSeconds: 60 });
+    const jwt = await tokenProvider({ operation, bucketId, objectKey: key, expiresInSeconds: 60, ...cleanupScope });
     if (typeof jwt !== "string" || jwt.split(".").length !== 3) {
       throw Object.assign(new Error("Scoped Storage token provider returned an invalid JWT."), { code: "storage_token_invalid" });
     }
@@ -87,6 +87,22 @@ export function createSupabaseViewOnceStorage({
   }
 
   return {
+    async deleteStagingObject(key, { cleanupJobId, leaseToken } = {}) {
+      if (!(key.startsWith("staging/view-once/") || key.startsWith("staging/view-once-covers/")) ||
+          typeof cleanupJobId !== "string" || typeof leaseToken !== "string") {
+        throw Object.assign(new Error("A staging key and active cleanup lease are required."), { code: "worker_cleanup_scope_invalid" });
+      }
+      const response = await request("delete", key, { method: "DELETE" }, {
+        cleanupJobId, cleanupLeaseToken: leaseToken,
+      });
+      if (response.ok || response.status === 404) return { deleted: response.ok, alreadyAbsent: response.status === 404 };
+      if (response.status === 400) {
+        const body = await response.text().catch(() => "");
+        if (/object\s+not\s+found|not\s+found/i.test(body)) return { deleted: false, alreadyAbsent: true };
+      }
+      throw storageError(response.status);
+    },
+
     async downloadToFile(key, targetPath, { mode = 0o600, maxBytes, signal } = {}) {
       if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new TypeError("A positive download byte limit is required.");
       const response = await request("select", key, { method: "GET", signal });
