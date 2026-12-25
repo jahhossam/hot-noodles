@@ -451,6 +451,14 @@ test("View Once TUS sessions expose only the server-selected staging key and can
   });
   assert.equal(cancelled.response.status, 200);
   assert.equal(cancelled.data.state, "cancelled");
+  assert.equal(cancelled.data.cleanupComplete, true);
+
+  const repeatedCancel = await request("/api/uploads/" + created.data.sessionId, {
+    actor: "owner-1", method: "DELETE",
+  });
+  assert.equal(repeatedCancel.response.status, 200);
+  assert.equal(repeatedCancel.data.state, "cancelled");
+  assert.equal(repeatedCancel.data.cleanupComplete, true);
 
   const lateUpload = await fetch(BASE + created.data.uploadPath, {
     method: "PUT",
