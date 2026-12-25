@@ -345,6 +345,24 @@ test("newly finalized View Once uploads remain private until processing and appr
   });
   assert.equal(created.response.status, 201);
 
+  const unauthorizedAttestation = await request(
+    "/api/uploads/" + created.data.sessionId + "/attest-rights",
+    { actor: "member-1", method: "POST" },
+  );
+  assert.equal(unauthorizedAttestation.response.status, 404);
+  const attested = await request(
+    "/api/uploads/" + created.data.sessionId + "/attest-rights",
+    { actor: "owner-1", method: "POST" },
+  );
+  assert.equal(attested.response.status, 200);
+  assert.equal(attested.data.rightsAttested, true);
+  const repeatedAttestation = await request(
+    "/api/uploads/" + created.data.sessionId + "/attest-rights",
+    { actor: "owner-1", method: "POST" },
+  );
+  assert.equal(repeatedAttestation.response.status, 200);
+  assert.equal(repeatedAttestation.data.rightsAttested, true);
+
   const uploaded = await fetch(BASE + created.data.uploadPath, {
     method: "PUT", headers: { "X-Demo-User": "owner-1", "Content-Type": "application/octet-stream" }, body: bytes,
   });
@@ -388,7 +406,7 @@ test("newly finalized View Once uploads remain private until processing and appr
   const assetStatus = await request("/api/assets/" + finalized.data.assetId, { actor: "owner-1" });
   assert.equal(assetStatus.response.status, 200);
   assert.equal(assetStatus.data.lifecycleState, "awaiting_validation");
-  assert.equal(assetStatus.data.rightsAttested, false);
+  assert.equal(assetStatus.data.rightsAttested, true);
   assert.equal(assetStatus.data.moderationStatus, "pending_review");
   return;
   const setCookies = claim.response.headers.get("set-cookie") || "";
