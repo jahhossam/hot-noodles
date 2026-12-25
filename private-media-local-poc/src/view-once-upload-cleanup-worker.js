@@ -19,8 +19,10 @@ export function createViewOnceUploadCleanupWorker({
   }
 
   async function runOnce() {
+    const enqueued = typeof queue.enqueueExpired === "function"
+      ? await queue.enqueueExpired({ now: clock().toISOString(), batchSize: 100 }) : 0;
     const job = await queue.claimNext({ workerId, now: clock().toISOString(), leaseMs });
-    if (!job) return { claimed: false };
+    if (!job) return { claimed: false, enqueued };
     if (!UUID.test(job.id || "") || !UUID.test(job.upload_session_id || "") ||
         !UUID.test(job.lease_token || "") || job.bucket_id !== "private-media" ||
         typeof job.staging_object_key !== "string" ||
@@ -65,7 +67,7 @@ export function createViewOnceUploadCleanupWorker({
       const completed = await queue.complete({
         jobId: job.id, leaseToken: job.lease_token, now: clock().toISOString(),
       });
-      return { claimed: true, completed: completed === true, leaseLost: completed !== true };
+      return { claimed: true, completed: completed === true, leaseLost: completed !== true, enqueued };
     } catch (error) {
       if (heartbeatInFlight) await heartbeatInFlight;
       if (leaseLost) return { claimed: true, completed: false, leaseLost: true };
@@ -73,7 +75,7 @@ export function createViewOnceUploadCleanupWorker({
         jobId: job.id, leaseToken: job.lease_token,
         now: clock().toISOString(), errorCode: normalizedErrorCode(error),
       });
-      return { claimed: true, completed: false, retryState: state, errorCode: normalizedErrorCode(error) };
+      return { claimed: true, completed: false, retryState: state, errorCode: normalizedErrorCode(error), enqueued };
     } finally {
       clearInterval(heartbeatTimer);
     }
