@@ -214,7 +214,6 @@ try {
     );
     assert.equal(staleHeartbeat.rows[0].lease, null, "A stale cleanup lease token renewed a job.");
 
-    const failedAt = new Date();
     const failed = await cleanupClient.query(
       "SELECT private_media.fail_view_once_upload_cleanup($1, $2, 'storage_unavailable') AS state",
       [firstLease.id, firstLease.lease_token],
@@ -227,7 +226,7 @@ try {
     );
     assert.equal(staleComplete.rows[0].completed, false, "A stale cleanup lease completed a retried job.");
 
-    const secondLeaseAt = new Date(failedAt.getTime() + 2000);
+    await new Promise(resolve => setTimeout(resolve, 2100)); // DB-owned retry backoff is two seconds after the first failure.
     const secondClaim = await cleanupClient.query(
       "SELECT * FROM private_media.claim_view_once_upload_cleanup($1)",
       [90000],
