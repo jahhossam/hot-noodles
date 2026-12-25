@@ -294,10 +294,10 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'private_media_storage_worker'
-                 AND NOT rolcanlogin AND rolinherit AND NOT rolbypassrls) THEN
-    RAISE EXCEPTION 'View Once Storage worker role flags are not NOLOGIN INHERIT NOBYPASSRLS';
+                 AND NOT rolcanlogin AND NOT rolinherit AND NOT rolbypassrls) THEN
+    RAISE EXCEPTION 'View Once Storage worker role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
   END IF;
-  IF NOT pg_has_role('private_media_storage_worker', 'anon', 'MEMBER')
+  IF pg_has_role('private_media_storage_worker', 'anon', 'MEMBER')
      OR NOT pg_has_role('authenticator', 'private_media_storage_worker', 'MEMBER')
      OR NOT has_table_privilege('private_media_storage_worker', 'storage.objects', 'SELECT')
      OR NOT has_table_privilege('private_media_storage_worker', 'storage.objects', 'INSERT')
