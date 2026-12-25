@@ -75,7 +75,8 @@ jobs:
             20261224005218_view_once_upload_sessions.sql \
             20261224120000_view_once_processing_queue.sql \
             20261224143000_view_once_processed_state.sql \
-            20261224170000_view_once_tus_upload_rls.sql
+            20261224170000_view_once_tus_upload_rls.sql \
+            20261225120000_view_once_upload_cleanup_queue.sql
           do
             cp "supabase/migrations/$migration" "$workdir/supabase/migrations/"
           done
