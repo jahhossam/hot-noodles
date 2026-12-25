@@ -54,18 +54,27 @@ node --test test/view-once-media-processing.test.js
 
 The fixtures are synthetic. Outputs remain local test artifacts and must not be uploaded to production Storage or committed.
 
-## Abandoned-upload cleanup — security design, implementation pending
+## Abandoned-upload cleanup — implementation status
 
-The owner DELETE endpoint is a recovery path, not a janitor: an owner may never return to remove an expired upload. Automatic cleanup must therefore be a separate durable lifecycle and must not reuse the media-processing queue.
+The dedicated abandoned-upload cleanup path is implemented in code and migrations, but is not deployed or running in the hosted project.
 
-The cleanup implementation must preserve these invariants:
+### Database lifecycle
 
-1. **Invalidate before deleting.** In one database transaction, select only sessions whose expiry has passed and whose state is one of `created`, `receiving`, or `uploaded`; transition them to `expired` and enqueue cleanup. A concurrent TUS authorization check must then reject further writes. Never enqueue `finalizing`, `finalized`, `processed`, `validated`, or `published` sessions through this path.
-2. **Keep cleanup records independent of account/session cascades.** The cleanup record must retain the immutable session ID and exact server-generated staging and cover keys even if an account deletion later cascades through the upload-session table. It must not accept client-supplied keys or arbitrary bucket names.
-3. **Use a dedicated worker identity and queue.** The worker must not inherit the media-processing worker's read/write permissions. Claim jobs with `FOR UPDATE SKIP LOCKED`, a random lease token, a bounded lease, heartbeat, retry backoff and a dead-letter state. Every state mutation must be fenced by the current lease token.
-4. **Constrain deletion at both layers.** The worker may delete only the exact staging keys captured by the cleanup job, and only under the configured private-media bucket. The Storage authorization path must independently verify the cleanup job is currently leased to the worker. Do not grant broad bucket delete, list, update, or signed-URL permissions.
-5. **Make retries idempotent.** Missing objects count as already-cleaned; transient Storage failures retry; permanent failures become visible dead-letter records for operator review. A database success must never be recorded before Storage confirms deletion (or confirms the object is absent).
-6. **Separate TUS multipart expiry.** Deleting a completed staging object is not proof that an abandoned/incomplete TUS multipart upload has been purged. The resumable-upload service's own expiry/cleanup behavior must be configured and tested separately.
+- Migration `20261225120000_view_once_upload_cleanup_queue.sql` creates an independent queue with no foreign key to upload sessions or accounts. It retains only the immutable upload-session ID, the fixed private bucket, and exact staging/cover keys copied from the database session.
+- Enqueueing selects only expired `created`, `receiving`, and `uploaded` sessions under row locks, transitions them to `expired`, then inserts the cleanup job in the same transaction. Finalizing, finalized, processed, validated, published, and rejected media are not eligible.
+- The separate `private_media_cleanup_worker` role has no direct queue-table privileges. It can call only the enqueue, claim, heartbeat, complete, and fail functions.
+- Jobs use `FOR UPDATE SKIP LOCKED`, random lease tokens, bounded leases, heartbeats, exponential retry delay, and a dead-letter state. Mutations require the current lease token.
 
-No janitor queue, worker, role, or Storage policy is implemented by this design note. The current owner-triggered cancellation/expiry cleanup remains the only application cleanup path. Do not apply any hosted migration or Storage policy until the complete local queue/worker/authorization tests pass.
+### Storage deletion boundary
 
+- Migration `20261225130000_view_once_upload_cleanup_storage.sql` creates a separate `private_media_cleanup_storage_worker` role. It is `NOLOGIN NOINHERIT NOBYPASSRLS), has no list/read/upload/update permissions, and receives only DELETE plus the limited object metadata columns needed for Storage's delete filter.
+- Storage RLS permits deletion only for the exact bucket and object key in a currently processing cleanup job, with a matching job ID and lease token in the short-lived JWT. A stale token, another key, an expired lease, or a different role is denied.
+- A restrictive SELECT policy permits only the exact object metadata lookup associated with the DELETE operation; it does not permit object downloads.
+- The server-side token issuer mints a distinct cleanup role JWT and binds it to the job, lease, bucket, and exact staging key. The HTTP adapter treats missing objects as idempotent success.
+- The standalone worker is `scripts/run-view-once-upload-cleanup-worker.mjs`, started with `npm run view-once:cleanup-worker`. It requires a dedicated database login with membership in `private_media_cleanup_worker`, plus the configured Supabase URL, publishable key, private bucket, worker signing key/subject, and the existing View Once storage prefixes. It does not use a service-role key.
+
+### Remaining lifecycle boundary
+
+TUS multipart expiry is separate from completed staging-object deletion. This worker does not prove that incomplete or abandoned multipart upload records are purged by the resumable-upload service. That expiry behavior still needs a separate configuration and integration test.
+
+The migrations, worker, and tests are committed to the feature branch only. They have not been applied to hosted Supabase, and the worker has not been provisioned or started there. Do not apply hosted migrations or start the worker until all local CI checks pass and the dedicated database login/signing-key setup is reviewed.
