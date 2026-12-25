@@ -9,7 +9,11 @@ BEGIN
   END IF;
 END
 $role$;
-ALTER ROLE private_media_cleanup_storage_worker NOLOGIN NOINHERIT NOBYPASSRLS;
+ALTER ROLE private_media_cleanup_storage_worker NOLOGIN INHERIT NOBYPASSRLS;
+-- Supabase Storage's authenticator role pattern requires inheriting anon's
+-- baseline API grants. Restrictive RLS policies below deny every non-delete
+-- object operation for this role.
+GRANT anon TO private_media_cleanup_storage_worker;
 GRANT private_media_cleanup_storage_worker TO authenticator;
 GRANT USAGE ON SCHEMA storage, private_media, auth TO private_media_cleanup_storage_worker;
 GRANT EXECUTE ON FUNCTION auth.jwt() TO private_media_cleanup_storage_worker;
@@ -78,6 +82,17 @@ CREATE POLICY view_once_cleanup_select_scope_guard
     storage.allow_only_operation('storage.object.delete')
     AND private_media.view_once_cleanup_storage_delete_allows(bucket_id, name)
   );
+
+DROP POLICY IF EXISTS view_once_cleanup_insert_scope_guard ON storage.objects;
+CREATE POLICY view_once_cleanup_insert_scope_guard
+  ON storage.objects AS RESTRICTIVE FOR INSERT TO private_media_cleanup_storage_worker
+  WITH CHECK (false);
+
+DROP POLICY IF EXISTS view_once_cleanup_update_scope_guard ON storage.objects;
+CREATE POLICY view_once_cleanup_update_scope_guard
+  ON storage.objects AS RESTRICTIVE FOR UPDATE TO private_media_cleanup_storage_worker
+  USING (false)
+  WITH CHECK (false);
 
 DROP POLICY IF EXISTS view_once_cleanup_delete_exact_object ON storage.objects;
 CREATE POLICY view_once_cleanup_delete_exact_object
