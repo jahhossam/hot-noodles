@@ -41,6 +41,8 @@ export function createViewOnceStorageTokenIssuer({
   quarantinePrefix = process.env.VIEW_ONCE_QUARANTINE_PREFIX,
   renditionPrefix = process.env.VIEW_ONCE_RENDITION_PREFIX,
   posterPrefix = process.env.VIEW_ONCE_POSTER_PREFIX,
+  cleanupStagingPrefix = "staging/view-once",
+  cleanupCoverPrefix = "staging/view-once-covers",
   now = () => Math.floor(Date.now() / 1000),
 } = {}) {
   if (!/^[a-z0-9_-]{1,100}$/i.test(bucketId || "") || !UUID.test(subject || "")) {
@@ -52,9 +54,11 @@ export function createViewOnceStorageTokenIssuer({
     poster: normalizePrefix(posterPrefix, "VIEW_ONCE_POSTER_PREFIX"),
   };
   if (new Set(Object.values(prefixes)).size !== 3) throw new TypeError("Quarantine, rendition and poster prefixes must be distinct.");
+  const cleanupPrefixes = [normalizePrefix(cleanupStagingPrefix, "cleanupStagingPrefix"), normalizePrefix(cleanupCoverPrefix, "cleanupCoverPrefix")];
+  if (new Set([...Object.values(prefixes), ...cleanupPrefixes]).size !== 5) throw new TypeError("Storage worker prefixes must be distinct.");
   const signer = loadSigner({ signingJwk, legacyJwtSecret });
 
-  return async function issueStorageToken({ operation, bucketId: requestedBucket, objectKey, expiresInSeconds = 60 }) {
+  return async function issueStorageToken({ operation, bucketId: requestedBucket, objectKey, expiresInSeconds = 60, cleanupJobId, cleanupLeaseToken }) {
     if (requestedBucket !== bucketId || !SAFE_KEY(objectKey) ||
         !Number.isInteger(expiresInSeconds) || expiresInSeconds < 1 || expiresInSeconds > 60) {
       throw Object.assign(new Error("Storage token request is outside the configured scope."), { code: "storage_token_scope_denied" });
@@ -62,18 +66,22 @@ export function createViewOnceStorageTokenIssuer({
     const isQuarantine = objectKey.startsWith(prefixes.quarantine);
     const isRendition = objectKey.startsWith(prefixes.rendition);
     const isPoster = objectKey.startsWith(prefixes.poster);
+    const isCleanupKey = cleanupPrefixes.some(prefix => objectKey.startsWith(prefix));
+    const cleanupScopeValid = UUID.test(cleanupJobId || "") && UUID.test(cleanupLeaseToken || "");
+    const isCleanupDelete = operation === "delete" && isCleanupKey && cleanupScopeValid;
     const allowed = operation === "select"
       ? isQuarantine || isRendition || isPoster
-      : operation === "insert" && (isRendition || isPoster);
-    if (!allowed) throw Object.assign(new Error("Storage token request is outside the configured object prefixes."), { code: "storage_token_scope_denied" });
+      : operation === "insert" && (isRendition || isPoster) || isCleanupDelete;
+    if (!allowed) throw Object.assign(new Error("Storage token request is outside the configured object prefixes or cleanup lease scope."), { code: "storage_token_scope_denied" });
 
     const issuedAt = now();
     if (!Number.isSafeInteger(issuedAt) || issuedAt < 1) throw new TypeError("Token issuer clock returned an invalid timestamp.");
     const header = { alg: signer.algorithm, typ: "JWT", ...(signer.kid ? { kid: signer.kid } : {}) };
     const payload = {
-      role: "private_media_storage_worker", sub: subject, iat: issuedAt,
-      exp: issuedAt + expiresInSeconds, jti: randomUUID(),
+      role: isCleanupDelete ? "private_media_cleanup_storage_worker" : "private_media_storage_worker",
+      sub: subject, iat: issuedAt, exp: issuedAt + expiresInSeconds, jti: randomUUID(),
       storage_operation: operation, storage_bucket: bucketId, storage_object_key: objectKey,
+      ...(isCleanupDelete ? { cleanup_job_id: cleanupJobId, cleanup_lease_token: cleanupLeaseToken } : {}),
     };
     const signingInput = `${encode(header)}.${encode(payload)}`;
     return `${signingInput}.${signer.sign(signingInput).toString("base64url")}`;
