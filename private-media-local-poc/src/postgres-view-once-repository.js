@@ -261,6 +261,69 @@ export class PostgresViewOnceRepository {
     });
   }
 
+  async listModerationQueue({ moderatorId, limit = 30 }) {
+    if (!moderatorId || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new Error("A moderator identity and queue limit from 1 to 100 are required.");
+    }
+    return this.#transaction(async client => {
+      const result = await client.query(
+        "SELECT * FROM private_media.list_view_once_moderation_queue($1, $2)",
+        [moderatorId, limit],
+      );
+      return result.rows.map(row => ({
+        sessionId: row.session_id,
+        assetId: row.asset_id,
+        ownerId: row.owner_id,
+        submittedAt: iso(row.submitted_at),
+        durationMs: row.duration_ms,
+        processedSize: Number(row.processed_size),
+        posterSize: Number(row.poster_size),
+      }));
+    });
+  }
+
+  async getModerationMedia({ moderatorId, sessionId }) {
+    if (!moderatorId || !sessionId) return null;
+    return this.#transaction(async client => {
+      const result = await client.query(
+        "SELECT * FROM private_media.get_view_once_moderation_media($1, $2)",
+        [moderatorId, sessionId],
+      );
+      const row = result.rows[0];
+      return row ? {
+        sessionId: row.session_id,
+        assetId: row.asset_id,
+        objectKey: row.rendition_object_key,
+        posterObjectKey: row.poster_object_key,
+        contentType: row.content_type,
+        durationMs: row.duration_ms,
+        byteSize: Number(row.byte_size),
+        sha256: row.sha256,
+      } : null;
+    });
+  }
+
+  async decideModeration({ moderatorId, sessionId, decision, note = null }) {
+    if (!moderatorId || !sessionId || !["approved", "rejected"].includes(decision) ||
+        (note != null && (typeof note !== "string" || note.length > 1000))) {
+      throw new Error("A valid moderator decision is required.");
+    }
+    return this.#transaction(async client => {
+      const result = await client.query(
+        "SELECT * FROM private_media.decide_view_once_moderation($1, $2, $3, $4)",
+        [moderatorId, sessionId, decision, note],
+      );
+      const row = result.rows[0];
+      return row ? {
+        sessionId: row.session_id,
+        moderationStatus: row.moderation_status,
+        reviewedAt: iso(row.reviewed_at),
+        reviewedBy: row.reviewed_by,
+        decisionNote: row.decision_note,
+      } : null;
+    });
+  }
+
   async finalizeUploadSessionAndEnqueueJob({ sessionId, ownerId, patch = {}, now }) {
     const instant = new Date(now);
     if (!Number.isFinite(instant.getTime())) throw new Error("A valid finalization timestamp is required.");
