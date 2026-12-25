@@ -55,6 +55,8 @@ REVOKE ALL ON FUNCTION private_media.view_once_cleanup_storage_delete_allows(tex
        private_media_worker, private_media_cleanup_worker;
 GRANT EXECUTE ON FUNCTION private_media.view_once_cleanup_storage_delete_allows(text, text)
   TO PUBLIC;
+GRANT EXECUTE ON FUNCTION private_media.view_once_upload_session_allows(text, text, jsonb)
+  TO private_media_cleanup_storage_worker;
 
 DROP POLICY IF EXISTS view_once_cleanup_delete_exact_object ON storage.objects;
 CREATE POLICY view_once_cleanup_delete_exact_object
