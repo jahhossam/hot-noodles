@@ -20,8 +20,9 @@ ALTER TABLE private_media.view_once_upload_sessions
 ALTER TABLE private_media.view_once_upload_sessions
   ADD CONSTRAINT view_once_validation_evidence_check CHECK (
     (state <> 'validated' OR
-      (validated_at IS NOT NULL AND validation_profile = 'hn-view-once-v1' AND
-       validation_manifest_sha256 IS NOT NULL AND validation_job_id IS NOT NULL))
+      (validated_at IS NOT NULL AND validation_profile IS NOT NULL AND
+       validation_profile = 'hn-view-once-v1' AND validation_manifest_sha256 IS NOT NULL AND
+       validation_job_id IS NOT NULL))
     AND (validation_lease_token IS NULL OR state = 'processed')
   );
 
@@ -102,11 +103,11 @@ AS $function$
 BEGIN
   IF NEW.state = 'validated' AND OLD.state IS DISTINCT FROM 'validated' THEN
     IF OLD.state <> 'processed' OR current_user <> 'private_media_validator' OR
-       NEW.moderation_status <> 'pending_review' OR
+       NEW.moderation_status IS DISTINCT FROM 'pending_review' OR
        NEW.moderation_reviewed_at IS NOT NULL OR NEW.moderation_reviewed_by IS NOT NULL OR
        NEW.validation_job_id IS NULL OR NEW.validation_lease_token IS NULL OR
        NEW.validated_at IS NOT NULL OR
-       NEW.validation_profile <> 'hn-view-once-v1' OR
+       NEW.validation_profile IS DISTINCT FROM 'hn-view-once-v1' OR
        NEW.validation_manifest_sha256 IS NULL OR
        NEW.rights_attested_by IS DISTINCT FROM NEW.owner_id OR
        NEW.rights_attested_at IS NULL OR
