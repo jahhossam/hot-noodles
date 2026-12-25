@@ -88,6 +88,12 @@ async function mockBackend(page) {
         }),
       })
     }
+    if (path === '/api/uploads/upload-session-001/attest-rights' && method === 'POST') {
+      return route.fulfill({
+        status: 200, headers,
+        body: JSON.stringify({ sessionId: 'upload-session-001', rightsAttested: true, rightsAttestedAt: '2026-12-25T10:00:00.000Z' }),
+      })
+    }
     if (path === '/api/uploads/upload-session-001' && method === 'PUT') {
       return route.fulfill({ status: 200, headers, body: JSON.stringify({ state: 'uploaded' }) })
     }
@@ -557,6 +563,11 @@ test('owner can upload a short MP4 View Once clip into the private processing qu
   await expect(preview).toBeVisible()
   await preview.evaluate(video => video.dispatchEvent(new Event('loadedmetadata')))
   const publish = page.getByRole('button', { name: 'Publish clip' })
+  const rightsCheckbox = page.getByRole('checkbox', {
+    name: /I own this video or have permission to share it/,
+  })
+  await expect(publish).toBeDisabled()
+  await rightsCheckbox.check()
   await expect(publish).toBeEnabled()
   await publish.click()
   const manager = page.getByRole('dialog', { name: 'Your View Once' })
