@@ -76,6 +76,11 @@ BEGIN
     RAISE EXCEPTION 'gateway role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
   END IF;
 
+  IF (SELECT rolcanlogin OR rolinherit OR rolbypassrls
+      FROM pg_roles WHERE rolname='private_media_validator') IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'validator role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
+  END IF;
+
   IF (SELECT count(*) FROM pg_class
       WHERE oid IN (
         'private_media.creator_memberships'::regclass,
