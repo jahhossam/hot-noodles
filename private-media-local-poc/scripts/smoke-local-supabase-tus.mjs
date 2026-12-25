@@ -191,14 +191,14 @@ try {
     await cleanupClient.query("BEGIN");
     await cleanupClient.query("SET LOCAL ROLE private_media_cleanup_worker");
     const enqueued = await cleanupClient.query(
-      "SELECT private_media.enqueue_expired_view_once_upload_cleanup($1::timestamptz, 10) AS count",
-      [new Date().toISOString()],
+      "SELECT private_media.enqueue_expired_view_once_upload_cleanup($1) AS count",
+      [10],
     );
     assert.equal(enqueued.rows[0].count, 1, "Expired upload was not invalidated and queued.");
 
     cleanupClaim = await cleanupClient.query(
-      "SELECT * FROM private_media.claim_view_once_upload_cleanup($1::timestamptz, 90000)",
-      [new Date().toISOString()],
+      "SELECT * FROM private_media.claim_view_once_upload_cleanup($1)",
+      [90000],
     );
     assert.equal(cleanupClaim.rowCount, 1, "Cleanup worker could not claim the queued job.");
     const firstLease = cleanupClaim.rows[0];
@@ -209,28 +209,28 @@ try {
     assert.equal(firstLease.attempts, 1);
 
     const staleHeartbeat = await cleanupClient.query(
-      "SELECT private_media.heartbeat_view_once_upload_cleanup($1, $2, $3::timestamptz, 90000) AS lease",
-      [firstLease.id, randomUUID(), new Date().toISOString()],
+      "SELECT private_media.heartbeat_view_once_upload_cleanup($1, $2, 90000) AS lease",
+      [firstLease.id, randomUUID()],
     );
     assert.equal(staleHeartbeat.rows[0].lease, null, "A stale cleanup lease token renewed a job.");
 
     const failedAt = new Date();
     const failed = await cleanupClient.query(
-      "SELECT private_media.fail_view_once_upload_cleanup($1, $2, $3::timestamptz, 'storage_unavailable') AS state",
-      [firstLease.id, firstLease.lease_token, failedAt.toISOString()],
+      "SELECT private_media.fail_view_once_upload_cleanup($1, $2, 'storage_unavailable') AS state",
+      [firstLease.id, firstLease.lease_token],
     );
     assert.equal(failed.rows[0].state, "queued", "Transient cleanup failure was not scheduled for retry.");
 
     const staleComplete = await cleanupClient.query(
-      "SELECT private_media.complete_view_once_upload_cleanup($1, $2, $3::timestamptz) AS completed",
-      [firstLease.id, firstLease.lease_token, new Date(failedAt.getTime() + 2000).toISOString()],
+      "SELECT private_media.complete_view_once_upload_cleanup($1, $2) AS completed",
+      [firstLease.id, firstLease.lease_token],
     );
     assert.equal(staleComplete.rows[0].completed, false, "A stale cleanup lease completed a retried job.");
 
     const secondLeaseAt = new Date(failedAt.getTime() + 2000);
     const secondClaim = await cleanupClient.query(
-      "SELECT * FROM private_media.claim_view_once_upload_cleanup($1::timestamptz, 90000)",
-      [secondLeaseAt.toISOString()],
+      "SELECT * FROM private_media.claim_view_once_upload_cleanup($1)",
+      [90000],
     );
     assert.equal(secondClaim.rowCount, 1, "Cleanup retry was not claimable after backoff.");
     assert.equal(secondClaim.rows[0].id, firstLease.id);
@@ -271,9 +271,8 @@ try {
     await cleanupClient.query("SET LOCAL ROLE private_media_cleanup_worker");
 
     const completed = await cleanupClient.query(
-      "SELECT private_media.complete_view_once_upload_cleanup($1, $2, $3::timestamptz) AS completed",
-      [secondClaim.rows[0].id, secondClaim.rows[0].lease_token,
-        new Date(secondLeaseAt.getTime() + 1000).toISOString()],
+      "SELECT private_media.complete_view_once_upload_cleanup($1, $2) AS completed",
+      [secondClaim.rows[0].id, secondClaim.rows[0].lease_token],
     );
     assert.equal(completed.rows[0].completed, true, "Current cleanup lease could not complete.");
 
@@ -338,13 +337,13 @@ try {
       await claimClient.query("BEGIN");
       await claimClient.query("SET LOCAL ROLE private_media_cleanup_worker");
       const enqueued = await claimClient.query(
-        "SELECT private_media.enqueue_expired_view_once_upload_cleanup($1::timestamptz, 10) AS count",
-        [new Date().toISOString()],
+        "SELECT private_media.enqueue_expired_view_once_upload_cleanup($1) AS count",
+        [10],
       );
       assert.equal(enqueued.rows[0].count, 1, "Storage cleanup fixture was not enqueued.");
       const claimed = await claimClient.query(
-        "SELECT * FROM private_media.claim_view_once_upload_cleanup($1::timestamptz, 90000)",
-        [new Date().toISOString()],
+        "SELECT * FROM private_media.claim_view_once_upload_cleanup($1)",
+        [90000],
       );
       assert.equal(claimed.rowCount, 1, "Storage cleanup fixture was not claimed.");
       storageCleanupJob = claimed.rows[0];
@@ -385,8 +384,8 @@ try {
       await finishClient.query("BEGIN");
       await finishClient.query("SET LOCAL ROLE private_media_cleanup_worker");
       const finished = await finishClient.query(
-        "SELECT private_media.complete_view_once_upload_cleanup($1, $2, $3::timestamptz) AS completed",
-        [storageCleanupJob.id, storageCleanupJob.lease_token, new Date().toISOString()],
+        "SELECT private_media.complete_view_once_upload_cleanup($1, $2) AS completed",
+        [storageCleanupJob.id, storageCleanupJob.lease_token],
       );
       assert.equal(finished.rows[0].completed, true, "Storage deletion could not be completed in the cleanup queue.");
       await finishClient.query("COMMIT");
