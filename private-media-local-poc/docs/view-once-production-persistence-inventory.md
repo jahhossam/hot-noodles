@@ -1,0 +1,71 @@
+# Production persistence inventory
+
+## Scope and evidence
+
+This inventory is based on the current gateway mock implementation, repository modules, and migrations on feature/view-once-production-gateway. It describes what is present in code; it is not evidence that hosted migrations or policies have been applied to the live Supabase project.
+
+The local HTTP entry point is private-media-local-poc/src/server.js. It remains a test/local mock and is not a production gateway.
+
+## Current persistence map
+
+| Domain / state | Current implementation | Production assessment | Required next work |
+|---|---|---|---|
+| Creator memberships | PostgresAccessRepository backed by private_media.creator_memberships; in-memory repository remains available | PostgreSQL path exists; runtime selection still controlled by mock configuration | Production bootstrap must require PostgreSQL mode and a dedicated least-privilege login; no in-memory fallback |
+| Creator Library playback sessions | PostgresAccessRepository backed by private_media.playback_sessions | Durable repository methods cover create, authorize, touch, rotate and revoke | Preserve existing semantics; add production integration and multi-instance tests |
+| View Once statuses, clips, claims and private replies | PostgresViewOnceRepository; migrations create private_media.view_once_statuses, view_once_clips, view_once_claims, view_once_replies | Durable repository and RLS policies exist; local in-memory implementation remains for tests | Require PostgreSQL implementation in production; verify role/policy behavior against hosted project before release |
+| View Once upload sessions and rights attestation | PostgresViewOnceRepository; private_media.view_once_upload_sessions | Durable owner-scoped CRUD/state transitions exist | Use repository as the only source of truth; do not let process-local upload-session cache override it |
+| View Once processing queue | Dedicated PostgreSQL queue and processing repository | Durable queue, leases and completion fencing exist | Run only as separately provisioned worker with dedicated role |
+| View Once technical validation | Dedicated PostgreSQL validation queue/repository | Durable queue and validation transition exist | Keep separate worker identity and runtime; add actual hosted policy integration test |
+| View Once upload cleanup | Dedicated PostgreSQL cleanup queue/repository | Durable cleanup queue and lease fencing exist | Separate cleanup worker and narrowly scoped Storage token remain mandatory |
+| View Once moderator approval | PostgreSQL repository methods and moderator SQL functions/policies | Durable decision path exists for View Once submissions | Production identity must be checked against database moderator authorization; do not rely on mock actor strings |
+| Creator Library assets and catalogue | assets, assetById, creatorLibraryCatalogue, and creator profiles are loaded from fixture maps; new legacy uploads mutate in-memory objects | Not a durable production asset/catalogue repository in this gateway | Define/identify the authoritative application tables and build repository adapters before porting Creator Library routes |
+| Generic/legacy upload sessions | uploadSessions Map in server.js | Process-local; restart loses state | Replace with durable upload-session repository or retire legacy route in favor of the established durable upload path |
+| Download grants | downloadGrants Map in server.js | Process-local, single-instance only; grants disappear on restart | Add durable, owner/viewer/asset-bound grants with atomic expiry/revocation, or replace with a short-lived database-backed authorization primitive |
+| Access audit events | accessAudit array and process-local sequence counter | Explicitly documented by route as local-only; capped at 5,000 events and lost on restart | Add append-only durable audit table, DB-generated ordering/cursor, retention policy and least-privilege insert/select access |
+| User reports and report review history | reports Map in server.js | Entire report lifecycle is process-local; duplicate checks and moderator review are not concurrency-safe across instances | Add durable reports and review-history tables, uniqueness for one open report per reporter/asset, transactional status transitions and moderator authorization |
+| Fixture identities, memberships, profiles, assets, catalogue | fixtures.js maps/arrays and demo auth stub | Test fixtures only; must never initialize production data | Keep isolated from production module graph and reject demo headers/fixture imports in production startup |
+| Process-local status lookup/cache | viewOnceStatuses Map | Needed only by in-memory seed/demo path; PostgreSQL upload creation already stores status ID in durable session | Remove from production path; status lookup/creation must be transactional in repository |
+
+## Route-to-repository coverage
+
+### Already represented by durable repository modules
+
+- Creator Library membership and playback-session authorization: PostgresAccessRepository.
+- View Once status/clip/claim/reply operations and upload session lifecycle: PostgresViewOnceRepository.
+- Processing jobs and atomic processing completion: PostgresViewOnceProcessingRepository plus view-once-job-queue.js.
+- Technical validation jobs and completion: PostgresViewOnceValidationQueue and PostgresViewOnceValidationRepository.
+- Expired staging cleanup: PostgresViewOnceUploadCleanupQueue.
+- Moderator approval and moderator provisioning audit: SQL functions/tables and the View Once repository.
+
+### Not yet backed by durable application repositories
+
+- POST /api/uploads legacy Creator Library upload session creation and its uploadSessions map.
+- Creator Library asset metadata/catalogue and profile lookup currently served from fixture collections.
+- Download authorization issue/read/revoke routes backed by downloadGrants.
+- Creator Library access-audit reads backed by the accessAudit array.
+- Report submission, reporter status, moderator queue, report detail and review routes backed by reports.
+
+### Important boundary
+
+View Once routes are further along than Creator Library routes. The durable View Once repository must be the source of truth for View Once sessions, assets, claims, replies and moderation state. The in-memory assetById map may still supply local fixtures and some current Creator Library behavior; it is not an acceptable production source of truth.
+
+The access repository currently persists membership and playback sessions, not the complete Creator Library asset catalogue, download grants, reports or audit trail. Do not infer broader persistence from the existence of PostgresAccessRepository.
+
+## Required schema/repository work before production gateway route migration
+
+1. Reports: create a durable report table and append-only review-history table. Enforce one open report per reporter and asset with a partial unique index. Make moderator transitions transactional and prevent reporter reads from exposing internal notes or reviewer-only fields.
+2. Access audit: create an append-only event table with a database-generated monotonic cursor or stable occurred_at plus id cursor. Restrict gateway writes to INSERT and creator reads to owner-scoped SELECT. Define retention explicitly; do not silently truncate the newest events in process memory.
+3. Download grants: create a durable grant table with actor, creator, asset, purpose, expiry, state and revocation timestamps. Ensure every delivery rechecks the grant and current asset/download permission. Prefer one-time/atomic consumption if product semantics permit.
+4. Creator Library catalogue/assets: identify the authoritative existing application schema first. Do not create a competing asset catalogue table until existing posts/media tables and ownership relationships have been inspected. Build a repository over the canonical schema and test compatibility with existing Creator Library behavior.
+5. Legacy upload route: determine whether the old whole-body upload endpoint is still required. If retained, move its session and state transitions to durable storage; otherwise explicitly retire it only after client usage is checked. Do not increase the in-memory body cap as a production solution.
+6. Production bootstrap: make PostgreSQL repositories mandatory, use separate database roles per runtime, reject fixture/demo auth, fail startup on missing config, and expose readiness only after database/auth dependencies are checked.
+
+## Sequencing recommendation
+
+1. Preserve the View Once durable route family and add production-only repository wiring.
+2. Identify the canonical Creator Library schema and implement its repository without changing UI behavior.
+3. Add durable download grants and access audit.
+4. Add durable reports/review history and moderator authorization.
+5. Only then port the remaining HTTP routes into the independent production service and run cross-instance/hosted integration tests.
+
+No migration in this inventory has been applied to hosted Supabase. No production gateway, worker, or deployment has been started.
