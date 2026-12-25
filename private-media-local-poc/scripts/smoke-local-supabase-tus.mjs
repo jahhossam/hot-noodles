@@ -23,6 +23,9 @@ const sessionId = randomUUID();
 const assetId = randomUUID();
 const statusId = randomUUID();
 const objectKey = `staging/view-once/${sessionId}`;
+const cleanupSessionId = randomUUID();
+const cleanupAssetId = randomUUID();
+const cleanupObjectKey = `staging/view-once/${cleanupSessionId}`;
 const bytes = Buffer.alloc(1024, 0x5a);
 const encode = value => Buffer.from(value).toString("base64");
 const headers = token => ({
@@ -156,6 +159,99 @@ try {
   assert.ok([400, 401, 403, 404].includes(crossOwnerDownload.status),
     "A different user could read the owner's completed private object: " + crossOwnerDownload.status);
 
+
+  // Exercise the independent abandoned-upload cleanup queue as its own role.
+  // The expired session is invalidated before a worker can receive its exact
+  // server-generated staging key; stale lease tokens must not mutate the job.
+  await pool.query(
+    `INSERT INTO private_media.view_once_upload_sessions
+       (id, asset_id, owner_id, status_id, expected_size, expected_sha256,
+        duration_ms, content_type, staging_object_key, state, created_at, expires_at, updated_at)
+     VALUES ($1, $2, $3, $4, 256, repeat('c', 64), 4000, 'video/mp4', $5,
+             'created', now() - interval '2 hours', now() - interval '1 hour', now() - interval '2 hours')`,
+    [cleanupSessionId, cleanupAssetId, owner.id, statusId, cleanupObjectKey],
+  );
+
+  const cleanupClient = await pool.connect();
+  let cleanupClaim;
+  try {
+    await cleanupClient.query("BEGIN");
+    await cleanupClient.query("SET LOCAL ROLE private_media_cleanup_worker");
+    const enqueued = await cleanupClient.query(
+      "SELECT private_media.enqueue_expired_view_once_upload_cleanup($1::timestamptz, 10) AS count",
+      [new Date().toISOString()],
+    );
+    assert.equal(enqueued.rows[0].count, 1, "Expired upload was not invalidated and queued.");
+
+    cleanupClaim = await cleanupClient.query(
+      "SELECT * FROM private_media.claim_view_once_upload_cleanup($1::timestamptz, 90000)",
+      [new Date().toISOString()],
+    );
+    assert.equal(cleanupClaim.rowCount, 1, "Cleanup worker could not claim the queued job.");
+    const firstLease = cleanupClaim.rows[0];
+    assert.equal(firstLease.upload_session_id, cleanupSessionId);
+    assert.equal(firstLease.bucket_id, bucket);
+    assert.equal(firstLease.staging_object_key, cleanupObjectKey);
+    assert.equal(firstLease.cover_staging_object_key, null);
+    assert.equal(firstLease.attempts, 1);
+
+    const staleHeartbeat = await cleanupClient.query(
+      "SELECT private_media.heartbeat_view_once_upload_cleanup($1, $2, $3::timestamptz, 90000) AS lease",
+      [firstLease.id, randomUUID(), new Date().toISOString()],
+    );
+    assert.equal(staleHeartbeat.rows[0].lease, null, "A stale cleanup lease token renewed a job.");
+
+    const failedAt = new Date();
+    const failed = await cleanupClient.query(
+      "SELECT private_media.fail_view_once_upload_cleanup($1, $2, $3::timestamptz, 'storage_unavailable') AS state",
+      [firstLease.id, firstLease.lease_token, failedAt.toISOString()],
+    );
+    assert.equal(failed.rows[0].state, "queued", "Transient cleanup failure was not scheduled for retry.");
+
+    const staleComplete = await cleanupClient.query(
+      "SELECT private_media.complete_view_once_upload_cleanup($1, $2, $3::timestamptz) AS completed",
+      [firstLease.id, firstLease.lease_token, new Date(failedAt.getTime() + 2000).toISOString()],
+    );
+    assert.equal(staleComplete.rows[0].completed, false, "A stale cleanup lease completed a retried job.");
+
+    const secondLeaseAt = new Date(failedAt.getTime() + 2000);
+    const secondClaim = await cleanupClient.query(
+      "SELECT * FROM private_media.claim_view_once_upload_cleanup($1::timestamptz, 90000)",
+      [secondLeaseAt.toISOString()],
+    );
+    assert.equal(secondClaim.rowCount, 1, "Cleanup retry was not claimable after backoff.");
+    assert.equal(secondClaim.rows[0].id, firstLease.id);
+    assert.equal(secondClaim.rows[0].attempts, 2);
+
+    const completed = await cleanupClient.query(
+      "SELECT private_media.complete_view_once_upload_cleanup($1, $2, $3::timestamptz) AS completed",
+      [secondClaim.rows[0].id, secondClaim.rows[0].lease_token,
+        new Date(secondLeaseAt.getTime() + 1000).toISOString()],
+    );
+    assert.equal(completed.rows[0].completed, true, "Current cleanup lease could not complete.");
+
+    const directTableRead = await cleanupClient.query("SAVEPOINT direct_read_probe")
+      .then(() => cleanupClient.query("SELECT id FROM private_media.view_once_upload_cleanup_jobs LIMIT 1"))
+      .then(() => ({ denied: false }))
+      .catch(async error => {
+        await cleanupClient.query("ROLLBACK TO SAVEPOINT direct_read_probe");
+        return { denied: error.code === "42501" };
+      });
+    assert.equal(directTableRead.denied, true, "Cleanup worker unexpectedly has direct queue-table access.");
+    await cleanupClient.query("COMMIT");
+  } catch (error) {
+    await cleanupClient.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    cleanupClient.release();
+  }
+
+  const expiredState = await pool.query(
+    "SELECT state FROM private_media.view_once_upload_sessions WHERE id = $1",
+    [cleanupSessionId],
+  );
+  assert.equal(expiredState.rows[0]?.state, "expired", "Queued cleanup did not invalidate the upload session first.");
+
   const unknownKey = "staging/view-once/" + randomUUID();
   const denied = await fetch(base + "/storage/v1/upload/resumable", {
     method: "POST",
@@ -178,6 +274,7 @@ try {
     target: "disposable local Supabase stack",
     tus: { create: created.status, firstPatch: firstPatch.status, resumedOffset: resumed.headers.get("upload-offset"), secondPatch: secondPatch.status, completedOffset: completed.headers.get("upload-offset") },
     privateStorage: { ownerDownload: downloaded.status, crossOwnerHead: crossOwnerHead.status, crossOwnerObjectRead: crossOwnerDownload.status, unknownSessionCreate: denied.status },
+    cleanupQueue: { expiredSessionInvalidated: true, staleLeaseFenced: true, retryAndCompletion: true, directTableAccess: false },
     bytes: bytes.length,
   }, null, 2) + "\n");
 } finally {
