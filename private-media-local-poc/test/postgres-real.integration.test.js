@@ -222,7 +222,26 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         now,
         expiresAt: "2026-12-23T12:30:00.000Z",
       });
-      const clip = null;
+      await pool.query(
+        `UPDATE private_media.view_once_upload_sessions
+         SET state='validated', uploaded_size=expected_size, actual_sha256=expected_sha256,
+             final_object_key=$2, finalized_at=$3, processed_object_key=$4,
+             poster_object_key=$5, processed_size=1024, processed_sha256=$6,
+             poster_size=4, poster_sha256=$7, processed_duration_ms=7000
+         WHERE id=$1`,
+        [uploadSessionId, "private/view-once/" + viewOnceClipId, now,
+          processedKey, posterKey, processedHash, posterHash],
+      );
+      await pool.query(
+        `UPDATE private_media.view_once_upload_sessions
+         SET rights_attested_by=owner_id, moderation_status='approved',
+             moderation_reviewed_by=$2
+         WHERE id=$1`,
+        [uploadSessionId, viewOnceModeratorId],
+      );
+      const clip = await viewOnceRepository.publishUploadSession({
+        sessionId: uploadSessionId, ownerId: viewOnceOwnerId, now,
+      });
       assert.equal(clip.expiresAt, "2026-12-24T00:00:00.000Z");
 
       const otherGatewayPool = new Pool({ connectionString: gatewayUrl.toString(), max: 2 });
