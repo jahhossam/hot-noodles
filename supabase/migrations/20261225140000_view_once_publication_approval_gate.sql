@@ -78,7 +78,8 @@ BEGIN
       END IF;
       NEW.moderation_reviewed_at := statement_timestamp();
     ELSIF NEW.moderation_reviewed_by IS DISTINCT FROM OLD.moderation_reviewed_by OR
-          NEW.moderation_reviewed_at IS DISTINCT FROM OLD.moderation_reviewed_at THEN
+          NEW.moderation_reviewed_at IS DISTINCT FROM OLD.moderation_reviewed_at OR
+          NEW.moderation_decision_note IS DISTINCT FROM OLD.moderation_decision_note THEN
       RAISE EXCEPTION 'View Once moderation audit fields are database-controlled'
         USING ERRCODE = '23514';
     END IF;
@@ -128,7 +129,8 @@ REVOKE ALL ON FUNCTION private_media.enforce_view_once_upload_approval() FROM PU
 
 CREATE TRIGGER view_once_upload_approval_guard
   BEFORE UPDATE OF state, rights_attested_at, rights_attested_by,
-                   moderation_status, moderation_reviewed_at, moderation_reviewed_by
+                   moderation_status, moderation_reviewed_at, moderation_reviewed_by,
+                   moderation_decision_note
   ON private_media.view_once_upload_sessions
   FOR EACH ROW EXECUTE FUNCTION private_media.enforce_view_once_upload_approval();
 
