@@ -117,6 +117,36 @@ export function createSupabaseViewOnceStorage({
       }
     },
 
+    async openRead(key, { range, signal } = {}) {
+      if (!key.startsWith("private/view-once-processed/") &&
+          !key.startsWith("private/view-once-posters/")) {
+        throw Object.assign(new Error("Moderator preview is restricted to processed View Once media."), {
+          code: "moderation_preview_scope_denied",
+        });
+      }
+      const headers = {};
+      if (range !== undefined) {
+        if (typeof range !== "string" || !/^bytes=\\d*-\\d*(?:,bytes=\\d*-\\d*)?$/.test(range) ||
+            range.includes(",")) {
+          throw Object.assign(new Error("Only one valid byte range is supported."), { code: "moderation_preview_range_invalid" });
+        }
+        headers.range = range;
+      }
+      const response = await request("select", key, { method: "GET", headers, signal });
+      if (response.status !== 200 && response.status !== 206) {
+        if (response.body) await response.body.cancel().catch(() => {});
+        throw storageError(response.status);
+      }
+      return {
+        status: response.status,
+        contentType: response.headers.get("content-type"),
+        contentLength: response.headers.get("content-length"),
+        contentRange: response.headers.get("content-range"),
+        acceptRanges: response.headers.get("accept-ranges") || "bytes",
+        body: response.body ? Readable.fromWeb(response.body) : Readable.from([]),
+      };
+    },
+
     async putFileIdempotent({ key, filePath, contentType, expectedSize, expectedSha256, signal }) {
       if (!SAFE_KEY(key) || !Number.isSafeInteger(expectedSize) || expectedSize < 1 ||
           !SHA256.test(expectedSha256 || "") || !["video/mp4", "image/jpeg"].includes(contentType)) {
