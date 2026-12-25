@@ -29,6 +29,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
   const viewOnceOwnerId = randomUUID();
   const viewOnceViewerA = randomUUID();
   const viewOnceViewerB = randomUUID();
+  const viewOnceModeratorId = randomUUID();
   const viewOnceStatusId = randomUUID();
   const viewOnceClipId = randomUUID();
   const cookieHash = "ab".repeat(32);
@@ -170,7 +171,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
     );
     await pool.query(
       "INSERT INTO auth.users (id) VALUES ($1), ($2), ($3) ON CONFLICT (id) DO NOTHING",
-      [viewOnceOwnerId, viewOnceViewerA, viewOnceViewerB],
+      [viewOnceOwnerId, viewOnceViewerA, viewOnceViewerB, viewOnceModeratorId],
     );
 
     await pool.query(
