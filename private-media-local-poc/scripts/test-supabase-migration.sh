@@ -254,6 +254,26 @@ BEGIN
 END
 $defaults$;
 DROP TABLE private_media._acl_probe;
+
+DO $approval_acl$
+BEGIN
+  IF has_table_privilege('private_media_gateway', 'private_media.view_once_moderators', 'SELECT')
+     OR has_table_privilege('private_media_gateway', 'private_media.view_once_moderators', 'INSERT')
+     OR has_table_privilege('authenticated', 'private_media.view_once_moderators', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.view_once_moderators', 'SELECT') THEN
+    RAISE EXCEPTION 'moderator allowlist must remain owner-managed and inaccessible to application roles';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'view_once_upload_approval_guard' AND NOT tgisinternal
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'view_once_clip_approval_guard' AND NOT tgisinternal
+  ) THEN
+    RAISE EXCEPTION 'View Once publication approval triggers are missing';
+  END IF;
+END
+$approval_acl$;
 SQL
 
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
@@ -440,6 +460,15 @@ BEGIN
        5000, 1024, repeat('b', 64), 'video/mp4',
        statement_timestamp(), statement_timestamp() + interval '12 hours', 'published');
     RAISE EXCEPTION 'clip publication unexpectedly bypassed pending approval';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+
+  BEGIN
+    UPDATE private_media.view_once_upload_sessions
+    SET rights_attested_by = '22222222-2222-4222-8222-222222222222'
+    WHERE id = '44444444-4444-4444-8444-444444444444';
+    RAISE EXCEPTION 'another user unexpectedly attested the owner's rights';
   EXCEPTION WHEN check_violation THEN
     NULL;
   END;
