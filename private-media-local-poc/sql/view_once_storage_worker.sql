@@ -1,12 +1,6 @@
--- Reference-only Supabase Storage role and exact-object policies.
--- Apply only after confirming the project's supported JWT signing-key mechanism.
--- The backend token issuer must mint a <=60-second JWT per operation with:
--- role=private_media_storage_worker
--- storage_operation=select|insert
--- storage_bucket=<configured private bucket id>
--- storage_object_key=<one exact object key>
--- Never put a service-role/secret API key in this worker.
-
+-- Exact-object Storage access for the isolated View Once processing, validation and moderator-preview workers.
+-- Tokens are minted server-side for one operation and one object key, with a maximum
+-- lifetime of 60 seconds. No service-role key or Storage signed URL is used.
 DO $role$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'private_media_storage_worker') THEN
@@ -16,8 +10,8 @@ END
 $role$;
 ALTER ROLE private_media_storage_worker NOLOGIN INHERIT NOBYPASSRLS;
 
--- Supabase custom-role pattern: authenticator may assume this role; it inherits
--- anon's baseline API grants. RLS below still restricts the actual object rows.
+-- Supabase Storage's custom-role pattern requires inheriting anon's baseline API grants.
+-- Restrictive policies below narrow this role to the exact object in its signed JWT.
 GRANT anon TO private_media_storage_worker;
 GRANT private_media_storage_worker TO authenticator;
 GRANT USAGE ON SCHEMA storage TO private_media_storage_worker;
