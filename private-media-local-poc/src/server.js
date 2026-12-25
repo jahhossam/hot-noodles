@@ -305,13 +305,15 @@ function assetFromUploadSession(session) {
 
 async function getOwnedAsset(request, assetId) {
   const actor = resolveActor(request);
-  const inMemory = assetById.get(assetId);
-  if (inMemory && inMemory.ownerId === actor) return inMemory;
+  // View Once lifecycle fields (including rights attestation and moderation state)
+  // must come from the durable upload-session record, never a stale cache snapshot.
   const uploadSession = await viewOnceRepository.getUploadSessionByAssetId({ assetId, ownerId: actor });
   if (uploadSession) {
     if (uploadSession.state === "published") return await viewOnceRepository.getClip(assetId);
     return assetFromUploadSession(uploadSession);
   }
+  const inMemory = assetById.get(assetId);
+  if (inMemory && inMemory.ownerId === actor) return inMemory;
   const publishedClip = await viewOnceRepository.getClip(assetId);
   return publishedClip?.ownerId === actor ? publishedClip : null;
 }
