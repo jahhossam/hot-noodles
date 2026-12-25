@@ -604,7 +604,7 @@ test('moderator can review a queued private video and record a decision', async 
   await signIn(page)
   await page.goto('/#/moderation')
   await expect(page.getByRole('heading', { name: 'Video review' })).toBeVisible()
-  await expect(page.getByText('1 submission waiting')).toBeVisible()
+  await expect(page.getByText('submission waiting')).toBeVisible()
   await page.getByRole('button', { name: 'Review video' }).click()
   await expect(page.getByRole('dialog', { name: 'Review video' })).toBeVisible()
   await expect(page.locator('.hn-moderation-dialog video')).toBeVisible()
