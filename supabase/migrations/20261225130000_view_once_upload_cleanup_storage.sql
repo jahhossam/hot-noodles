@@ -15,6 +15,9 @@ GRANT USAGE ON SCHEMA storage, private_media, auth TO private_media_cleanup_stor
 GRANT EXECUTE ON FUNCTION auth.jwt() TO private_media_cleanup_storage_worker;
 GRANT EXECUTE ON FUNCTION storage.allow_only_operation(text) TO private_media_cleanup_storage_worker;
 GRANT DELETE ON TABLE storage.objects TO private_media_cleanup_storage_worker;
+-- Storage's DELETE filter/RLS expressions need these columns, but no row is
+-- visible through SELECT policies to this role.
+GRANT SELECT (bucket_id, name, metadata) ON TABLE storage.objects TO private_media_cleanup_storage_worker;
 
 CREATE OR REPLACE FUNCTION private_media.view_once_cleanup_storage_delete_allows(
   p_bucket_id text,
@@ -58,6 +61,11 @@ GRANT EXECUTE ON FUNCTION private_media.view_once_cleanup_storage_delete_allows(
   TO PUBLIC;
 GRANT EXECUTE ON FUNCTION private_media.view_once_upload_session_allows(text, text, jsonb)
   TO private_media_cleanup_storage_worker;
+
+DROP POLICY IF EXISTS view_once_cleanup_no_select ON storage.objects;
+CREATE POLICY view_once_cleanup_no_select
+  ON storage.objects AS RESTRICTIVE FOR SELECT TO private_media_cleanup_storage_worker
+  USING (false);
 
 DROP POLICY IF EXISTS view_once_cleanup_delete_exact_object ON storage.objects;
 CREATE POLICY view_once_cleanup_delete_exact_object
