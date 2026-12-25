@@ -126,6 +126,19 @@ BEGIN
     RAISE EXCEPTION 'expected twenty-five scoped private-media RLS policies';
   END IF;
 
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class c
+    WHERE c.oid = 'private_media.view_once_moderation_previews'::regclass
+      AND c.relrowsecurity AND c.relforcerowsecurity
+  ) OR has_table_privilege('anon', 'private_media.view_once_moderation_previews', 'SELECT')
+    OR has_table_privilege('authenticated', 'private_media.view_once_moderation_previews', 'SELECT')
+    OR has_table_privilege('service_role', 'private_media.view_once_moderation_previews', 'SELECT')
+    OR has_table_privilege('private_media_gateway', 'private_media.view_once_moderation_previews', 'SELECT')
+    OR has_table_privilege('private_media_worker', 'private_media.view_once_moderation_previews', 'SELECT')
+    OR has_table_privilege('private_media_cleanup_worker', 'private_media.view_once_moderation_previews', 'SELECT') THEN
+    RAISE EXCEPTION 'moderator preview audit table is not private and forced through RLS';
+  END IF;
+
   IF EXISTS (
     SELECT 1 FROM unnest(ARRAY[
       'private_media.view_once_statuses',
