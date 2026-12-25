@@ -2105,7 +2105,9 @@ async function handle(request, response) {
               response.destroy();
               return;
             }
-            await viewOnceRepository.recordModerationPreview({ moderatorId: actor, sessionId });
+            if (!request.headers.range && preview.status === 200) {
+              await viewOnceRepository.recordModerationPreview({ moderatorId: actor, sessionId });
+            }
             response.end();
           } catch {
             response.destroy();
