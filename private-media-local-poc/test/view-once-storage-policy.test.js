@@ -25,8 +25,8 @@ test("exact-object SELECT and INSERT policies are operation-aware", () => {
 });
 
 test("restrictive guards prevent existing permissive PUBLIC policies from widening worker access", () => {
-  assert.match(sql, /view_once_worker_select_scope_guard[\\s\\S]*?AS RESTRICTIVE FOR SELECT/i);
-  assert.match(sql, /view_once_worker_insert_scope_guard[\\s\\S]*?AS RESTRICTIVE FOR INSERT/i);
+  assert.ok(compactSql.includes("view_once_worker_select_scope_guard ON storage.objects AS RESTRICTIVE FOR SELECT"));
+  assert.ok(compactSql.includes("view_once_worker_insert_scope_guard ON storage.objects AS RESTRICTIVE FOR INSERT"));
   assert.doesNotMatch(sql, /FOR (?:UPDATE|DELETE) TO private_media_storage_worker/i);
   assert.doesNotMatch(sql, /service_role|sb_secret_/i);
 });
