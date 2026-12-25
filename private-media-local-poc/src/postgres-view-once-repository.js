@@ -416,51 +416,22 @@ export class PostgresViewOnceRepository {
 
   async publishClip({
     statusId, ownerId, clipId, objectKey, coverObjectKey = null, durationMs,
-    byteSize, sha256, contentType = "application/octet-stream", publishedAt,
+    byteSize, sha256, contentType = "video/mp4", publishedAt,
   }) {
     validateObjectKey(objectKey);
     if (coverObjectKey !== null) validateObjectKey(coverObjectKey);
     const published = new Date(publishedAt);
-    if (!Number.isFinite(published.getTime()) || !Number.isInteger(durationMs) ||
-        durationMs < 1 || durationMs > 10_000 || !Number.isSafeInteger(byteSize) || byteSize < 1 ||
-        !/^[a-f0-9]{64}$/i.test(sha256 || "") || typeof contentType !== "string" || !contentType) {
-      throw new Error("Clip duration, byte size, SHA-256, content type and publication time are invalid.");
-    }
-    const expiresAt = new Date(published.getTime() + STATUS_TTL_MS);
-    return this.#transaction(async client => {
-      const status = await client.query(
-        `SELECT id, owner_id, state FROM private_media.view_once_statuses
-         WHERE id = $1 FOR UPDATE`,
-        [statusId],
-      );
-      if (!status.rows[0] || status.rows[0].owner_id !== ownerId || status.rows[0].state !== "active") return null;
-      const count = await client.query(
-        `SELECT count(*)::integer AS count
-         FROM private_media.view_once_clips
-         WHERE status_id = $1 AND state = 'published' AND expires_at > $2`,
-        [statusId, published.toISOString()],
-      );
-      if (count.rows[0].count >= 6) throw new Error("A status can contain at most six unexpired clips.");
-      const inserted = await client.query(
-        `INSERT INTO private_media.view_once_clips
-          (clip_id, status_id, owner_id, object_key, cover_object_key, duration_ms,
-           byte_size, sha256, content_type, published_at, expires_at, state)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'published')
-         RETURNING *`,
-        [clipId, statusId, ownerId, objectKey, coverObjectKey, durationMs,
-          byteSize, sha256.toLowerCase(), contentType, published.toISOString(), expiresAt.toISOString()],
-      );
-      return clipFromRow(inserted.rows[0]);
-    });
-  }
-
-  async getClip(clipId) {
-    return this.#transaction(async client => {
-      const result = await client.query(
-        `SELECT * FROM private_media.view_once_clips WHERE clip_id = $1`,
-        [clipId],
-      );
-      return clipFromRow(result.rows[0]);
+    if (!Number.isFinite(published.getTime())) throw new Error("A valid publication timestamp is required.");
+    const session = await this.getUploadSessionByAssetId({ assetId: clipId, ownerId });
+    if (!session || session.statusId !== statusId || session.state !== "validated" ||
+        session.processedObjectKey !== objectKey ||
+        session.posterObjectKey !== coverObjectKey ||
+        session.processedDurationMs !== durationMs ||
+        session.processedSize !== byteSize ||
+        session.processedSha256 !== sha256?.toLowerCase() ||
+        contentType !== "video/mp4") return null;
+    return this.publishUploadSession({
+      sessionId: session.id, ownerId, now: published.toISOString(),
     });
   }
 
