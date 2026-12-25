@@ -11,16 +11,16 @@ test("Storage worker role is non-login, does not inherit anon privileges, and ne
 });
 
 test("worker has only object SELECT and INSERT table grants", () => {
-  assert.match(sql, /GRANT SELECT, INSERT ON TABLE storage\\.objects TO private_media_storage_worker/i);
-  assert.doesNotMatch(sql, /GRANT[^;]*(?:UPDATE|DELETE|ALL PRIVILEGES)[^;]*storage\\.objects/i);
+  assert.match(sql, /GRANT SELECT, INSERT ON TABLE storage[.]objects TO private_media_storage_worker/i);
+  assert.doesNotMatch(sql, /GRANT[^;]*(?:UPDATE|DELETE|ALL PRIVILEGES)[^;]*storage[.]objects/i);
 });
 
 test("exact-object SELECT and INSERT policies are operation-aware", () => {
-  assert.match(sql, /storage\\.allow_any_operation\\(ARRAY\\['storage\\.object\\.get_authenticated',\\s*'storage\\.object\\.get_authenticated_info'\\]\\)/i);
-  assert.match(sql, /storage\\.allow_only_operation\\('storage\\.object\\.upload'\\)/i);
-  assert.match(sql, /auth\\.jwt\\(\\)\\s*->>\\s*'storage_bucket'/i);
-  assert.match(sql, /auth\\.jwt\\(\\)\\s*->>\\s*'storage_object_key'/i);
-  assert.match(sql, /auth\\.jwt\\(\\)\\s*->>\\s*'storage_operation'/i);
+  assert.match(sql, /storage[.]allow_any_operation[(]ARRAY[[]'storage[.]object[.]get_authenticated',\\s*'storage[.]object[.]get_authenticated_info'[]][)]/i);
+  assert.match(sql, /storage[.]allow_only_operation[(]'storage[.]object[.]upload'[)]/i);
+  assert.match(sql, /auth[.]jwt[(][)]\\s*->>\\s*'storage_bucket'/i);
+  assert.match(sql, /auth[.]jwt[(][)]\\s*->>\\s*'storage_object_key'/i);
+  assert.match(sql, /auth[.]jwt[(][)]\\s*->>\\s*'storage_operation'/i);
 });
 
 test("restrictive guards prevent existing permissive PUBLIC policies from widening worker access", () => {
