@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { Pool } from "pg";
 import { storageSeed } from "../src/fixtures.js";
@@ -65,19 +65,60 @@ try {
   );
   await pool.query(
     `UPDATE private_media.view_once_upload_sessions
-     SET state='validated', uploaded_size=expected_size, actual_sha256=expected_sha256,
+     SET state='processed', uploaded_size=expected_size, actual_sha256=expected_sha256,
          final_object_key=$2, finalized_at=$3, processed_object_key=$4,
          poster_object_key=$5, processed_size=expected_size, processed_sha256=expected_sha256,
-         poster_size=4, poster_sha256=$6, processed_duration_ms=5000
+         poster_size=4, poster_sha256=$6, processed_duration_ms=5000,
+         rights_attested_by=owner_id
      WHERE id=$1`,
     [uploadSessionId, "private/view-once/" + clipId, publishedAt.toISOString(),
       objectKey, posterKey, posterSha256],
   );
+  const validationJobId = randomUUID();
+  const validationLease = randomUUID();
   await pool.query(
-    `UPDATE private_media.view_once_upload_sessions
-     SET rights_attested_by=owner_id, moderation_status='approved', moderation_reviewed_by=$2
-     WHERE id=$1`,
-    [uploadSessionId, moderatorId],
+    `INSERT INTO private_media.view_once_validation_jobs (id, upload_session_id)
+     VALUES ($1,$2)`,
+    [validationJobId, uploadSessionId],
+  );
+  const validationClient = await pool.connect();
+  try {
+    await validationClient.query("BEGIN");
+    await validationClient.query('SET LOCAL ROLE "private_media_validator"');
+    await validationClient.query(
+      `UPDATE private_media.view_once_validation_jobs
+       SET state='processing', attempts=1, lease_token=$2,
+           leased_until=statement_timestamp()+interval '90 seconds'
+       WHERE id=$1`,
+      [validationJobId, validationLease],
+    );
+    await validationClient.query(
+      `UPDATE private_media.view_once_upload_sessions
+       SET state='validated', validation_profile='hn-view-once-v1',
+           validation_manifest_sha256=$3, validation_job_id=$2,
+           validation_lease_token=$4
+       WHERE id=$1`,
+      [uploadSessionId, validationJobId, "ab".repeat(32), validationLease],
+    );
+    await validationClient.query(
+      `UPDATE private_media.view_once_validation_jobs
+       SET state='completed', lease_token=NULL, leased_until=NULL,
+           completed_at=statement_timestamp()
+       WHERE id=$1`,
+      [validationJobId],
+    );
+    await validationClient.query("COMMIT");
+  } catch (error) {
+    await validationClient.query("ROLLBACK");
+    throw error;
+  } finally { validationClient.release(); }
+  await pool.query(
+    "SELECT private_media.record_view_once_moderation_preview($1,$2)",
+    [moderatorId, uploadSessionId],
+  );
+  await pool.query(
+    "SELECT * FROM private_media.decide_view_once_moderation($1,$2,'approved',NULL)",
+    [moderatorId, uploadSessionId],
   );
   const client = await pool.connect();
   try {
