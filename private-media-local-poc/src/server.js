@@ -2000,7 +2000,7 @@ async function handle(request, response) {
     }
 
     if (request.method === "GET") {
-      const moderationPreviewMatch = /^\\/api\\/moderation\\/view-once\\/([^/]+)\\/media$/.exec(url.pathname);
+      const moderationPreviewMatch = /^\/api\/moderation\/view-once\/([^/]+)\/media$/.exec(url.pathname);
       if (moderationPreviewMatch) {
         const actor = resolveActor(request);
         if (!moderationPreviewStorage || typeof viewOnceRepository.getModerationMedia !== "function") {
@@ -2030,11 +2030,11 @@ async function handle(request, response) {
           if (error?.code === "storage_http_416") throw new HttpError(416, "Requested media range is not satisfiable.");
           throw error;
         }
-        const returnedLength = preview.contentLength && /^\\d+$/.test(preview.contentLength)
+        const returnedLength = preview.contentLength && /^\d+$/.test(preview.contentLength)
           ? Number(preview.contentLength)
           : null;
         if (preview.status === 206) {
-          const match = /^bytes (\\d+)-(\\d+)\\/(\\d+)$/.exec(preview.contentRange || "");
+          const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(preview.contentRange || "");
           if (!match || returnedLength === null ||
               Number(match[3]) !== media.byteSize ||
               Number(match[2]) < Number(match[1]) ||
