@@ -50,7 +50,7 @@ $function$;
 REVOKE ALL ON FUNCTION private_media.view_once_upload_session_allows(text, text, jsonb)
   FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION private_media.view_once_upload_session_allows(text, text, jsonb)
-  TO authenticated, anon;
+  TO authenticated;
 
 -- TUS HEAD requests and UPDATE row visibility require an owner-scoped
 -- SELECT policy. This also permits the owner to inspect only their own active
