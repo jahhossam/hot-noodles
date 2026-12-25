@@ -41,6 +41,29 @@ async function mockBackend(page) {
     const method = route.request().method()
     const path = url.pathname
     const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' }
+    if (path === '/api/moderation/view-once/queue' && method === 'GET') {
+      return route.fulfill({
+        status: 200, headers,
+        body: JSON.stringify({ items: [{
+          sessionId: 'moderation-session-001',
+          assetId: 'moderation-asset-001',
+          ownerId: MEMBER_ID,
+          submittedAt: '2026-12-25T10:00:00.000Z',
+          durationMs: 5000,
+          processedSize: 1024 * 1024,
+          posterSize: 12000,
+        }] }),
+      })
+    }
+    if (path === '/api/moderation/view-once/moderation-session-001/media' && method === 'GET') {
+      return route.fulfill({ status: 200, headers: { 'content-type': 'video/mp4', 'cache-control': 'private, no-store' }, body: Buffer.from('synthetic-mp4-preview') })
+    }
+    if (path === '/api/moderation/view-once/moderation-session-001/decision' && method === 'POST') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({
+        sessionId: 'moderation-session-001', moderationStatus: JSON.parse(route.request().postData() || '{}').decision,
+        reviewedAt: '2026-12-25T10:05:00.000Z', reviewedBy: USER_ID, decisionNote: null,
+      }) })
+    }
     if (path === '/api/view-once/rail' && method === 'GET') {
       return route.fulfill({
         status: 200, headers,
@@ -574,4 +597,20 @@ test('owner can upload a short MP4 View Once clip into the private processing qu
   await expect(manager).toContainText(/Your clip is safely uploaded/, { timeout: 45000 })
   await expect(page.locator('.hn-view-once-manager-error')).toHaveCount(0)
   await expect(manager).toContainText('processing and approval are complete')
+})
+
+
+test('moderator can review a queued private video and record a decision', async ({ page }) => {
+  await signIn(page)
+  await page.goto('/#/moderation')
+  await expect(page.getByRole('heading', { name: 'Video review' })).toBeVisible()
+  await expect(page.getByText('1 submission waiting')).toBeVisible()
+  await page.getByRole('button', { name: 'Review video' }).click()
+  await expect(page.getByRole('dialog', { name: 'Review video' })).toBeVisible()
+  await expect(page.locator('.hn-moderation-dialog video')).toBeVisible()
+  await page.getByLabel(/Review note/).fill('Reviewed against the community rules.')
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Approve for validation' }).click()
+  await expect(page.getByText(/Approved\. The clip remains unpublished/)).toBeVisible()
+  await expect(page.getByText('All clear')).toBeVisible()
 })
