@@ -236,5 +236,6 @@ test("moderator preview rejects staging keys and malformed or multi-range reques
   await assert.rejects(storage.openRead("staging/view-once/private.mp4"), { code: "moderation_preview_scope_denied" });
   await assert.rejects(storage.openRead("private/view-once-processed/review.mp4", { range: "bytes=0-1,4-5" }), { code: "moderation_preview_range_invalid" });
   await assert.rejects(storage.openRead("private/view-once-processed/review.mp4", { range: "not-a-range" }), { code: "moderation_preview_range_invalid" });
+  await assert.rejects(storage.openRead("private/view-once-processed/review.mp4", { range: "bytes=-" }), { code: "moderation_preview_range_invalid" });
   assert.equal(calls, 0);
 });
