@@ -7,6 +7,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE service_role NOLOGIN BYPASSRLS;
+CREATE ROLE authenticator NOLOGIN;
 CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
 CREATE FUNCTION auth.uid() RETURNS uuid
@@ -15,7 +16,11 @@ CREATE FUNCTION auth.uid() RETURNS uuid
 CREATE FUNCTION auth.role() RETURNS text
   LANGUAGE sql STABLE
   AS $auth_role$ SELECT nullif(current_setting('request.jwt.claim.role', true), '') $auth_role$;
+CREATE FUNCTION auth.jwt() RETURNS jsonb
+  LANGUAGE sql STABLE
+  AS $auth_jwt$ SELECT COALESCE(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $auth_jwt$;
 CREATE SCHEMA storage;
+CREATE FUNCTION storage.allow_only_operation(text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $allow$ SELECT true $allow$;
 CREATE TABLE storage.objects (
   bucket_id text NOT NULL,
   name text NOT NULL,
@@ -45,7 +50,8 @@ for migration_file in \
   supabase/migrations/20261224120000_view_once_processing_queue.sql \
   supabase/migrations/20261224143000_view_once_processed_state.sql \
   supabase/migrations/20261224170000_view_once_tus_upload_rls.sql \
-  supabase/migrations/20261225120000_view_once_upload_cleanup_queue.sql
+  supabase/migrations/20261225120000_view_once_upload_cleanup_queue.sql \
+  supabase/migrations/20261225130000_view_once_upload_cleanup_storage.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
