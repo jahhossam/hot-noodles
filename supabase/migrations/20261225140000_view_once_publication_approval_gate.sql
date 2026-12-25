@@ -1,0 +1,137 @@
+-- Fail-closed publication gate for View Once uploads.
+-- A validated rendition is not publishable until its owner has attested to
+-- their rights/consent and an independently authorized moderator approves it.
+
+CREATE TABLE private_media.view_once_moderators (
+  user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT statement_timestamp()
+);
+
+ALTER TABLE private_media.view_once_moderators ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private_media.view_once_moderators FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private_media.view_once_moderators
+  FROM PUBLIC, anon, authenticated, service_role, private_media_gateway,
+       private_media_worker, private_media_cleanup_worker;
+
+ALTER TABLE private_media.view_once_upload_sessions
+  ADD COLUMN rights_attested_at timestamptz,
+  ADD COLUMN rights_attested_by uuid REFERENCES auth.users(id),
+  ADD COLUMN moderation_status text NOT NULL DEFAULT 'pending_review'
+    CHECK (moderation_status IN ('pending_review', 'approved', 'rejected')),
+  ADD COLUMN moderation_reviewed_at timestamptz,
+  ADD COLUMN moderation_reviewed_by uuid REFERENCES auth.users(id),
+  ADD COLUMN moderation_decision_note text
+    CHECK (moderation_decision_note IS NULL OR length(moderation_decision_note) <= 1000),
+  ADD CONSTRAINT view_once_upload_rights_attestation_pair_check
+    CHECK (
+      (rights_attested_at IS NULL AND rights_attested_by IS NULL)
+      OR (rights_attested_at IS NOT NULL AND rights_attested_by = owner_id)
+    ),
+  ADD CONSTRAINT view_once_upload_moderation_decision_check
+    CHECK (
+      (moderation_status = 'pending_review' AND
+       moderation_reviewed_at IS NULL AND moderation_reviewed_by IS NULL)
+      OR
+      (moderation_status IN ('approved', 'rejected') AND
+       moderation_reviewed_at IS NOT NULL AND moderation_reviewed_by IS NOT NULL AND
+       moderation_reviewed_by <> owner_id)
+    );
+
+CREATE INDEX view_once_upload_sessions_moderation_queue_idx
+  ON private_media.view_once_upload_sessions (created_at, id)
+  WHERE state = 'validated' AND moderation_status = 'pending_review';
+
+CREATE FUNCTION private_media.enforce_view_once_upload_approval()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, private_media
+AS $function$
+BEGIN
+  IF TG_TABLE_NAME = 'view_once_upload_sessions' THEN
+    IF NEW.rights_attested_by IS DISTINCT FROM OLD.rights_attested_by THEN
+      IF OLD.rights_attested_by IS NOT NULL OR
+         NEW.rights_attested_by IS DISTINCT FROM NEW.owner_id OR
+         NEW.rights_attested_at IS NOT NULL THEN
+        RAISE EXCEPTION 'View Once rights attestation must be a one-time owner action'
+          USING ERRCODE = '23514';
+      END IF;
+      NEW.rights_attested_at := statement_timestamp();
+    ELSIF NEW.rights_attested_at IS DISTINCT FROM OLD.rights_attested_at THEN
+      RAISE EXCEPTION 'View Once rights attestation timestamp is database-controlled'
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF NEW.moderation_status IS DISTINCT FROM OLD.moderation_status THEN
+      IF OLD.moderation_status <> 'pending_review' OR
+         NEW.moderation_status NOT IN ('approved', 'rejected') OR
+         NEW.moderation_reviewed_by IS NULL OR
+         NEW.moderation_reviewed_by = NEW.owner_id OR
+         NEW.moderation_reviewed_at IS NOT NULL OR
+         NOT EXISTS (
+           SELECT 1 FROM private_media.view_once_moderators m
+           WHERE m.user_id = NEW.moderation_reviewed_by AND m.active
+         ) THEN
+        RAISE EXCEPTION 'View Once moderation decision is not authorized'
+          USING ERRCODE = '23514';
+      END IF;
+      NEW.moderation_reviewed_at := statement_timestamp();
+    ELSIF NEW.moderation_reviewed_by IS DISTINCT FROM OLD.moderation_reviewed_by OR
+          NEW.moderation_reviewed_at IS DISTINCT FROM OLD.moderation_reviewed_at THEN
+      RAISE EXCEPTION 'View Once moderation audit fields are database-controlled'
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF NEW.state = 'published' AND OLD.state IS DISTINCT FROM 'published' THEN
+      IF NEW.rights_attested_at IS NULL OR
+         NEW.rights_attested_by IS DISTINCT FROM NEW.owner_id OR
+         NEW.moderation_status <> 'approved' OR
+         NOT EXISTS (
+           SELECT 1 FROM private_media.view_once_moderators m
+           WHERE m.user_id = NEW.moderation_reviewed_by AND m.active
+         ) OR
+         NOT EXISTS (
+           SELECT 1 FROM private_media.view_once_clips c
+           WHERE c.clip_id = NEW.asset_id AND c.owner_id = NEW.owner_id
+             AND c.status_id = NEW.status_id AND c.state = 'published'
+         ) THEN
+        RAISE EXCEPTION 'View Once publication requires owner rights attestation and active moderator approval'
+          USING ERRCODE = '23514';
+      END IF;
+    END IF;
+  ELSIF TG_TABLE_NAME = 'view_once_clips' AND TG_OP = 'INSERT' THEN
+    IF NOT EXISTS (
+      SELECT 1
+      FROM private_media.view_once_upload_sessions s
+      JOIN private_media.view_once_moderators m
+        ON m.user_id = s.moderation_reviewed_by AND m.active
+      WHERE s.asset_id = NEW.clip_id
+        AND s.owner_id = NEW.owner_id
+        AND s.status_id = NEW.status_id
+        AND s.state = 'validated'
+        AND s.rights_attested_at IS NOT NULL
+        AND s.rights_attested_by = s.owner_id
+        AND s.moderation_status = 'approved'
+        AND s.moderation_reviewed_at IS NOT NULL
+    ) THEN
+      RAISE EXCEPTION 'View Once clip insert requires a validated session, owner rights attestation and active moderator approval'
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END
+$function$;
+
+REVOKE ALL ON FUNCTION private_media.enforce_view_once_upload_approval() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER view_once_upload_approval_guard
+  BEFORE UPDATE OF state, rights_attested_at, rights_attested_by,
+                   moderation_status, moderation_reviewed_at, moderation_reviewed_by
+  ON private_media.view_once_upload_sessions
+  FOR EACH ROW EXECUTE FUNCTION private_media.enforce_view_once_upload_approval();
+
+CREATE TRIGGER view_once_clip_approval_guard
+  BEFORE INSERT ON private_media.view_once_clips
+  FOR EACH ROW EXECUTE FUNCTION private_media.enforce_view_once_upload_approval();
