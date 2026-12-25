@@ -126,8 +126,7 @@ export function createSupabaseViewOnceStorage({
       }
       const headers = {};
       if (range !== undefined) {
-        if (typeof range !== "string" || !/^bytes=\\d*-\\d*(?:,bytes=\\d*-\\d*)?$/.test(range) ||
-            range.includes(",")) {
+        if (typeof range !== "string" || !/^bytes=(?:\\d+-\\d*|-\\d+)$/.test(range)) {
           throw Object.assign(new Error("Only one valid byte range is supported."), { code: "moderation_preview_range_invalid" });
         }
         headers.range = range;
