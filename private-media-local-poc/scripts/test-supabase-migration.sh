@@ -101,8 +101,10 @@ BEGIN
         'private_media.view_once_moderator_audit'::regclass,
         'private_media.view_once_validation_jobs'::regclass,
         'private_media.creator_library_download_grants'::regclass,
-        'private_media.creator_library_access_audit'::regclass
-      ) AND relrowsecurity AND relforcerowsecurity) <> 14 THEN
+        'private_media.creator_library_access_audit'::regclass,
+        'private_media.creator_library_reports'::regclass,
+        'private_media.creator_library_report_review_history'::regclass
+      ) AND relrowsecurity AND relforcerowsecurity) <> 16 THEN
     RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all sixteen private-media tables';
   END IF;
 
@@ -182,8 +184,8 @@ BEGIN
     RAISE EXCEPTION 'gateway table privileges do not match SELECT/INSERT/UPDATE only';
   END IF;
 
-  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 35 THEN
-    RAISE EXCEPTION 'expected thirty-five scoped private-media RLS policies';
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 40 THEN
+    RAISE EXCEPTION 'expected forty scoped private-media RLS policies';
   END IF;
 
   IF NOT EXISTS (
