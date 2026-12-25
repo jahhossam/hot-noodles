@@ -16,16 +16,16 @@ test("worker has only object SELECT and INSERT table grants", () => {
 });
 
 test("exact-object SELECT and INSERT policies are operation-aware", () => {
-  assert.match(sql, /storage[.]allow_any_operation[(]ARRAY[[]'storage[.]object[.]get_authenticated',\\s*'storage[.]object[.]get_authenticated_info'[]][)]/i);
+  assert.match(sql, /storage[.]allow_any_operation[(]ARRAY[[]'storage[.]object[.]get_authenticated',\s*'storage[.]object[.]get_authenticated_info'[]][)]/i);
   assert.match(sql, /storage[.]allow_only_operation[(]'storage[.]object[.]upload'[)]/i);
-  assert.match(sql, /auth[.]jwt[(][)]\\s*->>\\s*'storage_bucket'/i);
-  assert.match(sql, /auth[.]jwt[(][)]\\s*->>\\s*'storage_object_key'/i);
-  assert.match(sql, /auth[.]jwt[(][)]\\s*->>\\s*'storage_operation'/i);
+  assert.match(sql, /auth[.]jwt[(][)]\s*->>\s*'storage_bucket'/i);
+  assert.match(sql, /auth[.]jwt[(][)]\s*->>\s*'storage_object_key'/i);
+  assert.match(sql, /auth[.]jwt[(][)]\s*->>\s*'storage_operation'/i);
 });
 
 test("restrictive guards prevent existing permissive PUBLIC policies from widening worker access", () => {
-  assert.match(sql, /view_once_worker_select_scope_guard[\\s\\S]*?AS RESTRICTIVE FOR SELECT/i);
-  assert.match(sql, /view_once_worker_insert_scope_guard[\\s\\S]*?AS RESTRICTIVE FOR INSERT/i);
+  assert.match(sql, /view_once_worker_select_scope_guard[\s\S]*?AS RESTRICTIVE FOR SELECT/i);
+  assert.match(sql, /view_once_worker_insert_scope_guard[\s\S]*?AS RESTRICTIVE FOR INSERT/i);
   assert.doesNotMatch(sql, /FOR (?:UPDATE|DELETE) TO private_media_storage_worker/i);
   assert.doesNotMatch(sql, /service_role|sb_secret_/i);
 });
