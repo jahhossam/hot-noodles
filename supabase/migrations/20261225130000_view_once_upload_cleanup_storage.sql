@@ -122,6 +122,14 @@ CREATE POLICY view_once_authenticated_tus_select_guard
     OR private_media.view_once_cleanup_storage_delete_allows(bucket_id, name)
   );
 
+DROP POLICY IF EXISTS view_once_cleanup_delete_scope_guard ON storage.objects;
+CREATE POLICY view_once_cleanup_delete_scope_guard
+  ON storage.objects AS RESTRICTIVE FOR DELETE TO private_media_cleanup_storage_worker
+  USING (
+    storage.allow_only_operation('storage.object.delete')
+    AND private_media.view_once_cleanup_storage_delete_allows(bucket_id, name)
+  );
+
 -- Existing broad PUBLIC policies must not bypass the active-session or
 -- active-cleanup-lease checks for either View Once staging prefix.
 DROP POLICY IF EXISTS view_once_authenticated_tus_delete_guard ON storage.objects;
