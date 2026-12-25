@@ -53,7 +53,8 @@ for migration_file in \
   supabase/migrations/20261224170000_view_once_tus_upload_rls.sql \
   supabase/migrations/20261225120000_view_once_upload_cleanup_queue.sql \
   supabase/migrations/20261225130000_view_once_upload_cleanup_storage.sql \
-  supabase/migrations/20261225140000_view_once_publication_approval_gate.sql
+  supabase/migrations/20261225140000_view_once_publication_approval_gate.sql \\
+  supabase/migrations/20261225150000_view_once_moderator_review_functions.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
@@ -264,6 +265,24 @@ BEGIN
      OR has_table_privilege('authenticated', 'private_media.view_once_moderators', 'SELECT')
      OR has_table_privilege('service_role', 'private_media.view_once_moderators', 'SELECT') THEN
     RAISE EXCEPTION 'moderator allowlist must remain owner-managed and inaccessible to application roles';
+  END IF;
+  IF NOT has_function_privilege('private_media_gateway',
+       'private_media.list_view_once_moderation_queue(uuid,integer)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_gateway',
+       'private_media.get_view_once_moderation_media(uuid,uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_gateway',
+       'private_media.decide_view_once_moderation(uuid,uuid,text,text)', 'EXECUTE')
+     OR has_function_privilege('anon',
+       'private_media.list_view_once_moderation_queue(uuid,integer)', 'EXECUTE')
+     OR has_function_privilege('authenticated',
+       'private_media.get_view_once_moderation_media(uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('service_role',
+       'private_media.decide_view_once_moderation(uuid,uuid,text,text)', 'EXECUTE')
+     OR has_function_privilege('private_media_worker',
+       'private_media.decide_view_once_moderation(uuid,uuid,text,text)', 'EXECUTE')
+     OR has_function_privilege('private_media_cleanup_worker',
+       'private_media.get_view_once_moderation_media(uuid,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'moderator review functions are not restricted to the trusted gateway';
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_trigger
