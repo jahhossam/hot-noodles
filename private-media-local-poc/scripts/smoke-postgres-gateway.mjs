@@ -109,7 +109,7 @@ async function stopGateway() {
 try {
   await pool.query(await readFile("scripts/postgres-local-schema.sql", "utf8"));
   await pool.query("INSERT INTO auth.users (id) VALUES ($1), ($2) ON CONFLICT (id) DO NOTHING", [memberId, creatorId]);
-  await pool.query("INSERT INTO private_media.creator_memberships (member_id, creator_id, status, started_at, expires_at) VALUES ($1, $2, 'active', now() - interval '2 days', now() + interval '30 days') ON CONFLICT (member_id, creator_id) DO UPDATE SET status='active', started_at=EXCLUDED.started_at, expires_at=EXCLUDED.expires_at", [memberId, creatorId]);
+  await pool.query("INSERT INTO private_media.creator_memberships (member_id, creator_id, status, started_at, expires_at) VALUES ($1, $2, 'active', now() - interval '3 days', now() + interval '30 days') ON CONFLICT (member_id, creator_id) DO UPDATE SET status='active', started_at=EXCLUDED.started_at, expires_at=EXCLUDED.expires_at", [memberId, creatorId]);
   await pool.query(`
     DO $login_role$
     BEGIN
