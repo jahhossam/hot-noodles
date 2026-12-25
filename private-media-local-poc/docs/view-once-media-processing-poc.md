@@ -81,4 +81,15 @@ The application cleanup worker above has a narrower responsibility: it removes a
 
 The React client now distinguishes an expired saved TUS URL from a temporary failure. A saved URL whose HEAD check returns 404 or 410 is discarded and replaced with a fresh TUS session. Network failures and other HTTP errors preserve the saved URL and surface the failure instead of silently creating duplicate partial uploads. Browser integration tests cover both cases.
 
-The migrations, worker, client recovery logic, and tests are committed to the feature branch only. They have not been applied to hosted Supabase, and the worker has not been provisioned or started there.
+### Publication approval gate — implemented as a database boundary
+
+The durable upload session now records two independent requirements before a View Once clip can be published:
+
+- **Owner rights/consent attestation:** recorded against the session owner. The database assigns the timestamp; another account cannot attest on the owner's behalf.
+- **Moderator decision:** remains `pending_review` by default. Only an identity provisioned in the owner-managed `private_media.view_once_moderators` allowlist can approve or reject. Reviewer identity and timestamp are immutable audit fields.
+
+Database triggers reject direct clip insertion and session publication unless the session is validated, the owner attestation exists, and an active moderator has approved it. The gateway repository repeats the gate before publication; the database trigger remains the independent enforcement layer. The moderator allowlist is inaccessible to application roles.
+
+This is intentionally fail-closed. The owner attestation UI, moderator queue/review UI, moderator provisioning process, and complete processing/validation worker are not yet implemented. No View Once upload can be published through the current user-facing flow; the existing route continues to reject direct owner validation. Those are the next implementation steps, not implicit approvals.
+
+The migrations, worker, client recovery logic, approval-gate schema, and tests are committed to the feature branch only. They have not been applied to hosted Supabase, and the worker has not been provisioned or started there.
