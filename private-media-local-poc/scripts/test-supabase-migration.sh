@@ -84,9 +84,10 @@ BEGIN
         'private_media.view_once_replies'::regclass,
         'private_media.view_once_upload_sessions'::regclass,
         'private_media.view_once_processing_jobs'::regclass,
-        'private_media.view_once_upload_cleanup_jobs'::regclass
-      ) AND relrowsecurity AND relforcerowsecurity) <> 9 THEN
-    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all nine private-media tables';
+        'private_media.view_once_upload_cleanup_jobs'::regclass,
+        'private_media.view_once_moderators'::regclass
+      ) AND relrowsecurity AND relforcerowsecurity) <> 10 THEN
+    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all ten private-media tables';
   END IF;
 
   IF has_schema_privilege('anon', 'private_media', 'USAGE')
@@ -102,7 +103,8 @@ BEGIN
       'private_media.view_once_statuses',
       'private_media.view_once_clips',
       'private_media.view_once_claims',
-      'private_media.view_once_upload_sessions'
+      'private_media.view_once_upload_sessions',
+      'private_media.view_once_moderators'
     ]) AS t(table_name)
     WHERE has_table_privilege('anon', t.table_name, 'SELECT')
        OR has_table_privilege('authenticated', t.table_name, 'SELECT')
