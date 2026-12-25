@@ -66,7 +66,18 @@ function resolveSupabaseTusEndpoint() {
 }
 let auditSequence = 0;
 const MAX_AUDIT_EVENTS = 5000;
-const memoryStorage = new MemoryStorageAdapter(storageSeed);
+const viewOnceTestObjectKey = process.env.PRIVATE_MEDIA_TEST_VIEW_ONCE_OBJECT_KEY || null;
+if (viewOnceTestObjectKey && (!SUPABASE_AUTH_TEST_STUB ||
+    !viewOnceTestObjectKey.startsWith("private/view-once-processed/"))) {
+  throw new Error("PRIVATE_MEDIA_TEST_VIEW_ONCE_OBJECT_KEY is restricted to the local Auth test stub and processed-object prefix.");
+}
+const viewOnceFixtureSeed = storageSeed.find(item => item.key === "fixture/view-once/clip-a");
+const memoryStorage = new MemoryStorageAdapter([
+  ...storageSeed,
+  ...(viewOnceTestObjectKey && viewOnceFixtureSeed
+    ? [{ key: viewOnceTestObjectKey, bytes: viewOnceFixtureSeed.bytes }]
+    : []),
+]);
 const libraryObjectKey = process.env.PRIVATE_MEDIA_STORAGE_OBJECT_KEY || "fixture/creator-library/library-video-a";
 const storage = process.env.STORAGE_ADAPTER === "supabase"
   ? new SupabaseStorageAdapter({
