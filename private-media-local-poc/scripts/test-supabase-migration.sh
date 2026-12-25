@@ -203,10 +203,14 @@ BEGIN
 
   IF NOT has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'SELECT')
      OR NOT has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'INSERT')
-     OR NOT has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'UPDATE')
+     OR has_column_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'state', 'UPDATE') IS FALSE
+     OR has_column_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'rights_attested_by', 'UPDATE') IS FALSE
+     OR has_column_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'moderation_status', 'UPDATE')
+     OR has_column_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'moderation_reviewed_by', 'UPDATE')
+     OR has_column_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'processed_object_key', 'UPDATE')
      OR has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'DELETE')
      OR has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'TRUNCATE') THEN
-    RAISE EXCEPTION 'View Once upload sessions must grant SELECT/INSERT/UPDATE only';
+    RAISE EXCEPTION 'gateway upload-session column privileges exceed the lifecycle and attestation contract';
   END IF;
 
   IF NOT has_table_privilege('private_media_gateway', 'private_media.view_once_processing_jobs', 'INSERT')
