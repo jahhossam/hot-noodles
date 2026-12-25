@@ -21,6 +21,7 @@ CREATE FUNCTION auth.jwt() RETURNS jsonb
   AS $auth_jwt$ SELECT COALESCE(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $auth_jwt$;
 CREATE SCHEMA storage;
 CREATE FUNCTION storage.allow_only_operation(text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $allow$ SELECT true $allow$;
+CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL DEFAULT false);
 CREATE TABLE storage.objects (
   bucket_id text NOT NULL,
   name text NOT NULL,
@@ -179,7 +180,8 @@ BEGIN
      OR NOT has_column_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'bucket_id', 'SELECT')
      OR NOT has_column_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'name', 'SELECT')
      OR NOT has_column_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'metadata', 'SELECT')
-     OR has_column_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'owner_id', 'SELECT') THEN
+     OR has_column_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'owner_id', 'SELECT')
+     OR NOT has_table_privilege('private_media_cleanup_storage_worker', 'storage.buckets', 'SELECT') THEN
     RAISE EXCEPTION 'cleanup Storage role must have DELETE and only required filter-column SELECT';
   END IF;
   IF NOT pg_has_role('authenticator', 'private_media_cleanup_storage_worker', 'MEMBER') THEN
