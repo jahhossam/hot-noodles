@@ -76,6 +76,7 @@ BEGIN
 
     IF NEW.moderation_status IS DISTINCT FROM OLD.moderation_status THEN
       IF OLD.moderation_status <> 'pending_review' OR
+         NEW.state <> 'validated' OR
          NEW.moderation_status NOT IN ('approved', 'rejected') OR
          NEW.moderation_reviewed_by IS NULL OR
          NEW.moderation_reviewed_by = NEW.owner_id OR
@@ -112,8 +113,26 @@ BEGIN
           USING ERRCODE = '23514';
       END IF;
     END IF;
-  ELSIF TG_TABLE_NAME = 'view_once_clips' AND TG_OP = 'INSERT' THEN
-    IF NOT EXISTS (
+  ELSIF TG_TABLE_NAME = 'view_once_clips' THEN
+    IF TG_OP = 'UPDATE' THEN
+      IF NEW.clip_id IS DISTINCT FROM OLD.clip_id OR
+         NEW.status_id IS DISTINCT FROM OLD.status_id OR
+         NEW.owner_id IS DISTINCT FROM OLD.owner_id OR
+         NEW.object_key IS DISTINCT FROM OLD.object_key OR
+         NEW.cover_object_key IS DISTINCT FROM OLD.cover_object_key OR
+         NEW.duration_ms IS DISTINCT FROM OLD.duration_ms OR
+         NEW.byte_size IS DISTINCT FROM OLD.byte_size OR
+         NEW.sha256 IS DISTINCT FROM OLD.sha256 OR
+         NEW.content_type IS DISTINCT FROM OLD.content_type OR
+         NEW.published_at IS DISTINCT FROM OLD.published_at OR
+         NEW.expires_at IS DISTINCT FROM OLD.expires_at OR
+         (NEW.state IS DISTINCT FROM OLD.state AND
+          NOT (OLD.state = 'published' AND NEW.state = 'removed')) THEN
+        RAISE EXCEPTION 'Published View Once clip metadata is immutable'
+          USING ERRCODE = '23514';
+      END IF;
+    ELSIF TG_OP = 'INSERT' THEN
+      IF NOT EXISTS (
       SELECT 1
       FROM private_media.view_once_upload_sessions s
       JOIN private_media.view_once_moderators m
@@ -133,8 +152,9 @@ BEGIN
         AND s.processed_sha256 = NEW.sha256
         AND NEW.content_type = 'video/mp4'
     ) THEN
-      RAISE EXCEPTION 'View Once clip insert requires a validated session, owner rights attestation and active moderator approval'
-        USING ERRCODE = '23514';
+        RAISE EXCEPTION 'View Once clip insert requires a validated session, owner rights attestation and active moderator approval'
+          USING ERRCODE = '23514';
+      END IF;
     END IF;
   END IF;
 
@@ -156,5 +176,5 @@ CREATE TRIGGER view_once_upload_approval_guard
   FOR EACH ROW EXECUTE FUNCTION private_media.enforce_view_once_upload_approval();
 
 CREATE TRIGGER view_once_clip_approval_guard
-  BEFORE INSERT ON private_media.view_once_clips
+  BEFORE INSERT OR UPDATE ON private_media.view_once_clips
   FOR EACH ROW EXECUTE FUNCTION private_media.enforce_view_once_upload_approval();
