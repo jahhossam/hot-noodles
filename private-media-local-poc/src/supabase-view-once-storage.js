@@ -33,8 +33,8 @@ function digestStream(maxBytes) {
 
 /**
  * Minimal private-bucket adapter. tokenProvider must mint a short-lived
- * private_media_storage_worker JWT for exactly one operation and object key.
- * No service-role/secret key, signed URL, list, delete, or overwrite path exists.
+ * private_media_storage_worker JWT for one read/insert, or a lease-bound cleanup
+ * JWT for one exact staging-object deletion. No service-role key, list, or signed URL.
  */
 export function createSupabaseViewOnceStorage({
   projectUrl, bucketId, publishableKey, tokenProvider, fetchImpl = fetch,
@@ -55,9 +55,9 @@ export function createSupabaseViewOnceStorage({
     return new URL(`/storage/v1/object/${encodeURIComponent(bucketId)}/${encoded}`, base).toString();
   }
 
-  async function request(operation, key, init = {}) {
+  async function request(operation, key, init = {}, cleanupScope = {}) {
     const url = objectUrl(key);
-    const jwt = await tokenProvider({ operation, bucketId, objectKey: key, expiresInSeconds: 60 });
+    const jwt = await tokenProvider({ operation, bucketId, objectKey: key, expiresInSeconds: 60, ...cleanupScope });
     if (typeof jwt !== "string" || jwt.split(".").length !== 3) {
       throw Object.assign(new Error("Scoped Storage token provider returned an invalid JWT."), { code: "storage_token_invalid" });
     }
@@ -87,6 +87,22 @@ export function createSupabaseViewOnceStorage({
   }
 
   return {
+    async deleteStagingObject(key, { cleanupJobId, leaseToken } = {}) {
+      if (!(key.startsWith("staging/view-once/") || key.startsWith("staging/view-once-covers/")) ||
+          typeof cleanupJobId !== "string" || typeof leaseToken !== "string") {
+        throw Object.assign(new Error("A staging key and active cleanup lease are required."), { code: "worker_cleanup_scope_invalid" });
+      }
+      const response = await request("delete", key, { method: "DELETE" }, {
+        cleanupJobId, cleanupLeaseToken: leaseToken,
+      });
+      if (response.ok || response.status === 404) return { deleted: response.ok, alreadyAbsent: response.status === 404 };
+      if (response.status === 400) {
+        const body = await response.text().catch(() => "");
+        if (/object\s+not\s+found|object\s+does\s+not\s+exist/i.test(body)) return { deleted: false, alreadyAbsent: true };
+      }
+      throw storageError(response.status);
+    },
+
     async downloadToFile(key, targetPath, { mode = 0o600, maxBytes, signal } = {}) {
       if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new TypeError("A positive download byte limit is required.");
       const response = await request("select", key, { method: "GET", signal });
@@ -99,6 +115,35 @@ export function createSupabaseViewOnceStorage({
         await unlink(targetPath).catch(() => {});
         throw error;
       }
+    },
+
+    async openRead(key, { range, signal } = {}) {
+      if (!key.startsWith("private/view-once-processed/") &&
+          !key.startsWith("private/view-once-posters/")) {
+        throw Object.assign(new Error("Moderator preview is restricted to processed View Once media."), {
+          code: "moderation_preview_scope_denied",
+        });
+      }
+      const headers = {};
+      if (range !== undefined) {
+        if (typeof range !== "string" || !/^bytes=(?:\d+-\d*|-\d+)$/.test(range)) {
+          throw Object.assign(new Error("Only one valid byte range is supported."), { code: "moderation_preview_range_invalid" });
+        }
+        headers.range = range;
+      }
+      const response = await request("select", key, { method: "GET", headers, signal });
+      if (response.status !== 200 && response.status !== 206) {
+        if (response.body) await response.body.cancel().catch(() => {});
+        throw storageError(response.status);
+      }
+      return {
+        status: response.status,
+        contentType: response.headers.get("content-type"),
+        contentLength: response.headers.get("content-length"),
+        contentRange: response.headers.get("content-range"),
+        acceptRanges: response.headers.get("accept-ranges") || "bytes",
+        body: response.body ? Readable.fromWeb(response.body) : Readable.from([]),
+      };
     },
 
     async putFileIdempotent({ key, filePath, contentType, expectedSize, expectedSha256, signal }) {

@@ -6,6 +6,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { assets, FIXED_NOW, identities, memberships, storageSeed, creatorProfiles, creatorLibraryCatalogue } from "./fixtures.js";
 import { FileFixtureStorageAdapter, MemoryStorageAdapter } from "./storage.js";
 import { SupabaseStorageAdapter } from "./supabase-storage.js";
+import { createConfiguredSupabaseViewOnceStorage } from "./supabase-view-once-storage.js";
 import { createInMemoryAccessRepository } from "./access-repository.js";
 import { PostgresAccessRepository } from "./postgres-access-repository.js";
 import { InMemoryViewOnceRepository } from "./view-once-repository.js";
@@ -40,6 +41,7 @@ const verifySupabaseAccessToken = SUPABASE_AUTH_MODE
       })
   : null;
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
+const MAX_VIEW_ONCE_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_COVER_BYTES = 512 * 1024;
 const MAX_JSON_BYTES = 8 * 1024;
 const UPLOAD_SESSION_TTL_MS = 30 * 60 * 1000;
@@ -50,9 +52,36 @@ const downloadGrants = new Map();
 const accessAudit = [];
 const reports = new Map();
 const MAX_REPORTS = 2000;
+
+function resolveSupabaseTusEndpoint() {
+  const configuredUrl = process.env.SUPABASE_URL || process.env.SUPABASE_AUTH_URL;
+  if (!configuredUrl) return null;
+  const endpoint = new URL(configuredUrl);
+  if (endpoint.hostname.endsWith(".supabase.co")) {
+    endpoint.hostname = endpoint.hostname.replace(/\.supabase\.co$/, ".storage.supabase.co");
+  }
+  endpoint.pathname = "/storage/v1/upload/resumable";
+  endpoint.search = "";
+  endpoint.hash = "";
+  return endpoint.toString();
+}
 let auditSequence = 0;
 const MAX_AUDIT_EVENTS = 5000;
-const memoryStorage = new MemoryStorageAdapter(storageSeed);
+const viewOnceTestObjectKey = process.env.PRIVATE_MEDIA_TEST_VIEW_ONCE_OBJECT_KEY || null;
+if (viewOnceTestObjectKey && (!SUPABASE_AUTH_TEST_STUB ||
+    !viewOnceTestObjectKey.startsWith("private/view-once-processed/"))) {
+  throw new Error("PRIVATE_MEDIA_TEST_VIEW_ONCE_OBJECT_KEY is restricted to the local Auth test stub and processed-object prefix.");
+}
+const viewOnceFixtureSeed = storageSeed.find(item => item.key === "fixture/view-once/clip-a");
+const memoryStorage = new MemoryStorageAdapter([
+  ...storageSeed,
+  ...(viewOnceTestObjectKey && viewOnceFixtureSeed
+    ? [{ key: viewOnceTestObjectKey, bytes: viewOnceFixtureSeed.bytes }]
+    : []),
+]);
+const moderationPreviewStorage = process.env.VIEW_ONCE_MODERATION_PREVIEW_ENABLED === "true"
+  ? createConfiguredSupabaseViewOnceStorage()
+  : null;
 const libraryObjectKey = process.env.PRIVATE_MEDIA_STORAGE_OBJECT_KEY || "fixture/creator-library/library-video-a";
 const storage = process.env.STORAGE_ADAPTER === "supabase"
   ? new SupabaseStorageAdapter({
@@ -237,14 +266,15 @@ async function authenticateApiRequest(request) {
   }
 }
 
-async function getOwnedUploadSession(request, sessionId) {
+async function getOwnedUploadSession(request, sessionId, { allowExpired = false } = {}) {
   const actor = resolveActor(request);
   const session = uploadSessions.get(sessionId) ||
     await viewOnceRepository.getUploadSession({ sessionId, ownerId: actor });
   if (!session || session.ownerId !== actor) throw new HttpError(404, "Upload session not found.");
-  if (session.state === "expired" || (["created", "receiving", "uploaded"].includes(session.state) && new Date(session.expiresAt).getTime() <= viewOnceNow().getTime())) {
-    throw new HttpError(410, "Upload session expired.");
-  }
+  const expired = session.state === "expired" ||
+    (["created", "receiving", "uploaded"].includes(session.state) &&
+      new Date(session.expiresAt).getTime() <= viewOnceNow().getTime());
+  if (expired && !allowExpired) throw new HttpError(410, "Upload session expired.");
   return session;
 }
 
@@ -272,19 +302,22 @@ function assetFromUploadSession(session) {
       checks: ["storage_object_exists", "byte_size_matches", "sha256_matches", "valid_mp4_container", "duration_within_bounds"],
       failures: [], mediaProbePerformed: false,
     } : undefined,
-    moderationStatus: "not_required",
+    rightsAttested: Boolean(session.rightsAttestedAt && session.rightsAttestedBy === session.ownerId),
+    moderationStatus: session.moderationStatus || "pending_review",
   };
 }
 
 async function getOwnedAsset(request, assetId) {
   const actor = resolveActor(request);
-  const inMemory = assetById.get(assetId);
-  if (inMemory && inMemory.ownerId === actor) return inMemory;
+  // View Once lifecycle fields (including rights attestation and moderation state)
+  // must come from the durable upload-session record, never a stale cache snapshot.
   const uploadSession = await viewOnceRepository.getUploadSessionByAssetId({ assetId, ownerId: actor });
   if (uploadSession) {
     if (uploadSession.state === "published") return await viewOnceRepository.getClip(assetId);
     return assetFromUploadSession(uploadSession);
   }
+  const inMemory = assetById.get(assetId);
+  if (inMemory && inMemory.ownerId === actor) return inMemory;
   const publishedClip = await viewOnceRepository.getClip(assetId);
   return publishedClip?.ownerId === actor ? publishedClip : null;
 }
@@ -631,9 +664,19 @@ async function handle(request, response) {
       if (!input || !["view_once", "creator_library"].includes(input.product)) {
         throw new HttpError(400, "product must be view_once or creator_library.");
       }
+      const tusEndpoint = input.product === "view_once" &&
+        process.env.STORAGE_ADAPTER === "supabase" &&
+        process.env.ACCESS_REPOSITORY === "postgres" && !SUPABASE_AUTH_TEST_STUB
+        ? resolveSupabaseTusEndpoint() : null;
+      const useTus = Boolean(tusEndpoint);
+      const bucketName = process.env.SUPABASE_STORAGE_BUCKET || "private-media";
+      if (useTus && bucketName !== "private-media") {
+        throw new HttpError(503, "View Once TUS uploads require the private-media bucket policy.");
+      }
+      const maximumUploadBytes = useTus ? MAX_VIEW_ONCE_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
       if (!Number.isSafeInteger(input.expectedSize) || input.expectedSize < 1 ||
-          input.expectedSize > MAX_UPLOAD_BYTES) {
-        throw new HttpError(400, "expectedSize must be between 1 byte and 2 MiB.");
+          input.expectedSize > maximumUploadBytes) {
+        throw new HttpError(400, "expectedSize exceeds the configured upload safety ceiling.");
       }
       if (typeof input.expectedSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(input.expectedSha256)) {
         throw new HttpError(400, "expectedSha256 must be a 64-character SHA-256 hex digest.");
@@ -685,11 +728,16 @@ async function handle(request, response) {
         });
         if (!session) throw new HttpError(409, "The owner's View Once status is unavailable.");
         return sendJson(response, 201, {
-          sessionId, state: session.state, uploadMethod: "PUT",
+          sessionId, state: session.state,
+          uploadMethod: useTus ? "TUS" : "PUT",
+          tusEndpoint,
+          bucketName,
+          objectName: stagingKey,
+          completePath: "/api/uploads/" + sessionId + "/complete",
           uploadPath: "/api/uploads/" + sessionId,
           coverPath: "/api/uploads/" + sessionId + "/cover",
           finalizePath: "/api/uploads/" + sessionId + "/finalize",
-          maximumBytes: MAX_UPLOAD_BYTES, expiresAt: session.expiresAt,
+          maximumBytes: maximumUploadBytes, expiresAt: session.expiresAt,
         });
       }
 
@@ -790,6 +838,101 @@ async function handle(request, response) {
     }
 
     if (request.method === "POST") {
+      const attestSessionId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/attest-rights$/);
+      if (attestSessionId) {
+        const session = await getOwnedUploadSession(request, attestSessionId);
+        if (session.product !== "view_once") throw new HttpError(404, "View Once upload session not found.");
+        const attested = await viewOnceRepository.attestUploadRights({
+          sessionId: session.id, ownerId: session.ownerId, now: viewOnceNow().toISOString(),
+        });
+        if (!attested) throw new HttpError(409, "Rights attestation is available only once, before the upload begins.");
+        return sendJson(response, 200, {
+          sessionId: attested.id,
+          rightsAttested: Boolean(attested.rightsAttestedAt && attested.rightsAttestedBy === attested.ownerId),
+          rightsAttestedAt: attested.rightsAttestedAt,
+        });
+      }
+    }
+
+    if (request.method === "POST") {
+      const completeSessionId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/complete$/);
+      if (completeSessionId) {
+        let session = await getOwnedUploadSession(request, completeSessionId);
+        if (session.product !== "view_once") throw new HttpError(404, "View Once upload session not found.");
+        if (["uploaded", "finalizing", "finalized", "processed", "validated", "published"].includes(session.state)) {
+          return sendJson(response, 200, {
+            sessionId: session.id, state: session.state,
+            uploadedSize: session.uploadedSize, checksumMatches: true,
+          });
+        }
+        if (!["created", "receiving"].includes(session.state)) {
+          throw new HttpError(409, "This upload session cannot be completed.");
+        }
+        if (session.state === "created") {
+          const reserved = await viewOnceRepository.transitionUploadSession({
+            sessionId: session.id, ownerId: session.ownerId,
+            fromState: "created", toState: "receiving",
+            now: viewOnceNow().toISOString(),
+          });
+          if (!reserved) throw new HttpError(409, "This upload session is already being finalized.");
+          session = reserved;
+        }
+
+        const stagingKey = session.stagingObjectKey || session.stagingKey;
+        const metadata = await storage.getStagingMetadata(stagingKey);
+        if (!metadata) {
+          await viewOnceRepository.transitionUploadSession({
+            sessionId: session.id, ownerId: session.ownerId,
+            fromState: "receiving", toState: "created",
+            now: viewOnceNow().toISOString(),
+          }).catch(() => {});
+          throw new HttpError(409, "The resumable upload is not complete yet.");
+        }
+        if (!Number.isSafeInteger(metadata.size) || metadata.size !== session.expectedSize ||
+            metadata.size > MAX_VIEW_ONCE_UPLOAD_BYTES) {
+          await viewOnceRepository.transitionUploadSession({
+            sessionId: session.id, ownerId: session.ownerId,
+            fromState: "receiving", toState: "rejected",
+            now: viewOnceNow().toISOString(),
+          });
+          await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
+          throw new HttpError(422, "Completed upload size does not match the reserved session.");
+        }
+
+        const facts = await storage.hashStagingObject(stagingKey, MAX_VIEW_ONCE_UPLOAD_BYTES);
+        if (facts.size !== session.expectedSize || facts.sha256 !== session.expectedSha256) {
+          await viewOnceRepository.transitionUploadSession({
+            sessionId: session.id, ownerId: session.ownerId,
+            fromState: "receiving", toState: "rejected",
+            now: viewOnceNow().toISOString(),
+          });
+          await Promise.resolve(storage.deleteStagingObject(stagingKey)).catch(() => {});
+          throw new HttpError(422, "Completed upload checksum mismatch; staging data was discarded.");
+        }
+        const uploaded = await viewOnceRepository.transitionUploadSession({
+          sessionId: session.id, ownerId: session.ownerId,
+          fromState: "receiving", toState: "uploaded",
+          patch: { uploadedSize: facts.size, actualSha256: facts.sha256 },
+          now: viewOnceNow().toISOString(),
+        });
+        if (!uploaded) {
+          const current = await getOwnedUploadSession(request, session.id);
+          if (current?.state === "uploaded") {
+            return sendJson(response, 200, {
+              sessionId: session.id, state: "uploaded",
+              uploadedSize: current.uploadedSize, checksumMatches: true,
+            });
+          }
+          throw new HttpError(409, "Upload session changed while verifying the completed TUS upload.");
+        }
+        return sendJson(response, 200, {
+          sessionId: session.id, state: "uploaded",
+          uploadedSize: facts.size, checksumMatches: true,
+        });
+      }
+    }
+
+    if (request.method === "POST") {
       const coverSessionId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/cover$/);
       if (coverSessionId) {
         const session = await getOwnedUploadSession(request, coverSessionId);
@@ -825,6 +968,38 @@ async function handle(request, response) {
     }
 
     if (request.method === "DELETE") {
+      const cancelUploadId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)$/);
+      if (cancelUploadId) {
+        // Expired sessions must remain owner-cancellable so their private
+        // staging bytes can still be removed after upload authorization ends.
+        const session = await getOwnedUploadSession(request, cancelUploadId, { allowExpired: true });
+        if (session.product !== "view_once") throw new HttpError(404, "View Once upload session not found.");
+        if (!["cancelled", "expired"].includes(session.state)) {
+          if (!["created", "receiving", "uploaded"].includes(session.state)) {
+            throw new HttpError(409, "This upload can no longer be cancelled.");
+          }
+          const cancelled = await viewOnceRepository.transitionUploadSession({
+            sessionId: session.id, ownerId: session.ownerId,
+            fromState: session.state, toState: "cancelled",
+            now: viewOnceNow().toISOString(),
+          });
+          if (!cancelled) throw new HttpError(409, "Upload session changed before cancellation.");
+        }
+
+        // Repeated DELETE requests retry storage cleanup after a transient
+        // provider failure. The database state is already cancelled, so a
+        // failed cleanup never restores upload authorization.
+        try {
+          await storage.deleteStagingObject(session.stagingObjectKey || session.stagingKey);
+          if (session.coverStagingObjectKey || session.coverStagingKey) {
+            await storage.deleteStagingObject(session.coverStagingObjectKey || session.coverStagingKey);
+          }
+        } catch {
+          throw new HttpError(503, "Upload is cancelled, but storage cleanup failed. Retry cancellation to finish cleanup.");
+        }
+        return sendJson(response, 200, { sessionId: session.id, state: "cancelled", cleanupComplete: true });
+      }
+
       const removeAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)$/);
       if (removeAssetId) {
         const actor = resolveActor(request);
@@ -1324,7 +1499,7 @@ async function handle(request, response) {
         const metadata = await storage.getMetadata(asset.objectKey);
         const failures = [];
         if (!metadata) failures.push("storage_object_missing");
-        if (!Number.isSafeInteger(asset.byteSize) || asset.byteSize < 1 || asset.byteSize > MAX_UPLOAD_BYTES) failures.push("byte_size_out_of_bounds");
+        if (!Number.isSafeInteger(asset.byteSize) || asset.byteSize < 1 || asset.byteSize > MAX_VIEW_ONCE_UPLOAD_BYTES) failures.push("byte_size_out_of_bounds");
         if (metadata && metadata.size !== asset.byteSize) failures.push("stored_size_mismatch");
         if (asset.product === "view_once" && metadata?.contentType &&
             metadata.contentType !== asset.contentType) failures.push("stored_content_type_mismatch");
@@ -1414,6 +1589,10 @@ async function handle(request, response) {
         if (asset.product === "creator_library" && asset.moderationStatus !== "approved") {
           throw new HttpError(409, "Creator Library media requires moderator approval before publication.");
         }
+        if (asset.product === "view_once" &&
+            (!asset.rightsAttested || asset.moderationStatus !== "approved")) {
+          throw new HttpError(409, "View Once media requires owner rights attestation and independent moderator approval before publication.");
+        }
         if (!await storage.getMetadata(asset.objectKey)) throw new HttpError(409, "Validated storage object is no longer available.");
 
         const publishedAt = new Date(viewOnceNow());
@@ -1490,6 +1669,7 @@ async function handle(request, response) {
           return sendJson(response, 200, {
             sessionId: session.id, state: session.state,
             assetId: session.assetId, lifecycleState,
+            processingQueued: session.product === "view_once",
           });
         }
 
@@ -1584,13 +1764,15 @@ async function handle(request, response) {
               durationMs: session.durationMs, durationSeconds: session.durationMs / 1000,
               byteSize: promoted.size, sha256: session.actualSha256,
               contentType: session.contentType, lifecycleState: "awaiting_validation",
-              moderationStatus: "not_required",
+              rightsAttested: false,
+              moderationStatus: "pending_review",
             };
             assets.push(asset);
             assetById.set(assetId, asset);
             return sendJson(response, 201, {
               sessionId: session.id, state: "finalized", assetId,
               lifecycleState: asset.lifecycleState, byteSize: asset.byteSize,
+              processingQueued: true,
               coverSelected: Boolean(coverPromoted),
               note: "Byte integrity verified. Media probing and transcoding remain separate worker responsibilities.",
             });
@@ -1657,6 +1839,7 @@ async function handle(request, response) {
           state: session.state,
           assetId,
           lifecycleState: asset.lifecycleState,
+          processingQueued: false,
           byteSize: asset.byteSize,
           sha256: asset.sha256,
           note: "Byte integrity only. Media probing, transcoding, thumbnails, moderation and publishing are not performed.",
@@ -1816,12 +1999,158 @@ async function handle(request, response) {
       }
     }
 
+    const moderationDecisionMatch = request.method === "POST"
+      ? /^\/api\/moderation\/view-once\/([^/]+)\/decision$/.exec(url.pathname)
+      : null;
+    if (moderationDecisionMatch) {
+      const actor = resolveActor(request);
+      if (typeof viewOnceRepository.decideModeration !== "function") {
+        throw new HttpError(503, "Moderator decisions are unavailable in this storage mode.");
+      }
+      const sessionId = decodeURIComponent(moderationDecisionMatch[1]);
+      const input = await readJson(request);
+      if (!input || !["approved", "rejected"].includes(input.decision)) {
+        throw new HttpError(400, "decision must be approved or rejected.");
+      }
+      if (input.note !== undefined &&
+          (typeof input.note !== "string" || input.note.trim().length > 1000)) {
+        throw new HttpError(400, "note must be a string of at most 1,000 characters.");
+      }
+      try {
+        const decision = await viewOnceRepository.decideModeration({
+          moderatorId: actor,
+          sessionId,
+          decision: input.decision,
+          note: input.note?.trim() || null,
+        });
+        if (!decision) throw new HttpError(409, "Submission is no longer eligible for moderation.");
+        return sendJson(response, 200, {
+          sessionId: decision.sessionId,
+          moderationStatus: decision.moderationStatus,
+          reviewedAt: decision.reviewedAt,
+          reviewedBy: decision.reviewedBy,
+          decisionNote: decision.decisionNote,
+        }, { "Cache-Control": "private, no-store, max-age=0" });
+      } catch (error) {
+        if (error?.code === "42501") {
+          throw new HttpError(409, "Submission is unavailable or the required recent preview is missing.");
+        }
+        throw error;
+      }
+    }
+
     if (request.method === "GET") {
+      const moderationPreviewMatch = /^\/api\/moderation\/view-once\/([^/]+)\/media$/.exec(url.pathname);
+      if (moderationPreviewMatch) {
+        const actor = resolveActor(request);
+        if (!moderationPreviewStorage || typeof viewOnceRepository.getModerationMedia !== "function") {
+          throw new HttpError(503, "Private moderator preview is not configured.");
+        }
+        const sessionId = decodeURIComponent(moderationPreviewMatch[1]);
+        let media;
+        try {
+          media = await viewOnceRepository.getModerationMedia({ moderatorId: actor, sessionId });
+        } catch (error) {
+          if (error?.code === "42501") throw new HttpError(403, "Active moderator access is required.");
+          throw error;
+        }
+        if (!media || !media.objectKey?.startsWith("private/view-once-processed/") ||
+            media.contentType !== "video/mp4" || !Number.isSafeInteger(media.byteSize) ||
+            media.byteSize < 1 || media.byteSize > MAX_VIEW_ONCE_UPLOAD_BYTES ||
+            !Number.isInteger(media.durationMs) || media.durationMs < 1 || media.durationMs > 10000) {
+          throw new HttpError(404, "Pending moderator media was not found.");
+        }
+        let preview;
+        try {
+          preview = await moderationPreviewStorage.openRead(media.objectKey, {
+            range: request.headers.range,
+          });
+        } catch (error) {
+          if (error?.code === "moderation_preview_range_invalid") throw new HttpError(400, "A single valid byte range is required.");
+          if (error?.code === "storage_http_416") throw new HttpError(416, "Requested media range is not satisfiable.");
+          throw error;
+        }
+        const returnedLength = preview.contentLength && /^\d+$/.test(preview.contentLength)
+          ? Number(preview.contentLength)
+          : null;
+        if (preview.status === 206) {
+          const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(preview.contentRange || "");
+          if (!match || returnedLength === null ||
+              Number(match[3]) !== media.byteSize ||
+              Number(match[2]) < Number(match[1]) ||
+              returnedLength !== Number(match[2]) - Number(match[1]) + 1) {
+            preview.body.destroy();
+            throw new HttpError(502, "Private media range response failed integrity checks.");
+          }
+        } else if (returnedLength !== null && returnedLength !== media.byteSize) {
+          preview.body.destroy();
+          throw new HttpError(502, "Private media size does not match its approved metadata.");
+        }
+        const headers = {
+          "Content-Type": "video/mp4",
+          "Accept-Ranges": preview.acceptRanges || "bytes",
+          "Cache-Control": "private, no-store, max-age=0",
+          "Content-Disposition": "inline; filename=moderation-preview.mp4",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer",
+        };
+        if (returnedLength !== null) headers["Content-Length"] = String(returnedLength);
+        if (preview.status === 206 && preview.contentRange) headers["Content-Range"] = preview.contentRange;
+        response.writeHead(preview.status, headers);
+        preview.body.on("error", () => response.destroy());
+        preview.body.on("end", async () => {
+          try {
+            if (typeof viewOnceRepository.recordModerationPreview !== "function") {
+              response.destroy();
+              return;
+            }
+            if (!request.headers.range && preview.status === 200) {
+              await viewOnceRepository.recordModerationPreview({ moderatorId: actor, sessionId });
+            }
+            response.end();
+          } catch {
+            response.destroy();
+          }
+        });
+        preview.body.pipe(response, { end: false });
+        return;
+      }
+
+      if (url.pathname === "/api/moderation/view-once/queue") {
+        if (typeof viewOnceRepository.listModerationQueue !== "function") {
+          throw new HttpError(503, "Moderator review is unavailable in this storage mode.");
+        }
+        const rawLimit = url.searchParams.get("limit");
+        const limit = rawLimit === null ? 30 : Number(rawLimit);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+          throw new HttpError(400, "Queue limit must be a whole number from 1 to 100.");
+        }
+        try {
+          const items = await viewOnceRepository.listModerationQueue({
+            moderatorId: resolveActor(request), limit,
+          });
+          return sendJson(response, 200, {
+            items: items.map(item => ({
+              sessionId: item.sessionId,
+              assetId: item.assetId,
+              ownerId: item.ownerId,
+              submittedAt: item.submittedAt,
+              durationMs: item.durationMs,
+              processedSize: item.processedSize,
+              posterSize: item.posterSize,
+            })),
+          }, { "Cache-Control": "private, no-store, max-age=0" });
+        } catch (error) {
+          if (error?.code === "42501") throw new HttpError(403, "Active moderator access is required.");
+          throw error;
+        }
+      }
+
       const assetStatusId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)$/);
       if (assetStatusId) {
-        const actor = resolveActor(request);
-        const asset = assetById.get(assetStatusId);
-        if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
+        const asset = await getOwnedAsset(request, assetStatusId);
+        if (!asset) throw new HttpError(404, "Asset not found.");
         refreshAssetLifecycle(asset);
         return sendJson(response, 200, {
           assetId: asset.id,
@@ -1830,6 +2159,10 @@ async function handle(request, response) {
           publishedAt: asset.publishedAt,
           expiresAt: asset.expiresAt,
           removedAt: asset.removedAt,
+          ...(asset.product === "view_once" ? {
+            rightsAttested: Boolean(asset.rightsAttested),
+            moderationStatus: asset.moderationStatus || "pending_review",
+          } : {}),
         });
       }
     }

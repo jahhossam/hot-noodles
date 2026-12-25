@@ -2,13 +2,13 @@ name: Hot-noodles end-to-end navigation tests
 
 on:
   push:
-    branches: [feature/view-once-react-rail-viewer, integration/view-once-full-stack, integration/view-once-full-stack-v2]
+    branches: [feature/view-once-react-rail-viewer, integration/view-once-full-stack, integration/view-once-full-stack-v2, feature/view-once-tus-uploads]
     paths:
       - 'react/**'
       - 'private-media-local-poc/**'
       - '.github/workflows/ui-e2e.yml'
   pull_request:
-    branches: [main, integration/pr4-pr7-reconciled]
+    branches: [main, integration/pr4-pr7-reconciled, integration/view-once-full-stack-v2]
     paths:
       - 'react/**'
       - '.github/workflows/ui-e2e.yml'

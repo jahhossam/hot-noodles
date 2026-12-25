@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { viewOnceApi } from '../lib/viewOnceApi'
 
-const MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 const MAX_CLIP_DURATION_MS = 10_000
 
 function digestHex(bytes) {
@@ -21,11 +21,18 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
   const [coverTime, setCoverTime] = useState(0)
   const [coverBlob, setCoverBlob] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState(0)
+  const [pendingUpload, setPendingUpload] = useState(null)
   const [step, setStep] = useState('')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [rightsConfirmed, setRightsConfirmed] = useState(false)
+  const [rightsAttested, setRightsAttested] = useState(false)
+  const [reviewStatus, setReviewStatus] = useState(null)
   const videoRef = useRef(null)
   const fileInputRef = useRef(null)
+  const uploadAbortRef = useRef(null)
+  const activeUploadSessionRef = useRef(null)
   const clips = status?.clips || []
 
   useEffect(() => {
@@ -50,21 +57,27 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
   }, [videoUrl])
 
   function selectFile(event) {
+    if (pendingUpload?.sessionId) void viewOnceApi.cancelUpload(pendingUpload.sessionId).catch(() => {})
+    setPendingUpload(null)
     const next = event.target.files?.[0] || null
     event.target.value = ''
     setError('')
     setSuccess('')
+    setRightsConfirmed(false)
+    setRightsAttested(false)
+    setReviewStatus(null)
     setFile(null)
     setVideoUrl('')
     setCoverBlob(null)
     setDurationMs(0)
+    setUploadProgress(0)
     if (!next) return
     if (next.type !== 'video/mp4' && !next.name.toLowerCase().endsWith('.mp4')) {
       setError('Choose an MP4 video file.')
       return
     }
     if (next.size < 1 || next.size > MAX_UPLOAD_BYTES) {
-      setError('This proof of concept currently accepts files up to 2 MiB.')
+      setError('This build currently accepts files up to 50 MiB.')
       return
     }
     setFile(next)
@@ -126,48 +139,104 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
 
   async function publishClip() {
     if (!file || !durationMs || durationMs > MAX_CLIP_DURATION_MS || busy) return
+    if (!rightsConfirmed && !rightsAttested) {
+      setError('Confirm that you have the rights and required permissions to share this video before uploading.')
+      return
+    }
     setBusy(true)
     setError('')
     setSuccess('')
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
     try {
       setStep('Preparing secure upload')
       const bytes = await file.arrayBuffer()
       const expectedSha256 = await digestHex(bytes)
-      const session = await viewOnceApi.createUpload({
-        product: 'view_once',
-        expectedSize: file.size,
-        expectedSha256,
-        durationMs,
-        contentType: 'video/mp4',
-      })
+      let session = pendingUpload
+      if (!session) {
+        session = await viewOnceApi.createUpload({
+          product: 'view_once',
+          expectedSize: file.size,
+          expectedSha256,
+          durationMs,
+          contentType: 'video/mp4',
+        })
+        setPendingUpload(session)
+      }
+      activeUploadSessionRef.current = session.sessionId
+      if (!rightsAttested) {
+        setStep('Recording rights attestation')
+        const attestation = await viewOnceApi.attestRights(session.sessionId)
+        if (!attestation?.rightsAttested) throw new Error('The rights attestation could not be recorded.')
+        setRightsAttested(true)
+      }
 
-      setStep('Uploading private video')
-      await viewOnceApi.uploadBytes(session.uploadPath, file, 'video/mp4')
-      if (coverBlob && session.coverPath) {
+      if (!session.uploaded) {
+        setStep('Uploading private video')
+        if (session.uploadMethod === 'TUS') {
+          await viewOnceApi.uploadTus(session, file, uploaded => {
+            setUploadProgress(Math.min(100, Math.round((uploaded / file.size) * 100)))
+          }, controller.signal)
+        } else {
+          await viewOnceApi.uploadBytes(session.uploadPath, file, 'video/mp4', controller.signal)
+          setUploadProgress(100)
+        }
+        setStep('Verifying upload and checksum')
+        await viewOnceApi.completeUpload(session.sessionId)
+        viewOnceApi.clearTusResume(session.sessionId)
+        session = { ...session, uploaded: true }
+        setPendingUpload(session)
+      }
+      if (coverBlob && session.coverPath && !session.coverUploaded) {
         setStep('Uploading selected cover frame')
         await viewOnceApi.uploadCover(session.coverPath, coverBlob)
+        session = { ...session, coverUploaded: true }
+        setPendingUpload(session)
       }
 
       setStep('Finalizing private media')
       const finalized = await viewOnceApi.finalize(session.sessionId)
       if (!finalized?.assetId) throw new Error('The upload was finalized without an asset ID.')
 
-      setStep('Checking media integrity')
-      const validation = await viewOnceApi.validate(finalized.assetId)
-      if (validation.lifecycleState !== 'validation_passed') {
-        throw new Error('The video did not pass the media integrity checks.')
+      if (finalized.state !== 'finalized') {
+        throw new Error('The upload did not reach the finalized processing state (state: ' + (finalized.state || 'unknown') + ').')
       }
-
-      setStep('Publishing to your status')
-      await viewOnceApi.publish(finalized.assetId)
-      setSuccess('Your View Once clip is published.')
+      setPendingUpload(null)
+      setReviewStatus({ assetId: finalized.assetId, lifecycleState: 'finalized', moderationStatus: 'pending_review' })
+      setSuccess(finalized.processingQueued
+        ? 'Your clip is safely uploaded and queued for processing. It will appear only after processing and approval are complete.'
+        : 'Your clip is safely uploaded. It will appear only after processing and approval are complete.')
+      // Keep the manager open so the queued-for-processing confirmation remains
+      // visible until the owner closes it. Auto-closing hid the success state
+      // from slower mobile/network uploads and made the result easy to miss.
       void onRefresh?.()
-      window.setTimeout(() => onClose?.(), 700)
     } catch (uploadError) {
-      setError(uploadError.message || 'The clip could not be published.')
+      if (controller.signal.aborted) {
+        setError('')
+        setSuccess('Upload cancelled. No clip was published.')
+      } else {
+        setError(uploadError.message || 'The clip could not be published.')
+      }
     } finally {
+      uploadAbortRef.current = null
+      activeUploadSessionRef.current = null
       setBusy(false)
       setStep('')
+    }
+  }
+
+  async function cancelCurrentUpload() {
+    const sessionId = activeUploadSessionRef.current
+    if (!sessionId) return
+    uploadAbortRef.current?.abort()
+    try {
+      await viewOnceApi.cancelUpload(sessionId)
+      setPendingUpload(null)
+      setUploadProgress(0)
+      setError('')
+      setSuccess('Upload cancelled. No clip was published.')
+    } catch (cancelError) {
+      setError(cancelError.message || 'The upload could not be cancelled.')
     }
   }
 
@@ -240,15 +309,30 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
           </div> : <button type="button" className="hn-view-once-file-picker" onClick={() => fileInputRef.current?.click()}>
             <span aria-hidden="true">＋</span>
             <strong>Choose an MP4 clip</strong>
-            <small>Maximum 2 MiB in this test build</small>
+            <small>Maximum 50 MiB in this build (current safety ceiling)</small>
           </button>}
+          <label className="hn-view-once-rights-attestation">
+            <input
+              type="checkbox"
+              checked={rightsConfirmed || rightsAttested}
+              onChange={event => setRightsConfirmed(event.target.checked)}
+              disabled={busy || rightsAttested}
+            />
+            <span>I own this video or have permission to share it, and I have obtained any consent required from people shown in it.</span>
+          </label>
           <input ref={fileInputRef} className="hn-view-once-file-input" type="file" accept="video/mp4,.mp4" onChange={selectFile} />
 
+          {busy && step.toLowerCase().includes('uploading private video') && <div className="hn-view-once-upload-progress" role="status" aria-live="polite">
+            <progress max="100" value={uploadProgress} />
+            <small>{uploadProgress}% uploaded</small>
+            <button type="button" className="button button-light" onClick={cancelCurrentUpload}>Cancel upload</button>
+          </div>}
           {file && <div className="hn-view-once-manager-actions">
             <button type="button" className="button button-light" disabled={busy} onClick={() => {
-              setFile(null); setVideoUrl(''); setCoverBlob(null); setDurationMs(0); setError(''); setSuccess('')
+              if (pendingUpload?.sessionId) void viewOnceApi.cancelUpload(pendingUpload.sessionId).catch(() => {})
+              setPendingUpload(null); setFile(null); setVideoUrl(''); setCoverBlob(null); setDurationMs(0); setError(''); setSuccess('')
             }}>Choose another</button>
-            <button type="button" className="button button-primary" disabled={busy || !durationMs || durationMs > MAX_CLIP_DURATION_MS || clips.length >= 6} onClick={publishClip}>
+            <button type="button" className="button button-primary" disabled={busy || !rightsConfirmed && !rightsAttested || !durationMs || durationMs > MAX_CLIP_DURATION_MS || clips.length >= 6} onClick={publishClip}>
               {busy ? (step || 'Working…') : 'Publish clip'}
             </button>
           </div>}
@@ -256,6 +340,9 @@ export default function ViewOnceManager({ status, onClose, onRefresh }) {
         </div>
       </div>
 
+      {reviewStatus && <p className="hn-view-once-manager-review" role="status">
+        Upload {reviewStatus.assetId.slice(0, 8)} is awaiting technical processing and independent review. It is not visible to other members yet.
+      </p>}
       {error && <p className="hn-view-once-manager-error" role="alert">{error}</p>}
       {success && <p className="hn-view-once-manager-success" role="status">{success}</p>}
     </div>

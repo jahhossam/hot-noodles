@@ -41,6 +41,29 @@ async function mockBackend(page) {
     const method = route.request().method()
     const path = url.pathname
     const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' }
+    if (path === '/api/moderation/view-once/queue' && method === 'GET') {
+      return route.fulfill({
+        status: 200, headers,
+        body: JSON.stringify({ items: [{
+          sessionId: 'moderation-session-001',
+          assetId: 'moderation-asset-001',
+          ownerId: MEMBER_ID,
+          submittedAt: '2026-12-25T10:00:00.000Z',
+          durationMs: 5000,
+          processedSize: 1024 * 1024,
+          posterSize: 12000,
+        }] }),
+      })
+    }
+    if (path === '/api/moderation/view-once/moderation-session-001/media' && method === 'GET') {
+      return route.fulfill({ status: 200, headers: { 'content-type': 'video/mp4', 'cache-control': 'private, no-store' }, body: Buffer.from('synthetic-mp4-preview') })
+    }
+    if (path === '/api/moderation/view-once/moderation-session-001/decision' && method === 'POST') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({
+        sessionId: 'moderation-session-001', moderationStatus: JSON.parse(route.request().postData() || '{}').decision,
+        reviewedAt: '2026-12-25T10:05:00.000Z', reviewedBy: USER_ID, decisionNote: null,
+      }) })
+    }
     if (path === '/api/view-once/rail' && method === 'GET') {
       return route.fulfill({
         status: 200, headers,
@@ -86,6 +109,12 @@ async function mockBackend(page) {
           coverPath: '/api/uploads/upload-session-001/cover',
           finalizePath: '/api/uploads/upload-session-001/finalize',
         }),
+      })
+    }
+    if (path === '/api/uploads/upload-session-001/attest-rights' && method === 'POST') {
+      return route.fulfill({
+        status: 200, headers,
+        body: JSON.stringify({ sessionId: 'upload-session-001', rightsAttested: true, rightsAttestedAt: '2026-12-25T10:00:00.000Z' }),
       })
     }
     if (path === '/api/uploads/upload-session-001' && method === 'PUT') {
@@ -538,7 +567,7 @@ test('mobile View Once rail is a fixed, independently scrollable touch region', 
 })
 
 
-test('owner can upload, validate and publish a short MP4 View Once clip', async ({ page }) => {
+test('owner can upload a short MP4 View Once clip into the private processing queue', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(HTMLMediaElement.prototype, 'duration', {
       configurable: true,
@@ -557,7 +586,31 @@ test('owner can upload, validate and publish a short MP4 View Once clip', async 
   await expect(preview).toBeVisible()
   await preview.evaluate(video => video.dispatchEvent(new Event('loadedmetadata')))
   const publish = page.getByRole('button', { name: 'Publish clip' })
+  const rightsCheckbox = page.getByRole('checkbox', {
+    name: /I own this video or have permission to share it/,
+  })
+  await expect(publish).toBeDisabled()
+  await rightsCheckbox.check()
   await expect(publish).toBeEnabled()
   await publish.click()
-  await expect(page.getByRole('dialog', { name: 'Your View Once' })).toHaveCount(0, { timeout: 5000 })
+  const manager = page.getByRole('dialog', { name: 'Your View Once' })
+  await expect(manager).toContainText(/Your clip is safely uploaded/, { timeout: 45000 })
+  await expect(page.locator('.hn-view-once-manager-error')).toHaveCount(0)
+  await expect(manager).toContainText('processing and approval are complete')
+})
+
+
+test('moderator can review a queued private video and record a decision', async ({ page }) => {
+  await signIn(page)
+  await page.goto('/#/moderation')
+  await expect(page.getByRole('heading', { name: 'Video review' })).toBeVisible()
+  await expect(page.getByText('submission waiting')).toBeVisible()
+  await page.getByRole('button', { name: 'Review video' }).click()
+  await expect(page.getByRole('dialog', { name: 'Review video' })).toBeVisible()
+  await expect(page.locator('.hn-moderation-dialog video')).toBeVisible()
+  await page.getByLabel(/Review note/).fill('Reviewed against the community rules.')
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Approve for validation' }).click()
+  await expect(page.getByText(/Approved\. The clip remains unpublished/)).toBeVisible()
+  await expect(page.getByText('All clear')).toBeVisible()
 })

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 
 function encodeObjectPath(value) {
@@ -135,6 +136,24 @@ export class SupabaseStorageAdapter {
 
   async getStagingMetadata(key) {
     return this.getObjectMetadata(key);
+  }
+
+  async hashStagingObject(key, maximumBytes) {
+    if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 1) {
+      throw new TypeError("A positive staging checksum limit is required.");
+    }
+    const stream = await this.createReadStream(key, { highWaterMark: 64 * 1024 });
+    const digest = createHash("sha256");
+    let size = 0;
+    for await (const chunk of stream) {
+      size += chunk.length;
+      if (size > maximumBytes) {
+        stream.destroy();
+        throw new Error("Staging object exceeds the configured limit.");
+      }
+      digest.update(chunk);
+    }
+    return { size, sha256: digest.digest("hex") };
   }
 
   async getObjectMetadata(key) {

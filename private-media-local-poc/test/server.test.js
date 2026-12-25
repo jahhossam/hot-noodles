@@ -104,6 +104,23 @@ test("health identifies the isolated in-memory mock and rejects no-auth protecte
 
   const denied = await request("/api/creators/owner-1/library/catalogue");
   assert.equal(denied.response.status, 401);
+
+  const unavailableModeration = await request("/api/moderation/view-once/queue", { actor: "owner-1" });
+  assert.equal(unavailableModeration.response.status, 503);
+
+  const anonymousPreview = await request("/api/moderation/view-once/session-1/media");
+  assert.equal(anonymousPreview.response.status, 401);
+  const unavailablePreview = await request("/api/moderation/view-once/session-1/media", { actor: "owner-1" });
+  assert.equal(unavailablePreview.response.status, 503);
+
+  const anonymousDecision = await request("/api/moderation/view-once/session-1/decision", {
+    method: "POST", body: { decision: "approved" },
+  });
+  assert.equal(anonymousDecision.response.status, 401);
+  const unavailableDecision = await request("/api/moderation/view-once/session-1/decision", {
+    actor: "owner-1", method: "POST", body: { decision: "approved" },
+  });
+  assert.equal(unavailableDecision.response.status, 503);
 });
 
 test("creator catalogue and thumbnails are protected, with owner preview access", async () => {
@@ -345,10 +362,38 @@ test("newly finalized View Once uploads remain private until processing and appr
   });
   assert.equal(created.response.status, 201);
 
+  const unauthorizedAttestation = await request(
+    "/api/uploads/" + created.data.sessionId + "/attest-rights",
+    { actor: "member-1", method: "POST" },
+  );
+  assert.equal(unauthorizedAttestation.response.status, 404);
+  const attested = await request(
+    "/api/uploads/" + created.data.sessionId + "/attest-rights",
+    { actor: "owner-1", method: "POST" },
+  );
+  assert.equal(attested.response.status, 200);
+  assert.equal(attested.data.rightsAttested, true);
+  const repeatedAttestation = await request(
+    "/api/uploads/" + created.data.sessionId + "/attest-rights",
+    { actor: "owner-1", method: "POST" },
+  );
+  assert.equal(repeatedAttestation.response.status, 200);
+  assert.equal(repeatedAttestation.data.rightsAttested, true);
+
   const uploaded = await fetch(BASE + created.data.uploadPath, {
     method: "PUT", headers: { "X-Demo-User": "owner-1", "Content-Type": "application/octet-stream" }, body: bytes,
   });
   assert.equal(uploaded.status, 200);
+
+  const complete = await request(created.data.completePath, { actor: "owner-1", method: "POST" });
+  assert.equal(complete.response.status, 200);
+  assert.equal(complete.data.state, "uploaded");
+  assert.equal(complete.data.checksumMatches, true);
+  const lateAttestation = await request(
+    "/api/uploads/" + created.data.sessionId + "/attest-rights",
+    { actor: "owner-1", method: "POST" },
+  );
+  assert.equal(lateAttestation.response.status, 409);
 
   const coverBytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
   const cover = await fetch(BASE + created.data.coverPath, {
@@ -360,6 +405,9 @@ test("newly finalized View Once uploads remain private until processing and appr
 
   const finalized = await request(created.data.finalizePath, { actor: "owner-1", method: "POST" });
   assert.equal(finalized.response.status, 201);
+  assert.equal(finalized.data.state, "finalized");
+  assert.equal(finalized.data.lifecycleState, "awaiting_validation");
+  assert.equal(finalized.data.processingQueued, true);
   assert.equal(finalized.data.coverSelected, true);
   const validated = await request("/api/assets/" + finalized.data.assetId + "/validate", {
     actor: "owner-1", method: "POST",
@@ -380,6 +428,8 @@ test("newly finalized View Once uploads remain private until processing and appr
   const assetStatus = await request("/api/assets/" + finalized.data.assetId, { actor: "owner-1" });
   assert.equal(assetStatus.response.status, 200);
   assert.equal(assetStatus.data.lifecycleState, "awaiting_validation");
+  assert.equal(assetStatus.data.rightsAttested, true);
+  assert.equal(assetStatus.data.moderationStatus, "pending_review");
   return;
   const setCookies = claim.response.headers.get("set-cookie") || "";
   const mediaCookie = setCookies.match(/hn_view_once_media=[^;]+/)?.[0];
@@ -414,6 +464,55 @@ test("newly finalized View Once uploads remain private until processing and appr
   assert.equal(removed.data.lifecycleState, "removed");
   const afterRemoval = await request("/media/view-once/" + finalized.data.assetId, { cookie: mediaCookie });
   assert.equal(afterRemoval.response.status, 409);
+});
+
+test("View Once TUS sessions expose only the server-selected staging key and can be revoked", async () => {
+  const expectedSize = 1024 * 1024;
+  const created = await request("/api/uploads", {
+    actor: "owner-1", method: "POST",
+    body: {
+      product: "view_once", expectedSize,
+      expectedSha256: "a".repeat(64), durationMs: 5000, contentType: "video/mp4",
+    },
+  });
+  assert.equal(created.response.status, 201);
+  assert.ok(["TUS", "PUT"].includes(created.data.uploadMethod));
+  assert.equal(created.data.maximumBytes, created.data.uploadMethod === "TUS"
+    ? 50 * 1024 * 1024 : 2 * 1024 * 1024);
+  assert.equal(created.data.bucketName, process.env.SUPABASE_STORAGE_BUCKET || "private-media");
+  assert.equal(created.data.objectName, "staging/view-once/" + created.data.sessionId);
+  assert.equal(created.data.completePath, "/api/uploads/" + created.data.sessionId + "/complete");
+
+  const strangerCancel = await request("/api/uploads/" + created.data.sessionId, {
+    actor: "member-1", method: "DELETE",
+  });
+  assert.equal(strangerCancel.response.status, 404);
+
+  const cancelled = await request("/api/uploads/" + created.data.sessionId, {
+    actor: "owner-1", method: "DELETE",
+  });
+  assert.equal(cancelled.response.status, 200);
+  assert.equal(cancelled.data.state, "cancelled");
+  assert.equal(cancelled.data.cleanupComplete, true);
+
+  const repeatedCancel = await request("/api/uploads/" + created.data.sessionId, {
+    actor: "owner-1", method: "DELETE",
+  });
+  assert.equal(repeatedCancel.response.status, 200);
+  assert.equal(repeatedCancel.data.state, "cancelled");
+  assert.equal(repeatedCancel.data.cleanupComplete, true);
+
+  const lateUpload = await fetch(BASE + created.data.uploadPath, {
+    method: "PUT",
+    headers: { "X-Demo-User": "owner-1", "Content-Type": "video/mp4" },
+    body: Buffer.from("late"),
+  });
+  assert.equal(lateUpload.status, 409);
+
+  const lateFinalize = await request(created.data.completePath, {
+    actor: "owner-1", method: "POST",
+  });
+  assert.equal(lateFinalize.response.status, 409);
 });
 
 test("upload integrity gate and separate Creator Library moderator approval work", async () => {

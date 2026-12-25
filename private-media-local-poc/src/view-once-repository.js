@@ -326,10 +326,26 @@ export class InMemoryViewOnceRepository {
         stagingObjectKey, stagingKey: stagingObjectKey, coverStagingObjectKey: null, coverStagingKey: null, finalObjectKey: null,
         coverObjectKey: null, uploadedSize: null, actualSha256: null,
         state: "created", publishedClipId: null,
+        rightsAttestedAt: null, rightsAttestedBy: null, moderationStatus: "pending_review",
         createdAt: new Date(created).toISOString(), expiresAt: new Date(expires).toISOString(),
         finalizedAt: null, publishedAt: null, updatedAt: new Date(created).toISOString(),
       };
       this.#uploadSessions.set(sessionId, session);
+      return clone(session);
+    });
+  }
+
+  async attestUploadRights({ sessionId, ownerId, now }) {
+    return this.#exclusive(() => {
+      const session = this.#uploadSessions.get(sessionId);
+      const instant = new Date(now);
+      if (!session || session.ownerId !== ownerId || session.state !== "created" ||
+          !Number.isFinite(instant.getTime())) return null;
+      if (session.rightsAttestedBy === ownerId) return clone(session);
+      if (session.rightsAttestedBy || session.rightsAttestedAt) return null;
+      session.rightsAttestedBy = ownerId;
+      session.rightsAttestedAt = instant.toISOString();
+      session.updatedAt = instant.toISOString();
       return clone(session);
     });
   }
@@ -393,8 +409,8 @@ export class InMemoryViewOnceRepository {
       const session = this.#uploadSessions.get(sessionId);
       const transitions = {
         created: ["receiving", "cancelled", "expired", "rejected"],
-        receiving: ["created", "uploaded", "rejected"],
-        uploaded: ["uploaded", "finalizing", "expired", "rejected"],
+        receiving: ["created", "uploaded", "cancelled", "rejected"],
+        uploaded: ["uploaded", "finalizing", "expired", "cancelled", "rejected"],
         finalizing: ["uploaded", "finalized", "rejected"],
         finalized: ["rejected"],
         processed: ["rejected"],

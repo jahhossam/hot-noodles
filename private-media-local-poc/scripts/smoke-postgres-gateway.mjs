@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import net from "node:net";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { storageSeed } from "../src/fixtures.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
 import { PostgresViewOnceRepository } from "../src/postgres-view-once-repository.js";
@@ -13,6 +14,10 @@ if (!databaseUrl) throw new Error("DATABASE_URL is required for the PostgreSQL g
 const pool = new Pool({ connectionString: databaseUrl, max: 4 });
 const memberId = randomUUID();
 const creatorId = randomUUID();
+const moderatorId = randomUUID();
+const viewOnceUploadSessionId = randomUUID();
+const viewOnceFixtureBytes = storageSeed.find(item => item.key === "fixture/view-once/clip-a").bytes;
+const viewOnceFixtureSha256 = createHash("sha256").update(viewOnceFixtureBytes).digest("hex");
 const publishableKey = "sb_publishable_local_gateway_smoke_key";
 const testTokenExpiry = Math.floor(Date.now() / 1000) + 3600;
 function testBearer(subject) {
@@ -33,6 +38,8 @@ const viewOnceRepository = new PostgresViewOnceRepository({
 });
 const viewOnceStatusId = randomUUID();
 const viewOnceClipId = randomUUID();
+const processedObjectKey = "private/view-once-processed/" + viewOnceClipId;
+const posterObjectKey = "private/view-once-posters/" + viewOnceClipId + ".jpg";
 
 async function expectStatus(response, expected) {
   if (response.status !== expected) {
@@ -71,6 +78,7 @@ async function startGateway(port) {
       SUPABASE_AUTH_TEST_VIEWER_ID: memberId,
       PRIVATE_MEDIA_TEST_CREATOR_ID: creatorId,
       PRIVATE_MEDIA_TEST_MEMBER_ID: memberId,
+      PRIVATE_MEDIA_TEST_VIEW_ONCE_OBJECT_KEY: processedObjectKey,
       MEDIA_FIXTURE_DIR: "",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -108,8 +116,12 @@ async function stopGateway() {
 
 try {
   await pool.query(await readFile("scripts/postgres-local-schema.sql", "utf8"));
-  await pool.query("INSERT INTO auth.users (id) VALUES ($1), ($2) ON CONFLICT (id) DO NOTHING", [memberId, creatorId]);
-  await pool.query("INSERT INTO private_media.creator_memberships (member_id, creator_id, status, started_at, expires_at) VALUES ($1, $2, 'active', now() - interval '2 days', now() + interval '30 days') ON CONFLICT (member_id, creator_id) DO UPDATE SET status='active', started_at=EXCLUDED.started_at, expires_at=EXCLUDED.expires_at", [memberId, creatorId]);
+  await pool.query("INSERT INTO auth.users (id) VALUES ($1), ($2), ($3) ON CONFLICT (id) DO NOTHING", [memberId, creatorId, moderatorId]);
+  await pool.query(
+    "INSERT INTO private_media.view_once_moderators (user_id, active) VALUES ($1, true)",
+    [moderatorId],
+  );
+  await pool.query("INSERT INTO private_media.creator_memberships (member_id, creator_id, status, started_at, expires_at) VALUES ($1, $2, 'active', now() - interval '3 days', now() + interval '30 days') ON CONFLICT (member_id, creator_id) DO UPDATE SET status='active', started_at=EXCLUDED.started_at, expires_at=EXCLUDED.expires_at", [memberId, creatorId]);
   await pool.query(`
     DO $login_role$
     BEGIN
@@ -123,14 +135,75 @@ try {
   `);
   await pool.query("DELETE FROM private_media.playback_sessions WHERE viewer_id = $1 AND creator_id = $2", [memberId, creatorId]);
 
+  const now = new Date();
   const status = await viewOnceRepository.createStatus({
-    statusId: viewOnceStatusId, ownerId: creatorId, now: new Date().toISOString(),
+    statusId: viewOnceStatusId, ownerId: creatorId, now: now.toISOString(),
   });
-  await viewOnceRepository.publishClip({
-    statusId: status.id, ownerId: creatorId, clipId: viewOnceClipId,
-    objectKey: "fixture/view-once/clip-a", durationMs: 1_000,
-    byteSize: 1, sha256: "ef".repeat(32), contentType: "application/octet-stream",
-    publishedAt: new Date().toISOString(),
+  const processedKey = processedObjectKey;
+  const posterKey = posterObjectKey;
+  const fixtureBytes = viewOnceFixtureBytes;
+  const fixtureHash = viewOnceFixtureSha256;
+  await pool.query(
+    `INSERT INTO private_media.view_once_upload_sessions
+      (id, asset_id, owner_id, status_id, expected_size, expected_sha256, duration_ms,
+       content_type, staging_object_key, state, created_at, expires_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,1000,'video/mp4',$7,'created',now(),now()+interval '20 minutes',now())`,
+    [viewOnceUploadSessionId, viewOnceClipId, creatorId, status.id, fixtureBytes.length, fixtureHash,
+      "staging/view-once/" + viewOnceUploadSessionId],
+  );
+  await viewOnceRepository.attestUploadRights({ sessionId: viewOnceUploadSessionId, ownerId: creatorId });
+  await pool.query(
+    `UPDATE private_media.view_once_upload_sessions
+     SET state='processed', uploaded_size=expected_size, actual_sha256=expected_sha256,
+         final_object_key=$2, finalized_at=now(), processed_object_key=$3, poster_object_key=$4,
+         processed_size=expected_size, processed_sha256=expected_sha256,
+         poster_size=4, poster_sha256=$5, processed_duration_ms=1000
+     WHERE id=$1`,
+    [viewOnceUploadSessionId, "private/view-once/" + viewOnceClipId, processedKey, posterKey,
+      createHash("sha256").update(Buffer.from([255, 216, 255, 217])).digest("hex")],
+  );
+  const validationJobId = randomUUID();
+  const validationLease = randomUUID();
+  await pool.query(
+    `INSERT INTO private_media.view_once_validation_jobs (id, upload_session_id)
+     VALUES ($1,$2)`,
+    [validationJobId, viewOnceUploadSessionId],
+  );
+  const validationClient = await pool.connect();
+  try {
+    await validationClient.query("BEGIN");
+    await validationClient.query('SET LOCAL ROLE "private_media_validator"');
+    await validationClient.query(
+      `UPDATE private_media.view_once_validation_jobs
+       SET state='processing', attempts=1, lease_token=$2,
+           leased_until=statement_timestamp()+interval '90 seconds'
+       WHERE id=$1`,
+      [validationJobId, validationLease],
+    );
+    await validationClient.query(
+      `UPDATE private_media.view_once_upload_sessions
+       SET state='validated', validation_profile='hn-view-once-v1',
+           validation_manifest_sha256=$3, validation_job_id=$2,
+           validation_lease_token=$4
+       WHERE id=$1`,
+      [viewOnceUploadSessionId, validationJobId, "ab".repeat(32), validationLease],
+    );
+    await validationClient.query(
+      `UPDATE private_media.view_once_validation_jobs
+       SET state='completed', lease_token=NULL, leased_until=NULL,
+           completed_at=statement_timestamp()
+       WHERE id=$1`,
+      [validationJobId],
+    );
+    await validationClient.query("COMMIT");
+  } catch (error) {
+    await validationClient.query("ROLLBACK");
+    throw error;
+  } finally { validationClient.release(); }
+  await viewOnceRepository.recordModerationPreview({ moderatorId, sessionId: viewOnceUploadSessionId });
+  await viewOnceRepository.decideModeration({ moderatorId, sessionId: viewOnceUploadSessionId, decision: "approved" });
+  await viewOnceRepository.publishUploadSession({
+    sessionId: viewOnceUploadSessionId, ownerId: creatorId, now: now.toISOString(),
   });
 
   const port = await freePort();

@@ -1,0 +1,122 @@
+name: View Once local Supabase TUS integration
+
+on:
+  pull_request:
+    branches: [integration/view-once-full-stack-v2]
+    paths:
+      - "supabase/migrations/**"
+      - "private-media-local-poc/scripts/smoke-local-supabase-tus.mjs"
+      - ".github/workflows/view-once-local-supabase-tus.yml"
+  push:
+    branches: [feature/view-once-tus-uploads, integration/view-once-full-stack-v2]
+    paths:
+      - "supabase/migrations/**"
+      - "private-media-local-poc/scripts/smoke-local-supabase-tus.mjs"
+      - ".github/workflows/view-once-local-supabase-tus.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  local-supabase-tus:
+    name: Real TUS protocol against disposable local Supabase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pinned Supabase CLI
+        run: npm install --global supabase@3.0.0
+
+      - name: Prepare an isolated local-only Supabase project
+        shell: bash
+        run: |
+          set -euo pipefail
+          workdir="$RUNNER_TEMP/hot-noodles-tus-supabase"
+          mkdir -p "$workdir/supabase/migrations"
+          cat > "$workdir/supabase/config.toml" <<'CONFIG'
+          project_id = "hot-noodles-tus-ci"
+
+          [api]
+          enabled = true
+          port = 54321
+          schemas = ["public", "graphql_public", "storage", "private_media"]
+          extra_search_path = ["public", "extensions"]
+          max_rows = 1000
+
+          [db]
+          port = 54322
+          shadow_port = 54320
+          major_version = 17
+
+          [studio]
+          enabled = false
+
+          [storage]
+          enabled = true
+          file_size_limit = "50MiB"
+
+          [auth]
+          enabled = true
+          site_url = "http://127.0.0.1:3000"
+          enable_signup = true
+
+          [auth.email]
+          enable_signup = true
+          enable_confirmations = false
+          CONFIG
+
+          for migration in \
+            20261223211148_private_media_gateway_access.sql \
+            20261224000215_view_once_state_machine.sql \
+            20261224005218_view_once_upload_sessions.sql \
+            20261224120000_view_once_processing_queue.sql \
+            20261224143000_view_once_processed_state.sql \
+            20261224170000_view_once_tus_upload_rls.sql \
+            20261225120000_view_once_upload_cleanup_queue.sql \
+            20261225130000_view_once_upload_cleanup_storage.sql \
+            20261225140000_view_once_publication_approval_gate.sql
+          do
+            cp "supabase/migrations/$migration" "$workdir/supabase/migrations/"
+          done
+
+          echo "LOCAL_SUPABASE_WORKDIR=$workdir" >> "$GITHUB_ENV"
+
+      - name: Start the disposable local Supabase stack
+        run: supabase start
+        working-directory: ${{ runner.temp }}/hot-noodles-tus-supabase
+
+      - name: Apply only the View Once migration chain locally
+        run: supabase db reset
+        working-directory: ${{ runner.temp }}/hot-noodles-tus-supabase
+
+      - name: Export local-only connection details
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$LOCAL_SUPABASE_WORKDIR"
+          eval "$(supabase status -o env)"
+          {
+            echo "SUPABASE_URL=$API_URL"
+            echo "SUPABASE_DB_URL=$DB_URL"
+            echo "SUPABASE_PUBLISHABLE_KEY=$ANON_KEY"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+            echo "SUPABASE_JWT_SECRET=${JWT_SECRET:-}"
+          } >> "$GITHUB_ENV"
+          if [ -n "${JWT_SECRET:-}" ]; then echo "::add-mask::$JWT_SECRET"; fi
+
+      - name: Install pinned PostgreSQL test driver
+        run: npm install --no-save pg@8.16.3
+        working-directory: private-media-local-poc
+
+      - name: Verify real TUS create, chunk, resume, completion and owner isolation
+        run: node scripts/smoke-local-supabase-tus.mjs
+        working-directory: private-media-local-poc
+
+      - name: Stop the disposable local Supabase stack
+        if: always()
+        run: supabase stop --no-backup
+        working-directory: ${{ runner.temp }}/hot-noodles-tus-supabase

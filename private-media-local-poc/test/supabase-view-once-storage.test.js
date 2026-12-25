@@ -143,3 +143,99 @@ test("trusted Storage credentials are applied after request-specific headers", a
   assert.ok(headers.indexOf("...init.headers") < headers.indexOf("apikey: publishableKey"));
   assert.ok(headers.indexOf("apikey: publishableKey") < headers.indexOf("authorization:"));
 });
+
+test("cleanup adapter sends a lease-bound DELETE for one exact staging object", async () => {
+  const jobId = "c5c4c27a-8b6a-4e6c-9a6e-8f2e2f6e8a21";
+  const leaseToken = "bbd2c728-f3a1-44df-b22e-0a47d8a8b48f";
+  const key = "staging/view-once/" + jobId;
+  const issued = [];
+  const requests = [];
+  const storage = createSupabaseViewOnceStorage({
+    ...config(async claims => { issued.push(claims); return jwt; }),
+    fetchImpl: async (url, options) => { requests.push({url,options}); return new Response(null,{status:204}); },
+  });
+  const result = await storage.deleteStagingObject(key,{cleanupJobId:jobId,leaseToken});
+  assert.deepEqual(result,{deleted:true,alreadyAbsent:false});
+  assert.equal(requests[0].options.method,"DELETE");
+  assert.equal(requests[0].url,"https://example.supabase.co/storage/v1/object/private-media/"+key);
+  assert.equal(issued[0].operation,"delete");
+  assert.equal(issued[0].cleanupJobId,jobId);
+  assert.equal(issued[0].cleanupLeaseToken,leaseToken);
+});
+
+test("cleanup adapter treats absent objects as idempotent success", async () => {
+  const jobId = "c5c4c27a-8b6a-4e6c-9a6e-8f2e2f6e8a21";
+  const leaseToken = "bbd2c728-f3a1-44df-b22e-0a47d8a8b48f";
+  const key = "staging/view-once/" + jobId;
+  for (const [status,body] of [[404,""],[400,"Object not found"]]) {
+    const storage = createSupabaseViewOnceStorage({
+      ...config(async()=>jwt), fetchImpl:async()=>new Response(body,{status}),
+    });
+    const result = await storage.deleteStagingObject(key,{cleanupJobId:jobId,leaseToken});
+    assert.equal(result.alreadyAbsent,true);
+    assert.equal(result.deleted,false);
+  }
+});
+
+test("cleanup adapter fails closed for non-staging keys, missing lease and Storage denial", async () => {
+  const jobId = "c5c4c27a-8b6a-4e6c-9a6e-8f2e2f6e8a21";
+  const leaseToken = "bbd2c728-f3a1-44df-b22e-0a47d8a8b48f";
+  const key = "staging/view-once/" + jobId;
+  let calls = 0;
+  const storage = createSupabaseViewOnceStorage({
+    ...config(async()=>jwt), fetchImpl:async()=>{calls++;return new Response("denied",{status:403});},
+  });
+  await assert.rejects(storage.deleteStagingObject("private/view-once/"+jobId,{cleanupJobId:jobId,leaseToken}),{code:"worker_cleanup_scope_invalid"});
+  await assert.rejects(storage.deleteStagingObject(key,{cleanupJobId:jobId}),{code:"worker_cleanup_scope_invalid"});
+  await assert.rejects(storage.deleteStagingObject(key,{cleanupJobId:jobId,leaseToken}),{code:"storage_http_403"});
+  assert.equal(calls,1);
+});
+
+test("moderator preview opens only processed View Once keys and forwards one byte range", async () => {
+  const issued = [];
+  const requests = [];
+  const body = Buffer.from("video-range");
+  const storage = createSupabaseViewOnceStorage({
+    ...config(async claims => { issued.push(claims); return jwt; }),
+    fetchImpl: async (url, options) => {
+      requests.push({ url, options });
+      return new Response(body, {
+        status: 206,
+        headers: {
+          "content-type": "video/mp4",
+          "content-length": String(body.length),
+          "content-range": `bytes 0-${body.length - 1}/100`,
+          "accept-ranges": "bytes",
+        },
+      });
+    },
+  });
+  const result = await storage.openRead("private/view-once-processed/review.mp4", { range: "bytes=0-10" });
+  assert.equal(result.status, 206);
+  assert.equal(result.contentType, "video/mp4");
+  assert.equal(result.contentRange, `bytes 0-${body.length - 1}/100`);
+  assert.deepEqual(issued[0], {
+    operation: "select", bucketId: "private-media",
+    objectKey: "private/view-once-processed/review.mp4", expiresInSeconds: 60,
+  });
+  assert.equal(requests[0].options.headers.range, "bytes=0-10");
+  assert.deepEqual(await new Promise((resolve, reject) => {
+    const chunks = [];
+    result.body.on("data", chunk => chunks.push(chunk));
+    result.body.on("end", () => resolve(Buffer.concat(chunks)));
+    result.body.on("error", reject);
+  }), body);
+});
+
+test("moderator preview rejects staging keys and malformed or multi-range requests", async () => {
+  let calls = 0;
+  const storage = createSupabaseViewOnceStorage({
+    ...config(async () => jwt),
+    fetchImpl: async () => { calls++; return new Response("unexpected", { status: 200 }); },
+  });
+  await assert.rejects(storage.openRead("staging/view-once/private.mp4"), { code: "moderation_preview_scope_denied" });
+  await assert.rejects(storage.openRead("private/view-once-processed/review.mp4", { range: "bytes=0-1,4-5" }), { code: "moderation_preview_range_invalid" });
+  await assert.rejects(storage.openRead("private/view-once-processed/review.mp4", { range: "not-a-range" }), { code: "moderation_preview_range_invalid" });
+  await assert.rejects(storage.openRead("private/view-once-processed/review.mp4", { range: "bytes=-" }), { code: "moderation_preview_range_invalid" });
+  assert.equal(calls, 0);
+});

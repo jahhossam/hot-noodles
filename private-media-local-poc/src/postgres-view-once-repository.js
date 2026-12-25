@@ -84,6 +84,12 @@ function uploadSessionFromRow(row) {
     posterSize: row.poster_size == null ? null : Number(row.poster_size),
     posterSha256: row.poster_sha256,
     processedDurationMs: row.processed_duration_ms,
+    rightsAttestedAt: iso(row.rights_attested_at),
+    rightsAttestedBy: row.rights_attested_by,
+    moderationStatus: row.moderation_status,
+    moderationReviewedAt: iso(row.moderation_reviewed_at),
+    moderationReviewedBy: row.moderation_reviewed_by,
+    moderationDecisionNote: row.moderation_decision_note,
     state: row.state,
     publishedClipId: row.published_clip_id,
     createdAt: iso(row.created_at),
@@ -207,6 +213,32 @@ export class PostgresViewOnceRepository {
     });
   }
 
+  async attestUploadRights({ sessionId, ownerId }) {
+    if (!sessionId || !ownerId) return null;
+    return this.#transaction(async client => {
+      const locked = await client.query(
+        `SELECT * FROM private_media.view_once_upload_sessions
+         WHERE id = $1 AND owner_id = $2 FOR UPDATE`,
+        [sessionId, ownerId],
+      );
+      const session = locked.rows[0];
+      if (!session || session.state !== "created") return null;
+      if (session.rights_attested_by === ownerId && session.rights_attested_at) {
+        return uploadSessionFromRow(session);
+      }
+      if (session.rights_attested_by !== null || session.rights_attested_at !== null) return null;
+      const updated = await client.query(
+        `UPDATE private_media.view_once_upload_sessions
+         SET rights_attested_by = $2, updated_at = statement_timestamp()
+         WHERE id = $1 AND owner_id = $2 AND state = 'created'
+           AND rights_attested_by IS NULL AND rights_attested_at IS NULL
+         RETURNING *`,
+        [sessionId, ownerId],
+      );
+      return uploadSessionFromRow(updated.rows[0]);
+    });
+  }
+
   async getUploadSession({ sessionId, ownerId }) {
     return this.#transaction(async client => {
       const result = await client.query(
@@ -226,6 +258,80 @@ export class PostgresViewOnceRepository {
         [assetId, ownerId || null],
       );
       return uploadSessionFromRow(result.rows[0]);
+    });
+  }
+
+  async listModerationQueue({ moderatorId, limit = 30 }) {
+    if (!moderatorId || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new Error("A moderator identity and queue limit from 1 to 100 are required.");
+    }
+    return this.#transaction(async client => {
+      const result = await client.query(
+        "SELECT * FROM private_media.list_view_once_moderation_queue($1, $2)",
+        [moderatorId, limit],
+      );
+      return result.rows.map(row => ({
+        sessionId: row.session_id,
+        assetId: row.asset_id,
+        ownerId: row.owner_id,
+        submittedAt: iso(row.submitted_at),
+        durationMs: row.duration_ms,
+        processedSize: Number(row.processed_size),
+        posterSize: Number(row.poster_size),
+      }));
+    });
+  }
+
+  async getModerationMedia({ moderatorId, sessionId }) {
+    if (!moderatorId || !sessionId) return null;
+    return this.#transaction(async client => {
+      const result = await client.query(
+        "SELECT * FROM private_media.get_view_once_moderation_media($1, $2)",
+        [moderatorId, sessionId],
+      );
+      const row = result.rows[0];
+      return row ? {
+        sessionId: row.session_id,
+        assetId: row.asset_id,
+        objectKey: row.rendition_object_key,
+        posterObjectKey: row.poster_object_key,
+        contentType: row.content_type,
+        durationMs: row.duration_ms,
+        byteSize: Number(row.byte_size),
+        sha256: row.sha256,
+      } : null;
+    });
+  }
+
+  async recordModerationPreview({ moderatorId, sessionId }) {
+    if (!moderatorId || !sessionId) throw new Error("Moderator and session are required.");
+    return this.#transaction(async client => {
+      const result = await client.query(
+        "SELECT private_media.record_view_once_moderation_preview($1, $2) AS previewed_at",
+        [moderatorId, sessionId],
+      );
+      return iso(result.rows[0]?.previewed_at);
+    });
+  }
+
+  async decideModeration({ moderatorId, sessionId, decision, note = null }) {
+    if (!moderatorId || !sessionId || !["approved", "rejected"].includes(decision) ||
+        (note != null && (typeof note !== "string" || note.length > 1000))) {
+      throw new Error("A valid moderator decision is required.");
+    }
+    return this.#transaction(async client => {
+      const result = await client.query(
+        "SELECT * FROM private_media.decide_view_once_moderation($1, $2, $3, $4)",
+        [moderatorId, sessionId, decision, note],
+      );
+      const row = result.rows[0];
+      return row ? {
+        sessionId: row.session_id,
+        moderationStatus: row.moderation_status,
+        reviewedAt: iso(row.reviewed_at),
+        reviewedBy: row.reviewed_by,
+        decisionNote: row.decision_note,
+      } : null;
     });
   }
 
@@ -274,8 +380,8 @@ export class PostgresViewOnceRepository {
   async transitionUploadSession({ sessionId, ownerId, fromState, toState, patch = {}, now }) {
     const transitions = {
       created: ["receiving", "cancelled", "expired", "rejected"],
-      receiving: ["created", "uploaded", "rejected"],
-      uploaded: ["uploaded", "finalizing", "expired", "rejected"],
+      receiving: ["created", "uploaded", "cancelled", "rejected"],
+      uploaded: ["uploaded", "finalizing", "expired", "cancelled", "rejected"],
       finalizing: ["uploaded", "finalized", "rejected"],
       finalized: ["rejected"],
       processed: ["rejected"],
@@ -291,13 +397,6 @@ export class PostgresViewOnceRepository {
       finalizedAt: "finalized_at",
       publishedClipId: "published_clip_id",
       publishedAt: "published_at",
-      processedObjectKey: "processed_object_key",
-      posterObjectKey: "poster_object_key",
-      processedSize: "processed_size",
-      processedSha256: "processed_sha256",
-      posterSize: "poster_size",
-      posterSha256: "poster_sha256",
-      processedDurationMs: "processed_duration_ms",
     };
     const entries = Object.entries(patch);
     if (entries.some(([key]) => !Object.hasOwn(columns, key))) {
@@ -362,8 +461,13 @@ export class PostgresViewOnceRepository {
         [sessionId, ownerId],
       );
       const session = locked.rows[0];
-      if (!session || session.state !== "validated") return null;
+      if (!session || session.state !== "validated" ||
+          !session.rights_attested_at || session.rights_attested_by !== ownerId ||
+          session.moderation_status !== "approved" || !session.moderation_reviewed_at ||
+          !session.moderation_reviewed_by) return null;
 
+      // The database trigger independently verifies that the reviewer is
+      // still active in the owner-managed moderator allowlist.
       const status = await client.query(
         `SELECT id, owner_id, state FROM private_media.view_once_statuses
          WHERE id = $1 FOR UPDATE`,
@@ -405,45 +509,27 @@ export class PostgresViewOnceRepository {
 
   async publishClip({
     statusId, ownerId, clipId, objectKey, coverObjectKey = null, durationMs,
-    byteSize, sha256, contentType = "application/octet-stream", publishedAt,
+    byteSize, sha256, contentType = "video/mp4", publishedAt,
   }) {
     validateObjectKey(objectKey);
     if (coverObjectKey !== null) validateObjectKey(coverObjectKey);
     const published = new Date(publishedAt);
-    if (!Number.isFinite(published.getTime()) || !Number.isInteger(durationMs) ||
-        durationMs < 1 || durationMs > 10_000 || !Number.isSafeInteger(byteSize) || byteSize < 1 ||
-        !/^[a-f0-9]{64}$/i.test(sha256 || "") || typeof contentType !== "string" || !contentType) {
-      throw new Error("Clip duration, byte size, SHA-256, content type and publication time are invalid.");
-    }
-    const expiresAt = new Date(published.getTime() + STATUS_TTL_MS);
-    return this.#transaction(async client => {
-      const status = await client.query(
-        `SELECT id, owner_id, state FROM private_media.view_once_statuses
-         WHERE id = $1 FOR UPDATE`,
-        [statusId],
-      );
-      if (!status.rows[0] || status.rows[0].owner_id !== ownerId || status.rows[0].state !== "active") return null;
-      const count = await client.query(
-        `SELECT count(*)::integer AS count
-         FROM private_media.view_once_clips
-         WHERE status_id = $1 AND state = 'published' AND expires_at > $2`,
-        [statusId, published.toISOString()],
-      );
-      if (count.rows[0].count >= 6) throw new Error("A status can contain at most six unexpired clips.");
-      const inserted = await client.query(
-        `INSERT INTO private_media.view_once_clips
-          (clip_id, status_id, owner_id, object_key, cover_object_key, duration_ms,
-           byte_size, sha256, content_type, published_at, expires_at, state)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'published')
-         RETURNING *`,
-        [clipId, statusId, ownerId, objectKey, coverObjectKey, durationMs,
-          byteSize, sha256.toLowerCase(), contentType, published.toISOString(), expiresAt.toISOString()],
-      );
-      return clipFromRow(inserted.rows[0]);
+    if (!Number.isFinite(published.getTime())) throw new Error("A valid publication timestamp is required.");
+    const session = await this.getUploadSessionByAssetId({ assetId: clipId, ownerId });
+    if (!session || session.statusId !== statusId || session.state !== "validated" ||
+        session.processedObjectKey !== objectKey ||
+        session.posterObjectKey !== coverObjectKey ||
+        session.processedDurationMs !== durationMs ||
+        session.processedSize !== byteSize ||
+        session.processedSha256 !== sha256?.toLowerCase() ||
+        contentType !== "video/mp4") return null;
+    return this.publishUploadSession({
+      sessionId: session.id, ownerId, now: published.toISOString(),
     });
   }
 
   async getClip(clipId) {
+    if (!clipId) return null;
     return this.#transaction(async client => {
       const result = await client.query(
         `SELECT * FROM private_media.view_once_clips WHERE clip_id = $1`,
