@@ -287,7 +287,8 @@ function assetFromUploadSession(session) {
       checks: ["storage_object_exists", "byte_size_matches", "sha256_matches", "valid_mp4_container", "duration_within_bounds"],
       failures: [], mediaProbePerformed: false,
     } : undefined,
-    moderationStatus: "not_required",
+    rightsAttested: Boolean(session.rightsAttestedAt && session.rightsAttestedBy === session.ownerId),
+    moderationStatus: session.moderationStatus || "pending_review",
   };
 }
 
@@ -1725,7 +1726,8 @@ async function handle(request, response) {
               durationMs: session.durationMs, durationSeconds: session.durationMs / 1000,
               byteSize: promoted.size, sha256: session.actualSha256,
               contentType: session.contentType, lifecycleState: "awaiting_validation",
-              moderationStatus: "not_required",
+              rightsAttested: false,
+              moderationStatus: "pending_review",
             };
             assets.push(asset);
             assetById.set(assetId, asset);
