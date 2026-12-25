@@ -4,8 +4,7 @@ REVOKE UPDATE ON TABLE private_media.view_once_upload_sessions FROM private_medi
 GRANT UPDATE (
   state, updated_at, uploaded_size, actual_sha256, cover_staging_object_key,
   final_object_key, cover_object_key, finalized_at, published_clip_id, published_at,
-  processed_object_key, poster_object_key, processed_size, processed_sha256,
-  poster_size, poster_sha256, processed_duration_ms, rights_attested_by
+  rights_attested_by
 ) ON TABLE private_media.view_once_upload_sessions TO private_media_gateway;
 
 CREATE FUNCTION private_media.require_recent_view_once_moderator_preview()
