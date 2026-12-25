@@ -106,6 +106,22 @@ CREATE POLICY view_once_cleanup_delete_exact_object
     AND private_media.view_once_cleanup_storage_delete_allows(bucket_id, name)
   );
 
+-- A DELETE operation also needs SELECT on storage.objects. The earlier
+-- TUS restrictive SELECT guard only allowed active upload sessions, so it
+-- must explicitly recognize the same exact active cleanup lease.
+DROP POLICY IF EXISTS view_once_authenticated_tus_select_guard ON storage.objects;
+CREATE POLICY view_once_authenticated_tus_select_guard
+  ON storage.objects AS RESTRICTIVE FOR SELECT TO public
+  USING (
+    bucket_id <> 'private-media'
+    OR (
+      name NOT LIKE 'staging/view-once/%'
+      AND name NOT LIKE 'staging/view-once-covers/%'
+    )
+    OR private_media.view_once_upload_session_allows(bucket_id, name, metadata)
+    OR private_media.view_once_cleanup_storage_delete_allows(bucket_id, name)
+  );
+
 -- Existing broad PUBLIC policies must not bypass the active-session or
 -- active-cleanup-lease checks for either View Once staging prefix.
 DROP POLICY IF EXISTS view_once_authenticated_tus_delete_guard ON storage.objects;
