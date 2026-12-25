@@ -151,7 +151,7 @@ test('View Once TUS client replaces an expired saved upload URL with a fresh ses
     return route.fulfill({ status: 405, headers: cors })
   })
 
-  const result = await page.evaluate(async ({ sessionId }) => {
+  const result = await page.evaluate(async ({ sessionId, resumeKey }) => {
     const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
     const file = new Blob([new Uint8Array(1024)], { type: 'video/mp4' })
     const upload = {
@@ -162,9 +162,8 @@ test('View Once TUS client replaces an expired saved upload URL with a fresh ses
       maximumBytes: 50 * 1024 * 1024,
     }
     const completed = await api.uploadTus(upload, file)
-    const key = 'hn:view-once:tus:' + ownerId + ':' + sessionId
-    return { uploadedSize: completed.uploadedSize, savedUrl: sessionStorage.getItem(key) }
-  }, { sessionId })
+    return { uploadedSize: completed.uploadedSize, savedUrl: sessionStorage.getItem(resumeKey) }
+  }, { sessionId, resumeKey })
 
   expect(oldHeadCount).toBe(1)
   expect(createCount).toBe(1)
@@ -199,7 +198,7 @@ test('View Once TUS client preserves a saved URL when its HEAD check fails trans
     return route.fulfill({ status: 405, headers: cors })
   })
 
-  const result = await page.evaluate(async ({ sessionId }) => {
+  const result = await page.evaluate(async ({ sessionId, resumeKey }) => {
     const api = (await import('/src/lib/viewOnceApi.js')).viewOnceApi
     const file = new Blob([new Uint8Array(1024)], { type: 'video/mp4' })
     const upload = {
@@ -211,9 +210,8 @@ test('View Once TUS client preserves a saved URL when its HEAD check fails trans
     }
     let error = ''
     try { await api.uploadTus(upload, file) } catch (caught) { error = caught.message }
-    const key = 'hn:view-once:tus:' + ownerId + ':' + sessionId
-    return { error, savedUrl: sessionStorage.getItem(key) }
-  }, { sessionId })
+    return { error, savedUrl: sessionStorage.getItem(resumeKey) }
+  }, { sessionId, resumeKey })
 
   expect(result.error).toContain('503')
   expect(result.savedUrl).toBe(savedUrl)
