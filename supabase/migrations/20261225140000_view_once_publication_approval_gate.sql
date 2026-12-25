@@ -51,7 +51,8 @@ AS $function$
 BEGIN
   IF TG_TABLE_NAME = 'view_once_upload_sessions' THEN
     IF TG_OP = 'INSERT' THEN
-      IF NEW.rights_attested_at IS NOT NULL OR NEW.rights_attested_by IS NOT NULL OR
+      IF NEW.state <> 'created' OR
+         NEW.rights_attested_at IS NOT NULL OR NEW.rights_attested_by IS NOT NULL OR
          NEW.moderation_status <> 'pending_review' OR
          NEW.moderation_reviewed_at IS NOT NULL OR NEW.moderation_reviewed_by IS NOT NULL THEN
         RAISE EXCEPTION 'New View Once sessions must begin without rights attestation or moderator approval'
