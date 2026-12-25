@@ -178,7 +178,7 @@ BEGIN
      OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'INSERT')
      OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'UPDATE')
      OR NOT has_table_privilege('private_media_cleanup_storage_worker', 'storage.buckets', 'SELECT') THEN
-    RAISE EXCEPTION 'cleanup Storage role must have DELETE and only required filter-column SELECT';
+    RAISE EXCEPTION 'cleanup Storage role must have DELETE and RLS-scoped SELECT only';
   END IF;
   IF NOT pg_has_role('authenticator', 'private_media_cleanup_storage_worker', 'MEMBER') THEN
     RAISE EXCEPTION 'authenticator cannot assume the cleanup Storage role';
