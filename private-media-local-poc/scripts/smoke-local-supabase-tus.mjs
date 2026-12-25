@@ -150,7 +150,10 @@ try {
   const crossOwnerDownload = await fetch(objectUrl, {
     headers: { apikey: apiKey, Authorization: "Bearer " + other.token },
   });
-  assert.ok([401, 403, 404].includes(crossOwnerDownload.status),
+  // Supabase Storage currently maps an RLS-denied object read to HTTP 400
+  // (rather than 401/403/404). The identical URL and request shape succeeded
+  // for the owner immediately above, so 400 here is the expected denial.
+  assert.ok([400, 401, 403, 404].includes(crossOwnerDownload.status),
     "A different user could read the owner's completed private object: " + crossOwnerDownload.status);
 
   const unknownKey = "staging/view-once/" + randomUUID();
