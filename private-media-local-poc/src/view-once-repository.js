@@ -334,6 +334,21 @@ export class InMemoryViewOnceRepository {
     });
   }
 
+  async attestUploadRights({ sessionId, ownerId, now }) {
+    return this.#exclusive(() => {
+      const session = this.#uploadSessions.get(sessionId);
+      const instant = new Date(now);
+      if (!session || session.ownerId !== ownerId || session.state !== "created" ||
+          !Number.isFinite(instant.getTime())) return null;
+      if (session.rightsAttestedBy === ownerId) return clone(session);
+      if (session.rightsAttestedBy || session.rightsAttestedAt) return null;
+      session.rightsAttestedBy = ownerId;
+      session.rightsAttestedAt = instant.toISOString();
+      session.updatedAt = instant.toISOString();
+      return clone(session);
+    });
+  }
+
   async getUploadSession({ sessionId, ownerId }) {
     const session = this.#uploadSessions.get(sessionId);
     return session && (!ownerId || session.ownerId === ownerId) ? clone(session) : null;
