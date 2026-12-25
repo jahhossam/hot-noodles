@@ -388,6 +388,19 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
       assert.equal(upload.assetId, futureClipId);
       assert.equal(await viewOnceRepository.getUploadSession({ sessionId: uploadId, ownerId: viewOnceViewerA }), null);
 
+      assert.equal(await viewOnceRepository.attestUploadRights({
+        sessionId: uploadId, ownerId: viewOnceViewerA,
+      }), null);
+      const attested = await viewOnceRepository.attestUploadRights({
+        sessionId: uploadId, ownerId: viewOnceOwnerId,
+      });
+      assert.equal(attested.rightsAttestedBy, viewOnceOwnerId);
+      assert.ok(attested.rightsAttestedAt);
+      const repeatedAttestation = await viewOnceRepository.attestUploadRights({
+        sessionId: uploadId, ownerId: viewOnceOwnerId,
+      });
+      assert.equal(repeatedAttestation.rightsAttestedAt, attested.rightsAttestedAt);
+
       const competingPool = new Pool({ connectionString: gatewayUrl.toString(), max: 2 });
       try {
         const competingRepository = new PostgresViewOnceRepository({
