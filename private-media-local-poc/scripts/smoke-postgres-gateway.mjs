@@ -18,8 +18,8 @@ const moderatorId = randomUUID();
 const viewOnceUploadSessionId = randomUUID();
 const viewOnceFixtureBytes = storageSeed.find(item => item.key === "fixture/view-once/clip-a").bytes;
 const viewOnceFixtureSha256 = createHash("sha256").update(viewOnceFixtureBytes).digest("hex");
-const viewOnceProcessedKey = "private/view-once-processed/" + randomUUID();
-const viewOncePosterKey = "private/view-once-posters/" + randomUUID() + ".jpg";
+const viewOnceProcessedKey = null;
+const viewOncePosterKey = null;
 const publishableKey = "sb_publishable_local_gateway_smoke_key";
 const testTokenExpiry = Math.floor(Date.now() / 1000) + 3600;
 function testBearer(subject) {
@@ -40,6 +40,8 @@ const viewOnceRepository = new PostgresViewOnceRepository({
 });
 const viewOnceStatusId = randomUUID();
 const viewOnceClipId = randomUUID();
+const processedObjectKey = "private/view-once-processed/" + viewOnceClipId;
+const posterObjectKey = "private/view-once-posters/" + viewOnceClipId + ".jpg";
 
 async function expectStatus(response, expected) {
   if (response.status !== expected) {
@@ -78,7 +80,7 @@ async function startGateway(port) {
       SUPABASE_AUTH_TEST_VIEWER_ID: memberId,
       PRIVATE_MEDIA_TEST_CREATOR_ID: creatorId,
       PRIVATE_MEDIA_TEST_MEMBER_ID: memberId,
-      PRIVATE_MEDIA_TEST_VIEW_ONCE_OBJECT_KEY: viewOnceProcessedKey,
+      PRIVATE_MEDIA_TEST_VIEW_ONCE_OBJECT_KEY: processedObjectKey,
       MEDIA_FIXTURE_DIR: "",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -139,21 +141,17 @@ try {
   const status = await viewOnceRepository.createStatus({
     statusId: viewOnceStatusId, ownerId: creatorId, now: now.toISOString(),
   });
-  const moderatorId = randomUUID();
-  const uploadSessionId = randomUUID();
-  const processedKey = "private/view-once-processed/" + viewOnceClipId;
-  const posterKey = "private/view-once-posters/" + viewOnceClipId + ".jpg";
-  const fixtureBytes = storageSeed.find(item => item.key === "fixture/view-once/clip-a").bytes;
-  const fixtureHash = createHash("sha256").update(fixtureBytes).digest("hex");
-  await pool.query("INSERT INTO auth.users (id) VALUES ($1) ON CONFLICT DO NOTHING", [moderatorId]);
-  await pool.query("INSERT INTO private_media.view_once_moderators (user_id, active) VALUES ($1, true)", [moderatorId]);
+  const processedKey = processedObjectKey;
+  const posterKey = posterObjectKey;
+  const fixtureBytes = viewOnceFixtureBytes;
+  const fixtureHash = viewOnceFixtureSha256;
   await pool.query(
     `INSERT INTO private_media.view_once_upload_sessions
       (id, asset_id, owner_id, status_id, expected_size, expected_sha256, duration_ms,
        content_type, staging_object_key, state, created_at, expires_at, updated_at)
      VALUES ($1,$2,$3,$4,$5,$6,1000,'video/mp4',$7,'created',now(),now()+interval '20 minutes',now())`,
-    [uploadSessionId, viewOnceClipId, creatorId, status.id, fixtureBytes.length, fixtureHash,
-      "staging/view-once/" + uploadSessionId],
+    [viewOnceUploadSessionId, viewOnceClipId, creatorId, status.id, fixtureBytes.length, fixtureHash,
+      "staging/view-once/" + viewOnceUploadSessionId],
   );
   await pool.query(
     `UPDATE private_media.view_once_upload_sessions
@@ -162,18 +160,18 @@ try {
          processed_size=expected_size, processed_sha256=expected_sha256,
          poster_size=4, poster_sha256=$5, processed_duration_ms=1000
      WHERE id=$1`,
-    [uploadSessionId, "private/view-once/" + viewOnceClipId, processedKey, posterKey,
+    [viewOnceUploadSessionId, "private/view-once/" + viewOnceClipId, processedKey, posterKey,
       createHash("sha256").update(Buffer.from([255, 216, 255, 217])).digest("hex")],
   );
   await pool.query(
     `UPDATE private_media.view_once_upload_sessions
      SET rights_attested_by=owner_id, moderation_status='approved', moderation_reviewed_by=$2
      WHERE id=$1`,
-    [uploadSessionId, moderatorId],
+    [viewOnceUploadSessionId, moderatorId],
   );
   await viewOnceRepository.publishClip({
     statusId: status.id, ownerId: creatorId, clipId: viewOnceClipId,
-    objectKey: viewOnceProcessedKey, coverObjectKey: viewOncePosterKey,
+    objectKey: processedObjectKey, coverObjectKey: posterObjectKey,
     durationMs: 1_000, byteSize: viewOnceFixtureBytes.length,
     sha256: viewOnceFixtureSha256, contentType: "video/mp4",
     publishedAt: now.toISOString(),
