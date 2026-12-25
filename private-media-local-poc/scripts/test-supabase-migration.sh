@@ -95,7 +95,7 @@ BEGIN
         'private_media.view_once_moderators'::regclass,
         'private_media.view_once_validation_jobs'::regclass
       ) AND relrowsecurity AND relforcerowsecurity) <> 11 THEN
-    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all ten private-media tables';
+    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all eleven private-media tables';
   END IF;
 
   IF has_schema_privilege('anon', 'private_media', 'USAGE')
