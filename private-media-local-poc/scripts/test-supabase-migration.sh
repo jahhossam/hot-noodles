@@ -103,7 +103,7 @@ BEGIN
         'private_media.creator_library_download_grants'::regclass,
         'private_media.creator_library_access_audit'::regclass
       ) AND relrowsecurity AND relforcerowsecurity) <> 14 THEN
-    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all fourteen private-media tables';
+    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all sixteen private-media tables';
   END IF;
 
   IF has_schema_privilege('anon', 'private_media', 'USAGE')
@@ -150,6 +150,28 @@ BEGIN
      OR has_table_privilege('authenticated', 'private_media.creator_library_access_audit', 'SELECT')
      OR has_table_privilege('service_role', 'private_media.creator_library_access_audit', 'SELECT') THEN
     RAISE EXCEPTION 'access audit must be append-only and private to the trusted gateway';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_reports', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_reports', 'INSERT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_reports', 'UPDATE')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_reports', 'DELETE')
+     OR has_table_privilege('anon', 'private_media.creator_library_reports', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.creator_library_reports', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.creator_library_reports', 'SELECT') THEN
+    RAISE EXCEPTION 'report privileges must be private to the trusted gateway';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_report_review_history', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_report_review_history', 'INSERT')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_report_review_history', 'UPDATE')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_report_review_history', 'DELETE')
+     OR NOT has_sequence_privilege('private_media_gateway',
+       'private_media.creator_library_report_review_history_sequence_seq', 'USAGE')
+     OR has_table_privilege('anon', 'private_media.creator_library_report_review_history', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.creator_library_report_review_history', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.creator_library_report_review_history', 'SELECT') THEN
+    RAISE EXCEPTION 'report review history must be append-only and private to the trusted gateway';
   END IF;
 
   IF NOT has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'SELECT')
