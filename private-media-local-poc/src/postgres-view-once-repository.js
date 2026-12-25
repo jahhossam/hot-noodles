@@ -397,13 +397,6 @@ export class PostgresViewOnceRepository {
       finalizedAt: "finalized_at",
       publishedClipId: "published_clip_id",
       publishedAt: "published_at",
-      processedObjectKey: "processed_object_key",
-      posterObjectKey: "poster_object_key",
-      processedSize: "processed_size",
-      processedSha256: "processed_sha256",
-      posterSize: "poster_size",
-      posterSha256: "poster_sha256",
-      processedDurationMs: "processed_duration_ms",
     };
     const entries = Object.entries(patch);
     if (entries.some(([key]) => !Object.hasOwn(columns, key))) {
