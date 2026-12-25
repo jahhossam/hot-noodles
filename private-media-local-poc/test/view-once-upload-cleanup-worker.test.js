@@ -68,3 +68,17 @@ test("cleanup worker refuses malformed job keys and fences lost leases", async (
   const lostResult=await lostWorker.runOnce();
   assert.equal(lostResult.leaseLost,true);
 });
+
+test("cleanup worker dead-letters permanent Storage authorization failures", async () => {
+  let failed;
+  const queue=queueFor({
+    fail:async input=>{failed=input;return "dead";},
+  });
+  const worker=createViewOnceUploadCleanupWorker({
+    queue,workerId:"cleanup-test-worker",
+    storage:{deleteStagingObject:async()=>{throw Object.assign(new Error("denied"),{code:"storage_http_403"});}},
+  });
+  const result=await worker.runOnce();
+  assert.equal(result.retryState,"dead");
+  assert.equal(failed.errorCode,"permanent_storage_http_403");
+});
