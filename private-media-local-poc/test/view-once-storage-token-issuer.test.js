@@ -65,3 +65,23 @@ test("fails closed when signing key or worker identity is missing", () => {
   assert.throws(() => createViewOnceStorageTokenIssuer({...base,signingJwk:undefined,legacyJwtSecret:undefined}),/imported ES256 private JWK/);
   assert.throws(() => createViewOnceStorageTokenIssuer({...base,subject:"bad",signingJwk:undefined,legacyJwtSecret:"a-test-only-legacy-secret-with-more-than-32-bytes"}),/subject UUID/);
 });
+
+test("mints a separate cleanup Storage role token bound to one job, lease and staging key", async () => {
+  const {jwk} = makeJwk();
+  const issue = createViewOnceStorageTokenIssuer({...base,signingJwk:jwk,legacyJwtSecret:undefined});
+  const jobId = "c5c4c27a-8b6a-4e6c-9a6e-8f2e2f6e8a21";
+  const leaseToken = "bbd2c728-f3a1-44df-b22e-0a47d8a8b48f";
+  const token = decode(await issue({
+    operation:"delete",bucketId:base.bucketId,
+    objectKey:"staging/view-once/"+jobId,
+    cleanupJobId:jobId,cleanupLeaseToken:leaseToken,
+  }));
+  assert.equal(token.payload.role,"private_media_cleanup_storage_worker");
+  assert.equal(token.payload.storage_operation,"delete");
+  assert.equal(token.payload.storage_object_key,"staging/view-once/"+jobId);
+  assert.equal(token.payload.cleanup_job_id,jobId);
+  assert.equal(token.payload.cleanup_lease_token,leaseToken);
+  await assert.rejects(issue({operation:"delete",bucketId:base.bucketId,objectKey:"staging/view-once/"+jobId}),{code:"storage_token_scope_denied"});
+  await assert.rejects(issue({operation:"delete",bucketId:base.bucketId,objectKey:"private/view-once/"+jobId,cleanupJobId:jobId,cleanupLeaseToken:leaseToken}),{code:"storage_token_scope_denied"});
+  await assert.rejects(issue({operation:"delete",bucketId:base.bucketId,objectKey:"staging/view-once/"+jobId,cleanupJobId:jobId,cleanupLeaseToken:"not-a-uuid"}),{code:"storage_token_scope_denied"});
+});
