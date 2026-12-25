@@ -326,6 +326,7 @@ export class InMemoryViewOnceRepository {
         stagingObjectKey, stagingKey: stagingObjectKey, coverStagingObjectKey: null, coverStagingKey: null, finalObjectKey: null,
         coverObjectKey: null, uploadedSize: null, actualSha256: null,
         state: "created", publishedClipId: null,
+        rightsAttestedAt: null, rightsAttestedBy: null, moderationStatus: "pending_review",
         createdAt: new Date(created).toISOString(), expiresAt: new Date(expires).toISOString(),
         finalizedAt: null, publishedAt: null, updatedAt: new Date(created).toISOString(),
       };
