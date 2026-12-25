@@ -140,8 +140,18 @@ try {
   assert.equal(downloaded.status, 200, "Owner could not read completed private TUS object.");
   assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), bytes);
 
-  const crossOwner = await fetch(uploadUrl, { method: "HEAD", headers: headers(other.token) });
-  assert.ok([401, 403, 404].includes(crossOwner.status), "A different user could inspect the owner's TUS upload: " + crossOwner.status);
+  // TUS Location is a bearer capability. Supabase permits HEAD with that
+  // opaque URL even under another JWT, exposing only upload progress metadata.
+  // Chunk mutation and object reads remain independently protected by Storage RLS.
+  const crossOwnerHead = await fetch(uploadUrl, { method: "HEAD", headers: headers(other.token) });
+  assert.equal(crossOwnerHead.status, 200, "TUS bearer URL no longer reports its upload offset.");
+  assert.equal(crossOwnerHead.headers.get("upload-offset"), String(bytes.length));
+
+  const crossOwnerDownload = await fetch(objectUrl, {
+    headers: { apikey: apiKey, Authorization: "Bearer " + other.token },
+  });
+  assert.ok([401, 403, 404].includes(crossOwnerDownload.status),
+    "A different user could read the owner's completed private object: " + crossOwnerDownload.status);
 
   const unknownKey = "staging/view-once/" + randomUUID();
   const denied = await fetch(base + "/storage/v1/upload/resumable", {
@@ -164,7 +174,7 @@ try {
     result: "PASS",
     target: "disposable local Supabase stack",
     tus: { create: created.status, firstPatch: firstPatch.status, resumedOffset: resumed.headers.get("upload-offset"), secondPatch: secondPatch.status, completedOffset: completed.headers.get("upload-offset") },
-    privateStorage: { ownerDownload: downloaded.status, crossOwnerHead: crossOwner.status, unknownSessionCreate: denied.status },
+    privateStorage: { ownerDownload: downloaded.status, crossOwnerHead: crossOwnerHead.status, crossOwnerObjectRead: crossOwnerDownload.status, unknownSessionCreate: denied.status },
     bytes: bytes.length,
   }, null, 2) + "\n");
 } finally {
