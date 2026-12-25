@@ -80,13 +80,19 @@ jobs:
             cp "supabase/migrations/$migration" "$workdir/supabase/migrations/"
           done
 
-          # The local Supabase Storage schema is owned by its service role.
-          # Permit the disposable local migration role to add the project's
-          # narrowly scoped helper functions; this grant exists only in CI.
+          # Supabase owns its Storage schema with supabase_storage_admin.
+          # Execute only this local test copy of the migration as that owner;
+          # grant read access to the two View Once tables used by its
+          # SECURITY DEFINER authorization helper. Never change schema
+          # ownership or weaken the production migration.
           tus_migration="$workdir/supabase/migrations/20261224170000_view_once_tus_upload_rls.sql"
           {
-            printf '%s\n' 'ALTER SCHEMA storage OWNER TO postgres;' 'GRANT USAGE, CREATE ON SCHEMA storage TO postgres;'
+            printf '%s\n' \
+              'GRANT USAGE ON SCHEMA private_media TO supabase_storage_admin;' \
+              'GRANT SELECT ON private_media.view_once_upload_sessions, private_media.view_once_statuses TO supabase_storage_admin;' \
+              'SET ROLE supabase_storage_admin;'
             cat "$tus_migration"
+            printf '%s\n' 'RESET ROLE;'
           } > "$tus_migration.tmp"
           mv "$tus_migration.tmp" "$tus_migration"
 
