@@ -64,6 +64,22 @@ test("moderator preview lookup returns only server-side scoped media metadata", 
   assert.ok(calls.some(x => x.sql.includes("get_view_once_moderation_media")));
 });
 
+test("completed moderator preview is recorded through its restricted database function", async () => {
+  const { repository, calls } = repositoryWithRows({
+    record_view_once_moderation_preview: [{ previewed_at: "2026-12-25T12:20:00.000Z" }],
+  });
+  const result = await repository.recordModerationPreview({
+    moderatorId: "44444444-4444-4444-8444-444444444444",
+    sessionId: "11111111-1111-4111-8111-111111111111",
+  });
+  assert.equal(result, "2026-12-25T12:20:00.000Z");
+  const call = calls.find(x => x.sql.includes("record_view_once_moderation_preview"));
+  assert.deepEqual(call.values, [
+    "44444444-4444-4444-8444-444444444444",
+    "11111111-1111-4111-8111-111111111111",
+  ]);
+});
+
 test("moderator decision is parameterized and maps database-controlled audit fields", async () => {
   const { repository, calls } = repositoryWithRows({
     decide_view_once_moderation: [{
