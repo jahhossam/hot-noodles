@@ -52,7 +52,8 @@ for migration_file in \
   supabase/migrations/20261224143000_view_once_processed_state.sql \
   supabase/migrations/20261224170000_view_once_tus_upload_rls.sql \
   supabase/migrations/20261225120000_view_once_upload_cleanup_queue.sql \
-  supabase/migrations/20261225130000_view_once_upload_cleanup_storage.sql
+  supabase/migrations/20261225130000_view_once_upload_cleanup_storage.sql \
+  supabase/migrations/20261225140000_view_once_publication_approval_gate.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
@@ -406,4 +407,85 @@ $anon$;
 RESET ROLE;
 SQL
 
-echo "PASS: clean PostgreSQL migration install, RLS, role grants, policies and default ACLs"
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+-- Publication must remain closed until both independent approvals exist.
+SET ROLE private_media_gateway;
+UPDATE private_media.view_once_upload_sessions
+SET state = 'validated',
+    uploaded_size = expected_size,
+    actual_sha256 = expected_sha256,
+    final_object_key = 'private/view-once/55555555-5555-4555-8555-555555555555',
+    finalized_at = statement_timestamp(),
+    processed_object_key = 'private/view-once-processed/55555555-5555-4555-8555-555555555555',
+    poster_object_key = 'private/view-once-posters/55555555-5555-4555-8555-555555555555.jpg',
+    processed_size = 1024,
+    processed_sha256 = repeat('b', 64),
+    poster_size = 4,
+    poster_sha256 = repeat('c', 64),
+    processed_duration_ms = 5000
+WHERE id = '44444444-4444-4444-8444-444444444444';
+
+DO $pending_gate$
+BEGIN
+  BEGIN
+    INSERT INTO private_media.view_once_clips
+      (clip_id, status_id, owner_id, object_key, cover_object_key, duration_ms,
+       byte_size, sha256, content_type, published_at, expires_at, state)
+    VALUES
+      ('55555555-5555-4555-8555-555555555555',
+       '33333333-3333-4333-8333-333333333333',
+       '11111111-1111-4111-8111-111111111111',
+       'private/view-once-processed/55555555-5555-4555-8555-555555555555',
+       'private/view-once-posters/55555555-5555-4555-8555-555555555555.jpg',
+       5000, 1024, repeat('b', 64), 'video/mp4',
+       statement_timestamp(), statement_timestamp() + interval '12 hours', 'published');
+    RAISE EXCEPTION 'clip publication unexpectedly bypassed pending approval';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+
+  BEGIN
+    UPDATE private_media.view_once_upload_sessions
+    SET moderation_status = 'approved',
+        moderation_reviewed_by = '22222222-2222-4222-8222-222222222222'
+    WHERE id = '44444444-4444-4444-8444-444444444444';
+    RAISE EXCEPTION 'unlisted moderator unexpectedly approved a clip';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+END
+$pending_gate$;
+RESET ROLE;
+
+-- Only the database owner provisions moderator identities.
+INSERT INTO private_media.view_once_moderators (user_id, active)
+VALUES ('22222222-2222-4222-8222-222222222222', true);
+
+SET ROLE private_media_gateway;
+UPDATE private_media.view_once_upload_sessions
+SET rights_attested_by = owner_id,
+    moderation_status = 'approved',
+    moderation_reviewed_by = '22222222-2222-4222-8222-222222222222'
+WHERE id = '44444444-4444-4444-8444-444444444444';
+
+INSERT INTO private_media.view_once_clips
+  (clip_id, status_id, owner_id, object_key, cover_object_key, duration_ms,
+   byte_size, sha256, content_type, published_at, expires_at, state)
+VALUES
+  ('55555555-5555-4555-8555-555555555555',
+   '33333333-3333-4333-8333-333333333333',
+   '11111111-1111-4111-8111-111111111111',
+   'private/view-once-processed/55555555-5555-4555-8555-555555555555',
+   'private/view-once-posters/55555555-5555-4555-8555-555555555555.jpg',
+   5000, 1024, repeat('b', 64), 'video/mp4',
+   statement_timestamp(), statement_timestamp() + interval '12 hours', 'published');
+
+UPDATE private_media.view_once_upload_sessions
+SET state = 'published',
+    published_clip_id = asset_id,
+    published_at = statement_timestamp()
+WHERE id = '44444444-4444-4444-8444-444444444444';
+RESET ROLE;
+SQL
+
+echo "PASS: clean PostgreSQL migration install, RLS, role grants, approval gate and default ACLs"
