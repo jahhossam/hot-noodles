@@ -104,6 +104,9 @@ test("health identifies the isolated in-memory mock and rejects no-auth protecte
 
   const denied = await request("/api/creators/owner-1/library/catalogue");
   assert.equal(denied.response.status, 401);
+
+  const unavailableModeration = await request("/api/moderation/view-once/queue", { actor: "owner-1" });
+  assert.equal(unavailableModeration.response.status, 503);
 });
 
 test("creator catalogue and thumbnails are protected, with owner preview access", async () => {
