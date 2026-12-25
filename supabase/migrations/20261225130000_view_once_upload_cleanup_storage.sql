@@ -16,9 +16,9 @@ GRANT EXECUTE ON FUNCTION auth.jwt() TO private_media_cleanup_storage_worker;
 GRANT EXECUTE ON FUNCTION storage.allow_only_operation(text) TO private_media_cleanup_storage_worker;
 GRANT SELECT ON TABLE storage.buckets TO private_media_cleanup_storage_worker;
 GRANT DELETE ON TABLE storage.objects TO private_media_cleanup_storage_worker;
--- Storage's DELETE filter/RLS expressions need these columns, but no row is
--- visible through SELECT policies to this role.
-GRANT SELECT (bucket_id, name, metadata) ON TABLE storage.objects TO private_media_cleanup_storage_worker;
+-- The Storage API may select the target row while executing DELETE. RLS
+-- limits that SELECT to the exact active cleanup lease and delete operation.
+GRANT SELECT ON TABLE storage.objects TO private_media_cleanup_storage_worker;
 
 CREATE OR REPLACE FUNCTION private_media.view_once_cleanup_storage_delete_allows(
   p_bucket_id text,
