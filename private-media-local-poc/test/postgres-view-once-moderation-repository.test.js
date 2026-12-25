@@ -7,7 +7,7 @@ function repositoryWithRows(rowsByFunction) {
   const client = {
     async query(sql, values = []) {
       calls.push({ sql: String(sql), values });
-      const name = String(sql).match(/private_media\.(list_view_once_moderation_queue|get_view_once_moderation_media|decide_view_once_moderation)/)?.[1];
+      const name = String(sql).match(/private_media\.(list_view_once_moderation_queue|get_view_once_moderation_media|record_view_once_moderation_preview|decide_view_once_moderation)/)?.[1];
       return { rows: name ? (rowsByFunction[name] || []) : [] };
     },
     release() {},
