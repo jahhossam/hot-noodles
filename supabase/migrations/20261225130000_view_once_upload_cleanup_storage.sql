@@ -9,10 +9,11 @@ BEGIN
   END IF;
 END
 $role$;
-ALTER ROLE private_media_cleanup_storage_worker NOLOGIN INHERIT NOBYPASSRLS;
-GRANT anon TO private_media_cleanup_storage_worker;
+ALTER ROLE private_media_cleanup_storage_worker NOLOGIN NOINHERIT NOBYPASSRLS;
 GRANT private_media_cleanup_storage_worker TO authenticator;
-GRANT USAGE ON SCHEMA storage, private_media TO private_media_cleanup_storage_worker;
+GRANT USAGE ON SCHEMA storage, private_media, auth TO private_media_cleanup_storage_worker;
+GRANT EXECUTE ON FUNCTION auth.jwt() TO private_media_cleanup_storage_worker;
+GRANT EXECUTE ON FUNCTION storage.allow_only_operation(text) TO private_media_cleanup_storage_worker;
 GRANT DELETE ON TABLE storage.objects TO private_media_cleanup_storage_worker;
 
 CREATE OR REPLACE FUNCTION private_media.view_once_cleanup_storage_delete_allows(
