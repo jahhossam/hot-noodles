@@ -90,6 +90,7 @@ jobs:
             printf '%s\n' \
               'GRANT USAGE ON SCHEMA private_media TO supabase_storage_admin;' \
               'GRANT SELECT ON private_media.view_once_upload_sessions, private_media.view_once_statuses TO supabase_storage_admin;' \
+              'GRANT supabase_storage_admin TO postgres;' \
               'SET ROLE supabase_storage_admin;'
             cat "$tus_migration"
             printf '%s\n' 'RESET ROLE;'
