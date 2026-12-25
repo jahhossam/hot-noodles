@@ -370,6 +370,12 @@ try {
     assert.ok([400, 401, 403, 404].includes(wrongLeaseDelete.status),
       "Storage accepted a cleanup token with the wrong lease: " + wrongLeaseDelete.status);
 
+    const readWithDeleteToken = await fetch(storageObjectUrl, {
+      headers: { apikey: apiKey, Authorization: "Bearer " + makeCleanupToken(storageCleanupJob.lease_token) },
+    });
+    assert.ok([400, 401, 403, 404].includes(readWithDeleteToken.status),
+      "Cleanup DELETE token unexpectedly downloaded the staging object: " + readWithDeleteToken.status);
+
     const correctDelete = await fetch(storageObjectUrl, {
       method: "DELETE",
       headers: { apikey: apiKey, Authorization: "Bearer " + makeCleanupToken(storageCleanupJob.lease_token) },
