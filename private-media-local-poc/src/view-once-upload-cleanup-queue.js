@@ -1,4 +1,8 @@
-import { validDate } from "./view-once-job-queue.js";
+function validDate(value) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) throw new Error("A valid cleanup queue timestamp is required.");
+  return date.toISOString();
+}
 
 export class PostgresViewOnceUploadCleanupQueue {
   constructor({ pool, databaseRole = "private_media_cleanup_worker" }) {
