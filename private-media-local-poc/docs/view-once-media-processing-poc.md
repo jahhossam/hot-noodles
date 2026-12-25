@@ -53,3 +53,19 @@ node --test test/view-once-media-processing.test.js
 ```
 
 The fixtures are synthetic. Outputs remain local test artifacts and must not be uploaded to production Storage or committed.
+
+## Abandoned-upload cleanup — security design, implementation pending
+
+The owner DELETE endpoint is a recovery path, not a janitor: an owner may never return to remove an expired upload. Automatic cleanup must therefore be a separate durable lifecycle and must not reuse the media-processing queue.
+
+The cleanup implementation must preserve these invariants:
+
+1. **Invalidate before deleting.** In one database transaction, select only sessions whose expiry has passed and whose state is one of `created`, `receiving`, or `uploaded`; transition them to `expired` and enqueue cleanup. A concurrent TUS authorization check must then reject further writes. Never enqueue `finalizing`, `finalized`, `processed`, `validated`, or `published` sessions through this path.
+2. **Keep cleanup records independent of account/session cascades.** The cleanup record must retain the immutable session ID and exact server-generated staging and cover keys even if an account deletion later cascades through the upload-session table. It must not accept client-supplied keys or arbitrary bucket names.
+3. **Use a dedicated worker identity and queue.** The worker must not inherit the media-processing worker's read/write permissions. Claim jobs with `FOR UPDATE SKIP LOCKED`, a random lease token, a bounded lease, heartbeat, retry backoff and a dead-letter state. Every state mutation must be fenced by the current lease token.
+4. **Constrain deletion at both layers.** The worker may delete only the exact staging keys captured by the cleanup job, and only under the configured private-media bucket. The Storage authorization path must independently verify the cleanup job is currently leased to the worker. Do not grant broad bucket delete, list, update, or signed-URL permissions.
+5. **Make retries idempotent.** Missing objects count as already-cleaned; transient Storage failures retry; permanent failures become visible dead-letter records for operator review. A database success must never be recorded before Storage confirms deletion (or confirms the object is absent).
+6. **Separate TUS multipart expiry.** Deleting a completed staging object is not proof that an abandoned/incomplete TUS multipart upload has been purged. The resumable-upload service's own expiry/cleanup behavior must be configured and tested separately.
+
+No janitor queue, worker, role, or Storage policy is implemented by this design note. The current owner-triggered cancellation/expiry cleanup remains the only application cleanup path. Do not apply any hosted migration or Storage policy until the complete local queue/worker/authorization tests pass.
+
