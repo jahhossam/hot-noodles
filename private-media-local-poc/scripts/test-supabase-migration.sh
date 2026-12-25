@@ -400,7 +400,8 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 -- Exercise the same RLS boundary used by browser TUS POST/PATCH requests.
 INSERT INTO auth.users (id) VALUES
   ('11111111-1111-4111-8111-111111111111'),
-  ('22222222-2222-4222-8222-222222222222');
+  ('22222222-2222-4222-8222-222222222222'),
+  ('33333333-3333-4333-8333-333333333333');
 INSERT INTO private_media.view_once_statuses (id, owner_id, created_at, state)
 VALUES ('33333333-3333-4333-8333-333333333333',
         '11111111-1111-4111-8111-111111111111', now(), 'active');
@@ -709,6 +710,19 @@ BEGIN
       AND (actor_database_role <> session_user OR length(reason) < 5)
   ) THEN
     RAISE EXCEPTION 'moderator audit actor or reason is missing';
+  END IF;
+  PERFORM private_media.activate_view_once_moderator(
+    '33333333-3333-4333-8333-333333333333',
+    'Auth cascade behavior test'
+  );
+  DELETE FROM auth.users WHERE id = '33333333-3333-4333-8333-333333333333';
+  IF NOT EXISTS (
+    SELECT 1 FROM private_media.view_once_moderator_audit
+    WHERE moderator_id = '33333333-3333-4333-8333-333333333333'
+      AND action = 'deactivated'
+      AND reason = 'Auth account deleted; moderator access removed'
+  ) THEN
+    RAISE EXCEPTION 'Auth-user deletion did not audit moderator removal';
   END IF;
   BEGIN
     DELETE FROM private_media.view_once_moderators
