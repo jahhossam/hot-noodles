@@ -124,3 +124,10 @@ The safe next design step is a dedicated Creator Library video-ingest and storag
 ### Hosted-state boundary
 
 The new `private_media` migrations in this Git branch have not been applied to the connected hosted project. This read-only inspection does not change that status.
+
+
+## Creator Library video pipeline design
+
+A dedicated design contract now exists at [creator-library-video-pipeline-architecture.md](./creator-library-video-pipeline-architecture.md). It defines a separate TUS staging bucket, private processed-media bucket, creator catalogue relation linked to canonical `public.media_objects`, durable upload/processing state, a long-form processing profile separate from View Once, entitlement-aware delivery, and explicit acceptance tests.
+
+This is a design artifact only. No Creator Library migration, bucket, policy, worker, gateway route or production deployment has been created or applied. The next code increment should freeze the existing Creator Library React/HTTP contract and then implement the exact SQL/repository layer against disposable PostgreSQL before touching hosted Supabase.
