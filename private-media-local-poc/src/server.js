@@ -1986,6 +1986,10 @@ async function handle(request, response) {
           publishedAt: asset.publishedAt,
           expiresAt: asset.expiresAt,
           removedAt: asset.removedAt,
+          ...(asset.product === "view_once" ? {
+            rightsAttested: Boolean(asset.rightsAttested),
+            moderationStatus: asset.moderationStatus || "pending_review",
+          } : {}),
         });
       }
     }
