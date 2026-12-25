@@ -62,7 +62,7 @@ test("cleanup worker refuses malformed job keys and fences lost leases", async (
 
   const lost=queueFor({heartbeat:async()=>null});
   const lostWorker=createViewOnceUploadCleanupWorker({
-    queue:lost,workerId:"cleanup-test-worker",
+    queue:lost,workerId:"cleanup-test-worker",heartbeatEveryMs:1000,
     storage:{deleteStagingObject:async()=>new Promise(resolve=>setTimeout(resolve,1100))},
   });
   const lostResult=await lostWorker.runOnce();
