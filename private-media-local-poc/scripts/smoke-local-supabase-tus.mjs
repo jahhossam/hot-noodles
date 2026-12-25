@@ -172,6 +172,7 @@ try {
     [cleanupSessionId, cleanupAssetId, owner.id, statusId, cleanupObjectKey],
   );
 
+  await pool.query("GRANT private_media_cleanup_worker TO postgres"); // Disposable local CI database only.
   const cleanupClient = await pool.connect();
   let cleanupClaim;
   try {
