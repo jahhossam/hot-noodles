@@ -59,7 +59,8 @@ for migration_file in \
   supabase/migrations/20261225150000_view_once_moderator_review_functions.sql \
   supabase/migrations/20261225160000_view_once_technical_validation.sql \
   supabase/migrations/20261225170000_view_once_moderation_decision_guard.sql \
-  supabase/migrations/20261225180000_view_once_moderator_provisioning_audit.sql
+  supabase/migrations/20261225180000_view_once_moderator_provisioning_audit.sql \\
+  supabase/migrations/20261225200000_creator_library_durable_access_state.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
@@ -98,9 +99,11 @@ BEGIN
         'private_media.view_once_upload_cleanup_jobs'::regclass,
         'private_media.view_once_moderators'::regclass,
         'private_media.view_once_moderator_audit'::regclass,
-        'private_media.view_once_validation_jobs'::regclass
-      ) AND relrowsecurity AND relforcerowsecurity) <> 12 THEN
-    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all twelve private-media tables';
+        'private_media.view_once_validation_jobs'::regclass,
+        'private_media.creator_library_download_grants'::regclass,
+        'private_media.creator_library_access_audit'::regclass
+      ) AND relrowsecurity AND relforcerowsecurity) <> 14 THEN
+    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all fourteen private-media tables';
   END IF;
 
   IF has_schema_privilege('anon', 'private_media', 'USAGE')
@@ -127,6 +130,28 @@ BEGIN
     RAISE EXCEPTION 'an API role unexpectedly has private-media table SELECT';
   END IF;
 
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_download_grants', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_download_grants', 'INSERT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_download_grants', 'UPDATE')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_download_grants', 'DELETE')
+     OR has_table_privilege('anon', 'private_media.creator_library_download_grants', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.creator_library_download_grants', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.creator_library_download_grants', 'SELECT') THEN
+    RAISE EXCEPTION 'download grant privileges are broader than trusted gateway SELECT/INSERT/UPDATE';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_access_audit', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_access_audit', 'INSERT')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_access_audit', 'UPDATE')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_access_audit', 'DELETE')
+     OR NOT has_sequence_privilege('private_media_gateway',
+       'private_media.creator_library_access_audit_sequence_seq', 'USAGE')
+     OR has_table_privilege('anon', 'private_media.creator_library_access_audit', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.creator_library_access_audit', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.creator_library_access_audit', 'SELECT') THEN
+    RAISE EXCEPTION 'access audit must be append-only and private to the trusted gateway';
+  END IF;
+
   IF NOT has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'SELECT')
      OR NOT has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'INSERT')
      OR NOT has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'UPDATE')
@@ -135,8 +160,8 @@ BEGIN
     RAISE EXCEPTION 'gateway table privileges do not match SELECT/INSERT/UPDATE only';
   END IF;
 
-  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 30 THEN
-    RAISE EXCEPTION 'expected thirty scoped private-media RLS policies';
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 35 THEN
+    RAISE EXCEPTION 'expected thirty-five scoped private-media RLS policies';
   END IF;
 
   IF NOT EXISTS (
