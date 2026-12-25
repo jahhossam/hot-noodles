@@ -90,6 +90,61 @@ BEGIN
 END
 $function$;
 
+CREATE TABLE private_media.view_once_moderation_previews (
+  moderator_id uuid NOT NULL REFERENCES private_media.view_once_moderators(user_id) ON DELETE CASCADE,
+  session_id uuid NOT NULL REFERENCES private_media.view_once_upload_sessions(id) ON DELETE CASCADE,
+  previewed_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+  PRIMARY KEY (moderator_id, session_id)
+);
+ALTER TABLE private_media.view_once_moderation_previews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private_media.view_once_moderation_previews FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private_media.view_once_moderation_previews
+  FROM PUBLIC, anon, authenticated, service_role, private_media_gateway,
+       private_media_worker, private_media_cleanup_worker;
+
+CREATE FUNCTION private_media.record_view_once_moderation_preview(
+  p_moderator_id uuid,
+  p_session_id uuid
+)
+RETURNS timestamptz
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, private_media
+AS $function$
+DECLARE
+  recorded_at timestamptz;
+BEGIN
+  IF p_moderator_id IS NULL OR p_session_id IS NULL OR
+     NOT EXISTS (
+       SELECT 1 FROM private_media.view_once_moderators m
+       WHERE m.user_id = p_moderator_id AND m.active
+     ) THEN
+    RAISE EXCEPTION 'Active moderator access is required' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM private_media.view_once_upload_sessions s
+    WHERE s.id = p_session_id
+      AND s.state = 'validated'
+      AND s.moderation_status = 'pending_review'
+      AND s.owner_id <> p_moderator_id
+      AND s.rights_attested_at IS NOT NULL
+      AND s.rights_attested_by = s.owner_id
+      AND s.processed_object_key IS NOT NULL
+      AND s.poster_object_key IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'Upload is not eligible for preview' USING ERRCODE = '42501';
+  END IF;
+
+  INSERT INTO private_media.view_once_moderation_previews (moderator_id, session_id, previewed_at)
+  VALUES (p_moderator_id, p_session_id, statement_timestamp())
+  ON CONFLICT (moderator_id, session_id)
+  DO UPDATE SET previewed_at = EXCLUDED.previewed_at
+  RETURNING previewed_at INTO recorded_at;
+  RETURN recorded_at;
+END
+$function$;
+
 CREATE FUNCTION private_media.decide_view_once_moderation(
   p_moderator_id uuid,
   p_session_id uuid,
@@ -133,7 +188,13 @@ BEGIN
      target.owner_id = p_moderator_id OR
      target.rights_attested_at IS NULL OR
      target.rights_attested_by <> target.owner_id OR
-     target.processed_object_key IS NULL OR target.poster_object_key IS NULL THEN
+     target.processed_object_key IS NULL OR target.poster_object_key IS NULL OR
+     NOT EXISTS (
+       SELECT 1 FROM private_media.view_once_moderation_previews p
+       WHERE p.moderator_id = p_moderator_id
+         AND p.session_id = p_session_id
+         AND p.previewed_at > statement_timestamp() - interval '30 minutes'
+     ) THEN
     RAISE EXCEPTION 'Upload is not eligible for moderation' USING ERRCODE = '42501';
   END IF;
 
@@ -157,6 +218,9 @@ REVOKE ALL ON FUNCTION private_media.list_view_once_moderation_queue(uuid, integ
 REVOKE ALL ON FUNCTION private_media.get_view_once_moderation_media(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role, private_media_worker,
        private_media_cleanup_worker;
+REVOKE ALL ON FUNCTION private_media.record_view_once_moderation_preview(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role, private_media_worker,
+       private_media_cleanup_worker;
 REVOKE ALL ON FUNCTION private_media.decide_view_once_moderation(uuid, uuid, text, text)
   FROM PUBLIC, anon, authenticated, service_role, private_media_worker,
        private_media_cleanup_worker;
@@ -164,6 +228,8 @@ REVOKE ALL ON FUNCTION private_media.decide_view_once_moderation(uuid, uuid, tex
 GRANT EXECUTE ON FUNCTION private_media.list_view_once_moderation_queue(uuid, integer)
   TO private_media_gateway;
 GRANT EXECUTE ON FUNCTION private_media.get_view_once_moderation_media(uuid, uuid)
+  TO private_media_gateway;
+GRANT EXECUTE ON FUNCTION private_media.record_view_once_moderation_preview(uuid, uuid)
   TO private_media_gateway;
 GRANT EXECUTE ON FUNCTION private_media.decide_view_once_moderation(uuid, uuid, text, text)
   TO private_media_gateway;
