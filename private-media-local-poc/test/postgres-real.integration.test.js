@@ -170,7 +170,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
       [memberId, creatorId],
     );
     await pool.query(
-      "INSERT INTO auth.users (id) VALUES ($1), ($2), ($3) ON CONFLICT (id) DO NOTHING",
+      "INSERT INTO auth.users (id) VALUES ($1), ($2), ($3), ($4) ON CONFLICT (id) DO NOTHING",
       [viewOnceOwnerId, viewOnceViewerA, viewOnceViewerB, viewOnceModeratorId],
     );
 
