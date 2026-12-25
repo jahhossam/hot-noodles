@@ -213,6 +213,32 @@ export class PostgresViewOnceRepository {
     });
   }
 
+  async attestUploadRights({ sessionId, ownerId }) {
+    if (!sessionId || !ownerId) return null;
+    return this.#transaction(async client => {
+      const locked = await client.query(
+        `SELECT * FROM private_media.view_once_upload_sessions
+         WHERE id = $1 AND owner_id = $2 FOR UPDATE`,
+        [sessionId, ownerId],
+      );
+      const session = locked.rows[0];
+      if (!session || session.state !== "created") return null;
+      if (session.rights_attested_by === ownerId && session.rights_attested_at) {
+        return uploadSessionFromRow(session);
+      }
+      if (session.rights_attested_by !== null || session.rights_attested_at !== null) return null;
+      const updated = await client.query(
+        `UPDATE private_media.view_once_upload_sessions
+         SET rights_attested_by = $2, updated_at = statement_timestamp()
+         WHERE id = $1 AND owner_id = $2 AND state = 'created'
+           AND rights_attested_by IS NULL AND rights_attested_at IS NULL
+         RETURNING *`,
+        [sessionId, ownerId],
+      );
+      return uploadSessionFromRow(updated.rows[0]);
+    });
+  }
+
   async getUploadSession({ sessionId, ownerId }) {
     return this.#transaction(async client => {
       const result = await client.query(
