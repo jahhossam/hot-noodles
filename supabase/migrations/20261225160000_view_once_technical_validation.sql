@@ -100,8 +100,10 @@ SECURITY INVOKER
 SET search_path = pg_catalog, private_media
 AS $function$
 BEGIN
-  IF OLD.state = 'processed' AND NEW.state = 'validated' THEN
-    IF current_user <> 'private_media_validator' OR
+  IF NEW.state = 'validated' AND OLD.state IS DISTINCT FROM 'validated' THEN
+    IF OLD.state <> 'processed' OR current_user <> 'private_media_validator' OR
+       NEW.moderation_status <> 'pending_review' OR
+       NEW.moderation_reviewed_at IS NOT NULL OR NEW.moderation_reviewed_by IS NOT NULL OR
        NEW.validation_job_id IS NULL OR NEW.validation_lease_token IS NULL OR
        NEW.validated_at IS NOT NULL OR
        NEW.validation_profile <> 'hn-view-once-v1' OR
