@@ -50,6 +50,16 @@ SET search_path = pg_catalog, private_media
 AS $function$
 BEGIN
   IF TG_TABLE_NAME = 'view_once_upload_sessions' THEN
+    IF TG_OP = 'INSERT' THEN
+      IF NEW.rights_attested_at IS NOT NULL OR NEW.rights_attested_by IS NOT NULL OR
+         NEW.moderation_status <> 'pending_review' OR
+         NEW.moderation_reviewed_at IS NOT NULL OR NEW.moderation_reviewed_by IS NOT NULL THEN
+        RAISE EXCEPTION 'New View Once sessions must begin without rights attestation or moderator approval'
+          USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END IF;
+
     IF NEW.rights_attested_by IS DISTINCT FROM OLD.rights_attested_by THEN
       IF OLD.rights_attested_by IS NOT NULL OR
          NEW.rights_attested_by IS DISTINCT FROM NEW.owner_id OR
@@ -132,6 +142,10 @@ END
 $function$;
 
 REVOKE ALL ON FUNCTION private_media.enforce_view_once_upload_approval() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER view_once_upload_approval_insert_guard
+  BEFORE INSERT ON private_media.view_once_upload_sessions
+  FOR EACH ROW EXECUTE FUNCTION private_media.enforce_view_once_upload_approval();
 
 CREATE TRIGGER view_once_upload_approval_guard
   BEFORE UPDATE OF state, rights_attested_at, rights_attested_by,
