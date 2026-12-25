@@ -84,6 +84,12 @@ function uploadSessionFromRow(row) {
     posterSize: row.poster_size == null ? null : Number(row.poster_size),
     posterSha256: row.poster_sha256,
     processedDurationMs: row.processed_duration_ms,
+    rightsAttestedAt: iso(row.rights_attested_at),
+    rightsAttestedBy: row.rights_attested_by,
+    moderationStatus: row.moderation_status,
+    moderationReviewedAt: iso(row.moderation_reviewed_at),
+    moderationReviewedBy: row.moderation_reviewed_by,
+    moderationDecisionNote: row.moderation_decision_note,
     state: row.state,
     publishedClipId: row.published_clip_id,
     createdAt: iso(row.created_at),
@@ -362,7 +368,17 @@ export class PostgresViewOnceRepository {
         [sessionId, ownerId],
       );
       const session = locked.rows[0];
-      if (!session || session.state !== "validated") return null;
+      if (!session || session.state !== "validated" ||
+          !session.rights_attested_at || session.rights_attested_by !== ownerId ||
+          session.moderation_status !== "approved" || !session.moderation_reviewed_at ||
+          !session.moderation_reviewed_by) return null;
+
+      const moderator = await client.query(
+        `SELECT 1 FROM private_media.view_once_moderators
+         WHERE user_id = $1 AND active`,
+        [session.moderation_reviewed_by],
+      );
+      if (!moderator.rows[0]) return null;
 
       const status = await client.query(
         `SELECT id, owner_id, state FROM private_media.view_once_statuses
