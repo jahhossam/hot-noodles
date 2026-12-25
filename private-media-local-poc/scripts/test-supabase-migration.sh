@@ -680,6 +680,53 @@ RESET ROLE;
 INSERT INTO private_media.view_once_moderators (user_id, active)
 VALUES ('22222222-2222-4222-8222-222222222222', true);
 
+DO $moderator_provisioning$
+DECLARE
+  v_audit_count integer;
+BEGIN
+  IF NOT private_media.deactivate_view_once_moderator(
+    '22222222-2222-4222-8222-222222222222',
+    'Temporary access suspension test'
+  ) THEN
+    RAISE EXCEPTION 'active moderator was not deactivated';
+  END IF;
+  IF NOT private_media.activate_view_once_moderator(
+    '22222222-2222-4222-8222-222222222222',
+    'Restore access after suspension test'
+  ) THEN
+    RAISE EXCEPTION 'inactive moderator was not reactivated';
+  END IF;
+  SELECT count(*) INTO v_audit_count
+    FROM private_media.view_once_moderator_audit
+   WHERE moderator_id = '22222222-2222-4222-8222-222222222222';
+  IF v_audit_count <> 3 THEN
+    RAISE EXCEPTION 'moderator activation/deactivation audit trail is incomplete';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM private_media.view_once_moderator_audit
+    WHERE moderator_id = '22222222-2222-4222-8222-222222222222'
+      AND (actor_database_role <> session_user OR length(reason) < 5)
+  ) THEN
+    RAISE EXCEPTION 'moderator audit actor or reason is missing';
+  END IF;
+  BEGIN
+    DELETE FROM private_media.view_once_moderators
+    WHERE user_id = '22222222-2222-4222-8222-222222222222';
+    RAISE EXCEPTION 'moderator deletion unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+  BEGIN
+    UPDATE private_media.view_once_moderator_audit
+       SET reason = 'tampered'
+     WHERE moderator_id = '22222222-2222-4222-8222-222222222222';
+    RAISE EXCEPTION 'moderator audit mutation unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+END
+$moderator_provisioning$;
+
 SET ROLE private_media_gateway;
 BEGIN;
 SELECT private_media.record_view_once_moderation_preview(
