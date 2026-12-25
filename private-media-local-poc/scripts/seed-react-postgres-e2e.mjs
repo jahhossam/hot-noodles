@@ -13,6 +13,8 @@ export const TEST_IDS = Object.freeze({
   secondViewerId: "10000000-0000-4000-8000-000000000003",
   statusId: "10000000-0000-4000-8000-000000000004",
   clipId: "10000000-0000-4000-8000-000000000005",
+  moderatorId: "10000000-0000-4000-8000-000000000006",
+  uploadSessionId: "10000000-0000-4000-8000-000000000007",
 });
 
 const media = storageSeed.find(item => item.key === "fixture/view-once/clip-a");
@@ -20,7 +22,9 @@ if (!media) throw new Error("Synthetic View Once media fixture is missing.");
 const sha256 = createHash("sha256").update(media.bytes).digest("hex");
 const storageConfigured = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_STORAGE_SECRET_KEY && process.env.SUPABASE_STORAGE_BUCKET);
 const runKey = (process.env.GITHUB_RUN_ID || "local") + "-" + (process.env.GITHUB_RUN_ATTEMPT || "1");
-const objectKey = storageConfigured ? "ci-react-e2e/" + runKey + "/seed-view-once.bin" : "fixture/view-once/clip-a";
+const objectKey = storageConfigured
+  ? "private/view-once-processed/ci-react-e2e/" + runKey + "/seed-view-once.mp4"
+  : "private/view-once-processed/e2e-fixture/seed-view-once.mp4";
 if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, "PRIVATE_MEDIA_TEST_VIEW_ONCE_OBJECT_KEY=" + objectKey + "\n");
 const storage = storageConfigured ? new SupabaseStorageAdapter({
   supabaseUrl: process.env.SUPABASE_URL,
@@ -31,10 +35,10 @@ if (storage) await storage.uploadFile(objectKey, media.bytes, "application/octet
 const pool = new Pool({ connectionString: databaseUrl, max: 2 });
 
 try {
-  const { ownerId, viewerId, secondViewerId, statusId, clipId } = TEST_IDS;
+  const { ownerId, viewerId, secondViewerId, statusId, clipId, moderatorId, uploadSessionId } = TEST_IDS;
   await pool.query(
     "INSERT INTO auth.users (id) VALUES ($1), ($2), ($3) ON CONFLICT (id) DO NOTHING",
-    [ownerId, viewerId, secondViewerId],
+    [ownerId, viewerId, secondViewerId, moderatorId],
   );
   await pool.query(
     `INSERT INTO private_media.view_once_statuses (id, owner_id, created_at, state)
