@@ -63,7 +63,9 @@ REVOKE ALL ON TABLE private_media.view_once_validation_jobs
   FROM PUBLIC, anon, authenticated, service_role, private_media_gateway,
        private_media_worker, private_media_validator;
 GRANT INSERT ON TABLE private_media.view_once_validation_jobs TO private_media_worker;
-GRANT SELECT, UPDATE ON TABLE private_media.view_once_validation_jobs TO private_media_validator;
+GRANT SELECT ON TABLE private_media.view_once_validation_jobs TO private_media_validator;
+GRANT UPDATE (state, attempts, available_at, lease_token, leased_until, last_error_code, updated_at, completed_at)
+  ON TABLE private_media.view_once_validation_jobs TO private_media_validator;
 
 CREATE POLICY view_once_upload_sessions_validator_select
   ON private_media.view_once_upload_sessions FOR SELECT TO private_media_validator
