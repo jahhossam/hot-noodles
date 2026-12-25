@@ -222,9 +222,10 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         now,
         expiresAt: "2026-12-23T12:30:00.000Z",
       });
+      await viewOnceRepository.attestUploadRights({ sessionId: uploadSessionId, ownerId: viewOnceOwnerId });
       await pool.query(
         `UPDATE private_media.view_once_upload_sessions
-         SET state='validated', uploaded_size=expected_size, actual_sha256=expected_sha256,
+         SET state='processed', uploaded_size=expected_size, actual_sha256=expected_sha256,
              final_object_key=$2, finalized_at=$3, processed_object_key=$4,
              poster_object_key=$5, processed_size=1024, processed_sha256=$6,
              poster_size=4, poster_sha256=$7, processed_duration_ms=7000
@@ -232,13 +233,46 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         [uploadSessionId, "private/view-once/" + viewOnceClipId, now,
           processedKey, posterKey, processedHash, posterHash],
       );
+      const validationJobId = randomUUID();
+      const validationLease = randomUUID();
       await pool.query(
-        `UPDATE private_media.view_once_upload_sessions
-         SET rights_attested_by=owner_id, moderation_status='approved',
-             moderation_reviewed_by=$2
-         WHERE id=$1`,
-        [uploadSessionId, viewOnceModeratorId],
+        `INSERT INTO private_media.view_once_validation_jobs (id, upload_session_id)
+         VALUES ($1, $2)`,
+        [validationJobId, uploadSessionId],
       );
+      const validationClient = await pool.connect();
+      try {
+        await validationClient.query("BEGIN");
+        await validationClient.query('SET LOCAL ROLE "private_media_validator"');
+        await validationClient.query(
+          `UPDATE private_media.view_once_validation_jobs
+           SET state='processing', attempts=1, lease_token=$2,
+               leased_until=statement_timestamp()+interval '90 seconds'
+           WHERE id=$1`,
+          [validationJobId, validationLease],
+        );
+        await validationClient.query(
+          `UPDATE private_media.view_once_upload_sessions
+           SET state='validated', validation_profile='hn-view-once-v1',
+               validation_manifest_sha256=$3, validation_job_id=$2,
+               validation_lease_token=$4
+           WHERE id=$1`,
+          [uploadSessionId, validationJobId, "ab".repeat(32), validationLease],
+        );
+        await validationClient.query(
+          `UPDATE private_media.view_once_validation_jobs
+           SET state='completed', lease_token=NULL, leased_until=NULL,
+               completed_at=statement_timestamp()
+           WHERE id=$1`,
+          [validationJobId],
+        );
+        await validationClient.query("COMMIT");
+      } catch (error) {
+        await validationClient.query("ROLLBACK");
+        throw error;
+      } finally { validationClient.release(); }
+      await viewOnceRepository.recordModerationPreview({ moderatorId: viewOnceModeratorId, sessionId: uploadSessionId });
+      await viewOnceRepository.decideModeration({ moderatorId: viewOnceModeratorId, sessionId: uploadSessionId, decision: "approved" });
       const clip = await viewOnceRepository.publishUploadSession({
         sessionId: uploadSessionId, ownerId: viewOnceOwnerId, now,
       });
