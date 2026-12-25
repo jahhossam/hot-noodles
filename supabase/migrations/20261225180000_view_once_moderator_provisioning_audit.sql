@@ -62,7 +62,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, private_media, auth
 AS $function$
 DECLARE
-  v_changed boolean := false;
+  v_rows bigint := 0;
 BEGIN
   IF session_user NOT IN ('postgres', 'supabase_admin') THEN
     RAISE EXCEPTION 'Moderator provisioning is restricted to database operators'
@@ -81,8 +81,8 @@ BEGIN
   VALUES (p_user_id, true)
   ON CONFLICT (user_id) DO UPDATE SET active = true
   WHERE private_media.view_once_moderators.active = false;
-  GET DIAGNOSTICS v_changed = ROW_COUNT;
-  RETURN v_changed;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RETURN v_rows > 0;
 END
 $function$;
 
@@ -117,6 +117,44 @@ REVOKE ALL ON FUNCTION private_media.activate_view_once_moderator(uuid, text)
   FROM PUBLIC, anon, authenticated, service_role, private_media_gateway,
        private_media_worker, private_media_validator, private_media_cleanup_worker;
 REVOKE ALL ON FUNCTION private_media.deactivate_view_once_moderator(uuid, text)
+  FROM PUBLIC, anon, authenticated, service_role, private_media_gateway,
+       private_media_worker, private_media_validator, private_media_cleanup_worker;
+
+
+CREATE FUNCTION private_media.prevent_view_once_moderator_delete()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $function$
+BEGIN
+  RAISE EXCEPTION 'Moderators must be deactivated, not deleted'
+    USING ERRCODE = '23514';
+END
+$function$;
+
+CREATE TRIGGER view_once_moderator_no_delete
+  BEFORE DELETE ON private_media.view_once_moderators
+  FOR EACH ROW EXECUTE FUNCTION private_media.prevent_view_once_moderator_delete();
+
+CREATE FUNCTION private_media.prevent_view_once_moderator_audit_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $function$
+BEGIN
+  RAISE EXCEPTION 'Moderator audit records are append-only'
+    USING ERRCODE = '23514';
+END
+$function$;
+
+CREATE TRIGGER view_once_moderator_audit_append_only
+  BEFORE UPDATE OR DELETE ON private_media.view_once_moderator_audit
+  FOR EACH ROW EXECUTE FUNCTION private_media.prevent_view_once_moderator_audit_mutation();
+
+REVOKE ALL ON FUNCTION private_media.prevent_view_once_moderator_delete()
+  FROM PUBLIC, anon, authenticated, service_role, private_media_gateway,
+       private_media_worker, private_media_validator, private_media_cleanup_worker;
+REVOKE ALL ON FUNCTION private_media.prevent_view_once_moderator_audit_mutation()
   FROM PUBLIC, anon, authenticated, service_role, private_media_gateway,
        private_media_worker, private_media_validator, private_media_cleanup_worker;
 
