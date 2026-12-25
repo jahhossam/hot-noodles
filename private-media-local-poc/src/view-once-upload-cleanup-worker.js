@@ -13,7 +13,6 @@ function normalizedErrorCode(error) {
 
 export function createViewOnceUploadCleanupWorker({
   queue, storage, workerId, leaseMs = 90_000, heartbeatEveryMs = 25_000,
-  clock = () => new Date(),
 }) {
   if (!queue || !storage || typeof storage.deleteStagingObject !== "function") {
     throw new TypeError("Cleanup queue and lease-scoped Storage adapter are required.");
@@ -26,8 +25,8 @@ export function createViewOnceUploadCleanupWorker({
 
   async function runOnce() {
     const enqueued = typeof queue.enqueueExpired === "function"
-      ? await queue.enqueueExpired({ now: clock().toISOString(), batchSize: 100 }) : 0;
-    const job = await queue.claimNext({ workerId, now: clock().toISOString(), leaseMs });
+      ? await queue.enqueueExpired({ batchSize: 100 }) : 0;
+    const job = await queue.claimNext({ workerId, leaseMs });
     if (!job) return { claimed: false, enqueued };
     if (!UUID.test(job.id || "") || !UUID.test(job.upload_session_id || "") ||
         !UUID.test(job.lease_token || "") || job.bucket_id !== "private-media" ||
@@ -46,7 +45,7 @@ export function createViewOnceUploadCleanupWorker({
         try {
           const renewed = await queue.heartbeat({
             jobId: job.id, leaseToken: job.lease_token,
-            now: clock().toISOString(), leaseMs,
+            leaseMs,
           });
           if (!renewed) leaseLost = true;
         } catch {
@@ -71,7 +70,7 @@ export function createViewOnceUploadCleanupWorker({
       if (heartbeatInFlight) await heartbeatInFlight;
       if (leaseLost) return { claimed: true, completed: false, leaseLost: true };
       const completed = await queue.complete({
-        jobId: job.id, leaseToken: job.lease_token, now: clock().toISOString(),
+        jobId: job.id, leaseToken: job.lease_token,
       });
       return { claimed: true, completed: completed === true, leaseLost: completed !== true, enqueued };
     } catch (error) {
@@ -79,7 +78,7 @@ export function createViewOnceUploadCleanupWorker({
       if (leaseLost) return { claimed: true, completed: false, leaseLost: true };
       const state = await queue.fail({
         jobId: job.id, leaseToken: job.lease_token,
-        now: clock().toISOString(), errorCode: normalizedErrorCode(error),
+        errorCode: normalizedErrorCode(error),
       });
       return { claimed: true, completed: false, retryState: state, errorCode: normalizedErrorCode(error), enqueued };
     } finally {
