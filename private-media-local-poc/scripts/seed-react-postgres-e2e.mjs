@@ -46,27 +46,65 @@ try {
      ON CONFLICT (id) DO NOTHING`,
     [statusId, ownerId],
   );
+  const posterBytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+  const posterSha256 = createHash("sha256").update(posterBytes).digest("hex");
+  const posterKey = "private/view-once-posters/e2e-fixture/seed-view-once.jpg";
+  const publishedAt = new Date(Date.now() - 60_000);
+  const expiresAt = new Date(publishedAt.getTime() + 12 * 60 * 60 * 1000);
   await pool.query(
-    `INSERT INTO private_media.view_once_clips
-      (clip_id, status_id, owner_id, object_key, cover_object_key, duration_ms,
-       byte_size, sha256, content_type, published_at, expires_at, state)
-     VALUES ($1, $2, $3, $6, NULL, 5000,
-       $4, $5, 'application/octet-stream', now() - interval '1 minute',
-       now() + interval '11 hours 59 minutes', 'published')
-     ON CONFLICT (clip_id) DO UPDATE SET
-       status_id = EXCLUDED.status_id,
-       owner_id = EXCLUDED.owner_id,
-       object_key = EXCLUDED.object_key,
-       duration_ms = EXCLUDED.duration_ms,
-       byte_size = EXCLUDED.byte_size,
-       sha256 = EXCLUDED.sha256,
-       content_type = EXCLUDED.content_type,
-       published_at = EXCLUDED.published_at,
-       expires_at = EXCLUDED.expires_at,
-       state = EXCLUDED.state`,
-    [clipId, statusId, ownerId, media.bytes.length, sha256, objectKey],
+    "INSERT INTO private_media.view_once_moderators (user_id, active) VALUES ($1, true)",
+    [moderatorId],
   );
+  await pool.query(
+    `INSERT INTO private_media.view_once_upload_sessions
+      (id, asset_id, owner_id, status_id, expected_size, expected_sha256,
+       duration_ms, content_type, staging_object_key, state, created_at, expires_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,5000,'video/mp4',$7,'created',now()-interval '2 minutes',now()+interval '30 minutes',now())`,
+    [uploadSessionId, clipId, ownerId, statusId, media.bytes.length, sha256,
+      "staging/view-once/" + uploadSessionId],
+  );
+  await pool.query(
+    `UPDATE private_media.view_once_upload_sessions
+     SET state='validated', uploaded_size=expected_size, actual_sha256=expected_sha256,
+         final_object_key=$2, finalized_at=$3, processed_object_key=$4,
+         poster_object_key=$5, processed_size=expected_size, processed_sha256=expected_sha256,
+         poster_size=4, poster_sha256=$6, processed_duration_ms=5000
+     WHERE id=$1`,
+    [uploadSessionId, "private/view-once/" + clipId, publishedAt.toISOString(),
+      objectKey, posterKey, posterSha256],
+  );
+  await pool.query(
+    `UPDATE private_media.view_once_upload_sessions
+     SET rights_attested_by=owner_id, moderation_status='approved', moderation_reviewed_by=$2
+     WHERE id=$1`,
+    [uploadSessionId, moderatorId],
+  );
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO private_media.view_once_clips
+        (clip_id, status_id, owner_id, object_key, cover_object_key, duration_ms,
+         byte_size, sha256, content_type, published_at, expires_at, state)
+       VALUES ($1,$2,$3,$6,$7,5000,$4,$5,'video/mp4',$8,$9,'published')`,
+      [clipId, statusId, ownerId, media.bytes.length, sha256, objectKey, posterKey,
+        publishedAt.toISOString(), expiresAt.toISOString()],
+    );
+    await client.query(
+      `UPDATE private_media.view_once_upload_sessions
+       SET state='published', published_clip_id=asset_id, published_at=$2
+       WHERE id=$1`,
+      [uploadSessionId, publishedAt.toISOString()],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
   process.stdout.write("Seeded synthetic React/PostgreSQL View Once fixture.\n");
+
 } finally {
   await pool.end();
 }
