@@ -98,3 +98,29 @@ These components are not yet wired into the local HTTP routes or production gate
 The existing `media-finalize` Edge Function only accepts image MIME types and registers them in `public.media_objects`. The local Creator Library fixture, by contrast, represents video assets with duration, title, description, publication state and thumbnail object key. The available repository does not yet include the original DDL for the canonical `public.media_objects` and `public.posts` tables, nor does it show a production Creator Library video-ingest lifecycle.
 
 Therefore the new grants and audit use an opaque `asset_id` and intentionally do not create a competing media catalogue or pretend that an image-registration row is already a complete Creator Library video record. Before the catalogue adapter is implemented, the canonical video schema and storage lifecycle must be inspected or recovered from the authoritative database migrations. This is a deliberate compatibility and data-integrity gate, not a reason to invent a parallel asset table.
+
+
+## Read-only inspection of the connected Hot-noodles Supabase project
+
+Inspected the connected Hot-noodles project directly on 2026-12-25 using read-only schema queries. No SQL writes, migrations, bucket changes or policy changes were performed.
+
+### Confirmed canonical schema
+
+- `public.media_objects` has: `id`, `owner_id`, `storage_provider`, `storage_account_ref`, `storage_project_ref`, `bucket_name`, `object_key`, `mime_type`, `size_bytes`, `checksum_sha256`, `status`, `created_at`, and `storage_connection_id`.
+- Its live status constraint allows `uploading`, `ready`, `moving`, `missing`, and `deleted`. It has a unique constraint on storage provider/project/bucket/object key.
+- `public.posts` has a required `room_id`, owner, media reference, caption, visibility, boost fields, status and publication timestamps. Its foreign key points to `public.rooms`; its insert/update policies also require a room owned by the actor.
+- The existing media finalizer accepts image MIME types only. It validates image signatures and registers image rows in `media_objects`; it is not a Creator Library video-ingest endpoint.
+- The current `media_objects` policies bind direct Supabase uploads/registration to the existing `private-media` bucket and the user's own object-key prefix (or an active external storage connection).
+- The current Storage buckets are `private-media` (non-public) and `profile-avatars` (public). The `private-media` bucket has Storage read policies for owners and for eligible published/unlocked post media. It is therefore not an appropriate default quarantine/output bucket for a separate member-only Creator Library video pipeline without a separately designed access boundary.
+
+### Integration decision
+
+Do not model Creator Library videos as `public.posts`: that table is coupled to `rooms`, which is outside the approved individual-account product model. Do not point Creator Library playback at the existing `private-media` bucket and assume bucket privacy alone is sufficient; its Storage policies include post-viewer access paths.
+
+The existing `media_objects` table is generic enough to hold media-location metadata, but its current finalization, status lifecycle, RLS and Storage path rules are built around the existing image/post flow. The live schema does not contain Creator Library fields such as title, description, duration, thumbnail reference, moderation state or member-publication state.
+
+The safe next design step is a dedicated Creator Library video-ingest and storage boundary, with a deliberate relationship to canonical media metadata only after its lifecycle and cleanup semantics are specified. Keep catalogue metadata, processing state, moderation state and membership publication rules separate from the existing post/room model. Do not create or apply that schema until the mapping and ownership/cleanup contract are reviewed.
+
+### Hosted-state boundary
+
+The new `private_media` migrations in this Git branch have not been applied to the connected hosted project. This read-only inspection does not change that status.
