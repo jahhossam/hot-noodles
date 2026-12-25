@@ -56,7 +56,8 @@ for migration_file in \
   supabase/migrations/20261225140000_view_once_publication_approval_gate.sql \
   supabase/migrations/20261225150000_view_once_moderator_review_functions.sql \
   supabase/migrations/20261225160000_view_once_technical_validation.sql \
-  supabase/migrations/20261225170000_view_once_moderation_decision_guard.sql
+  supabase/migrations/20261225170000_view_once_moderation_decision_guard.sql \
+  supabase/migrations/20261225180000_view_once_moderator_provisioning_audit.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
@@ -211,6 +212,25 @@ BEGIN
      OR has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'DELETE')
      OR has_table_privilege('private_media_gateway', 'private_media.view_once_upload_sessions', 'TRUNCATE') THEN
     RAISE EXCEPTION 'gateway upload-session column privileges exceed the lifecycle and attestation contract';
+  END IF;
+
+  IF has_table_privilege('authenticated', 'private_media.view_once_moderators', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.view_once_moderators', 'SELECT')
+     OR has_table_privilege('private_media_gateway', 'private_media.view_once_moderators', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.view_once_moderator_audit', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.view_once_moderator_audit', 'SELECT')
+     OR has_table_privilege('private_media_gateway', 'private_media.view_once_moderator_audit', 'SELECT')
+     OR has_function_privilege('authenticated', 'private_media.activate_view_once_moderator(uuid,text)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'private_media.activate_view_once_moderator(uuid,text)', 'EXECUTE')
+     OR has_function_privilege('private_media_gateway', 'private_media.activate_view_once_moderator(uuid,text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'private_media.deactivate_view_once_moderator(uuid,text)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'private_media.deactivate_view_once_moderator(uuid,text)', 'EXECUTE')
+     OR has_function_privilege('private_media_gateway', 'private_media.deactivate_view_once_moderator(uuid,text)', 'EXECUTE')
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='view_once_moderator_audit_after_insert' AND NOT tgisinternal)
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='view_once_moderator_audit_after_update' AND NOT tgisinternal)
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='view_once_moderator_no_delete' AND NOT tgisinternal)
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='view_once_moderator_audit_append_only' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION 'moderator provisioning is not operator-only or its audit controls are incomplete';
   END IF;
 
   IF NOT has_table_privilege('private_media_gateway', 'private_media.view_once_processing_jobs', 'INSERT')
