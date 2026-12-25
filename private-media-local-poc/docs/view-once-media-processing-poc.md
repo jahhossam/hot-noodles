@@ -40,7 +40,7 @@ The RLS migration and tests are in draft PR #25. The hosted Hot-noodles Supabase
 ## Remaining upload and processing requirements
 
 - Verify TUS behavior against a disposable hosted Supabase Storage project, including real owner JWTs, network interruption, cancellation mid-upload, and final object metadata.
-- Complete the isolated worker runtime and its own Storage role/policies separately from the browser upload role.
+- Provision and validate the isolated worker's database membership and exact-object Storage role/policies against a disposable Supabase project before any hosted deployment.
 - Keep originals in private quarantine and serve only a verified rendition through the authenticated same-origin media gateway. Never expose service credentials, signed URLs, or direct bucket paths to the client.
 - Automated probing/scanning cannot decide copyright ownership, consent, legality, or all harmful-content categories. Those require separate policy and review workflows.
 
@@ -53,6 +53,24 @@ node --test test/view-once-media-processing.test.js
 ```
 
 The fixtures are synthetic. Outputs remain local test artifacts and must not be uploaded to production Storage or committed.
+
+## Isolated processing worker — code implemented, not deployed
+
+The feature branch now includes an executable worker runner, in addition to the previously tested processing components:
+
+- Start command: `npm run view-once:processing-worker`.
+- Runner: `scripts/run-view-once-processing-worker.mjs`.
+- It uses a dedicated PostgreSQL login URL (`VIEW_ONCE_PROCESSING_DATABASE_URL`) and assumes only the `private_media_worker` role inside each repository transaction. The login must be explicitly granted membership in that role; do not use a database owner, service-role credential, or broad application login.
+- It polls the durable processing queue, claims one job with a lease, heartbeats while processing, and stops after the current job on SIGINT/SIGTERM.
+- It downloads the exact finalized quarantine object through the short-lived, exact-object Storage token issuer; verifies source byte count and SHA-256; invokes FFprobe/FFmpeg; fully decodes the output; verifies the poster; uploads deterministic rendition/poster keys with create-only and hash-reconciled retries; then atomically marks the session `processed` and the queue job complete under the current lease fence.
+- Worker logs contain normalized error codes and job/session UUIDs only; raw FFmpeg or storage error text and credentials are not logged.
+- Required environment: `VIEW_ONCE_PROCESSING_DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_STORAGE_BUCKET`, `SUPABASE_STORAGE_WORKER_SUBJECT`, and exactly one of `SUPABASE_STORAGE_WORKER_SIGNING_JWK` (preferred ES256 P-256 private JWK) or `SUPABASE_LEGACY_JWT_SECRET` (legacy HS256 only). Also configure distinct `VIEW_ONCE_QUARANTINE_PREFIX`, `VIEW_ONCE_RENDITION_PREFIX`, and `VIEW_ONCE_POSTER_PREFIX`. Optional controls are `VIEW_ONCE_PROCESSING_WORKER_ID` and `VIEW_ONCE_PROCESSING_POLL_MS`.
+- FFmpeg and FFprobe must be installed and pinned to patched builds. The runner checks that both executables are present before connecting.
+- Run this process in a separate, non-root container/VM with explicit CPU, memory, disk, process-count and wall-clock limits, no inbound public listener, restricted outbound network access, and an ephemeral encrypted work volume. The Node timeout and file-size limits are defense-in-depth, not an OS sandbox.
+
+This worker performs technical media processing only. It does not inspect consent, copyright ownership, legality, or all harmful-content categories. It does not mark a session `validated`, set a moderator decision, or publish a clip. The publication approval gate remains closed.
+
+The worker code and command have not been run against the hosted Hot-noodles Supabase project. No worker login, role membership, Storage policies, signing key, or production runtime has been provisioned.
 
 ## Abandoned-upload cleanup — implementation status
 
@@ -90,6 +108,6 @@ The durable upload session now records two independent requirements before a Vie
 
 Database triggers reject direct clip insertion and session publication unless the session is validated, the owner attestation exists, and an active moderator has approved it. A deferred transaction-commit trigger requires the clip and its upload session to become published atomically. Published rendition metadata cannot be rewritten; only the owner-removal transition is permitted. The gateway repository repeats the gate before publication; the database triggers remain the independent enforcement layer. The moderator allowlist is inaccessible to application roles.
 
-This is intentionally fail-closed. The owner attestation UI, moderator queue/review UI, moderator provisioning process, and complete processing/validation worker are not yet implemented. No View Once upload can be published through the current user-facing flow; the existing route continues to reject direct owner validation. Those are the next implementation steps, not implicit approvals.
+This is intentionally fail-closed. The isolated technical-processing worker is now implemented in code, but its runtime and Storage role have not been provisioned or run against hosted Supabase. The owner attestation UI, moderator queue/review UI, moderator provisioning process, and a separate trusted validation/approval workflow remain unimplemented. Processing only moves a session to `processed`; it cannot set `validated`, approve moderation, or publish. No View Once upload can be published through the current user-facing flow; the existing route continues to reject direct owner validation.
 
 The migrations, worker, client recovery logic, approval-gate schema, and tests are committed to the feature branch only. They have not been applied to hosted Supabase, and the worker has not been provisioned or started there.
