@@ -1996,6 +1996,35 @@ async function handle(request, response) {
     }
 
     if (request.method === "GET") {
+      if (url.pathname === "/api/moderation/view-once/queue") {
+        if (typeof viewOnceRepository.listModerationQueue !== "function") {
+          throw new HttpError(503, "Moderator review is unavailable in this storage mode.");
+        }
+        const rawLimit = url.searchParams.get("limit");
+        const limit = rawLimit === null ? 30 : Number(rawLimit);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+          throw new HttpError(400, "Queue limit must be a whole number from 1 to 100.");
+        }
+        try {
+          const items = await viewOnceRepository.listModerationQueue({
+            moderatorId: resolveActor(request), limit,
+          });
+          return sendJson(response, 200, {
+            items: items.map(item => ({
+              sessionId: item.sessionId,
+              assetId: item.assetId,
+              submittedAt: item.submittedAt,
+              durationMs: item.durationMs,
+              processedSize: item.processedSize,
+              posterSize: item.posterSize,
+            })),
+          }, { "Cache-Control": "private, no-store, max-age=0" });
+        } catch (error) {
+          if (error?.code === "42501") throw new HttpError(403, "Active moderator access is required.");
+          throw error;
+        }
+      }
+
       const assetStatusId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)$/);
       if (assetStatusId) {
         const asset = await getOwnedAsset(request, assetStatusId);
