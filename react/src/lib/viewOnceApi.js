@@ -81,9 +81,13 @@ async function uploadTus(upload, file, onProgress, signal) {
     throw new Error('The selected video exceeds the current upload safety ceiling.')
   }
 
-  const resumeKey = 'hn:view-once:tus:' + upload.sessionId
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.user?.id || !session?.access_token) throw new Error('Your session has expired. Sign in again.')
+  // TUS Location is a bearer capability. Keep it tab-scoped and owner-scoped,
+  // never in origin-wide localStorage shared across signed-in accounts.
+  const resumeKey = 'hn:view-once:tus:' + session.user.id + ':' + upload.sessionId
   let uploadUrl = null
-  try { uploadUrl = window.localStorage.getItem(resumeKey) } catch {}
+  try { uploadUrl = window.sessionStorage.getItem(resumeKey) } catch {}
   if (uploadUrl) {
     try {
       uploadUrl = validateTusLocation(uploadUrl, upload.tusEndpoint)
@@ -92,12 +96,12 @@ async function uploadTus(upload, file, onProgress, signal) {
       onProgress?.(offset, file.size)
     } catch {
       uploadUrl = null
-      try { window.localStorage.removeItem(resumeKey) } catch {}
+      try { window.sessionStorage.removeItem(resumeKey) } catch {}
     }
   }
   if (!uploadUrl) {
     uploadUrl = await createTusUpload(upload, file, signal)
-    try { window.localStorage.setItem(resumeKey, uploadUrl) } catch {}
+    try { window.sessionStorage.setItem(resumeKey, uploadUrl) } catch {}
   }
 
   let offset = await readTusOffset(uploadUrl, signal, file.size)
@@ -221,11 +225,16 @@ export const viewOnceApi = {
   uploadBytes,
   completeUpload: sessionId => request('/api/uploads/' + encodeURIComponent(sessionId) + '/complete', { method: 'POST' }),
   clearTusResume: sessionId => {
-    try { window.localStorage.removeItem('hn:view-once:tus:' + sessionId) } catch {}
+    try {
+      for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
+        const key = window.sessionStorage.key(index)
+        if (key?.startsWith('hn:view-once:tus:') && key.endsWith(':' + sessionId)) window.sessionStorage.removeItem(key)
+      }
+    } catch {}
   },
   cancelUpload: async sessionId => {
     const result = await request('/api/uploads/' + encodeURIComponent(sessionId), { method: 'DELETE' })
-    try { window.localStorage.removeItem('hn:view-once:tus:' + sessionId) } catch {}
+    viewOnceApi.clearTusResume(sessionId)
     return result
   },
   uploadCover,
