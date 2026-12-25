@@ -220,7 +220,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         contentType: "video/mp4",
         stagingObjectKey: "staging/view-once/" + uploadSessionId,
         now,
-        expiresAt: "2026-12-23T12:30:00.000Z",
+        expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
       });
       await viewOnceRepository.attestUploadRights({ sessionId: uploadSessionId, ownerId: viewOnceOwnerId });
       await pool.query(
