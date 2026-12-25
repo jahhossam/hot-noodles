@@ -265,6 +265,9 @@ BEGIN
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_trigger
+    WHERE tgname = 'view_once_upload_approval_insert_guard' AND NOT tgisinternal
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_trigger
     WHERE tgname = 'view_once_upload_approval_guard' AND NOT tgisinternal
   ) OR NOT EXISTS (
     SELECT 1 FROM pg_trigger
