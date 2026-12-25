@@ -178,3 +178,47 @@ CREATE TRIGGER view_once_upload_approval_guard
 CREATE TRIGGER view_once_clip_approval_guard
   BEFORE INSERT OR UPDATE ON private_media.view_once_clips
   FOR EACH ROW EXECUTE FUNCTION private_media.enforce_view_once_upload_approval();
+CREATE FUNCTION private_media.verify_view_once_clip_publication()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, private_media
+AS $function$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM private_media.view_once_upload_sessions s
+    JOIN private_media.view_once_moderators m
+      ON m.user_id = s.moderation_reviewed_by AND m.active
+    WHERE s.asset_id = NEW.clip_id
+      AND s.owner_id = NEW.owner_id
+      AND s.status_id = NEW.status_id
+      AND s.state = 'published'
+      AND s.published_clip_id = NEW.clip_id
+      AND s.rights_attested_at IS NOT NULL
+      AND s.rights_attested_by = s.owner_id
+      AND s.moderation_status = 'approved'
+      AND s.moderation_reviewed_at IS NOT NULL
+      AND s.processed_object_key = NEW.object_key
+      AND s.poster_object_key IS NOT DISTINCT FROM NEW.cover_object_key
+      AND s.processed_duration_ms = NEW.duration_ms
+      AND s.processed_size = NEW.byte_size
+      AND s.processed_sha256 = NEW.sha256
+      AND NEW.content_type = 'video/mp4'
+  ) THEN
+    RAISE EXCEPTION 'Published View Once clip must commit with its approved upload session'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NULL;
+END
+$function$;
+
+REVOKE ALL ON FUNCTION private_media.verify_view_once_clip_publication()
+  FROM PUBLIC, anon, authenticated, service_role, private_media_gateway,
+       private_media_worker, private_media_cleanup_worker;
+
+CREATE CONSTRAINT TRIGGER view_once_clip_session_commit_guard
+  AFTER INSERT ON private_media.view_once_clips
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION private_media.verify_view_once_clip_publication();
+
