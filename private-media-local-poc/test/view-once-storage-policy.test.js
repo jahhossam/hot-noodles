@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const sql = await readFile(new URL("../sql/view_once_storage_worker.sql", import.meta.url), "utf8");
+const compactSql = sql.replace(/\s+/g, " ");
 
 test("Storage worker role is non-login, does not inherit anon privileges, and never bypasses RLS", () => {
   assert.match(sql, /ALTER ROLE private_media_storage_worker NOLOGIN NOINHERIT NOBYPASSRLS/i);
@@ -16,11 +17,11 @@ test("worker has only object SELECT and INSERT table grants", () => {
 });
 
 test("exact-object SELECT and INSERT policies are operation-aware", () => {
-  assert.match(sql, /storage[.]allow_any_operation[(]ARRAY[[]'storage[.]object[.]get_authenticated',\s*'storage[.]object[.]get_authenticated_info'[]][)]/i);
-  assert.match(sql, /storage[.]allow_only_operation[(]'storage[.]object[.]upload'[)]/i);
-  assert.match(sql, /auth[.]jwt[(][)]\s*->>\s*'storage_bucket'/i);
-  assert.match(sql, /auth[.]jwt[(][)]\s*->>\s*'storage_object_key'/i);
-  assert.match(sql, /auth[.]jwt[(][)]\s*->>\s*'storage_operation'/i);
+  assert.match(compactSql, /storage[.]allow_any_operation[(]ARRAY[[]'storage[.]object[.]get_authenticated',[ ]*'storage[.]object[.]get_authenticated_info'[]][)]/i);
+  assert.match(compactSql, /storage[.]allow_only_operation[(]'storage[.]object[.]upload'[)]/i);
+  assert.match(compactSql, /auth[.]jwt[(][)][ ]*->>[ ]*'storage_bucket'/i);
+  assert.match(compactSql, /auth[.]jwt[(][)][ ]*->>[ ]*'storage_object_key'/i);
+  assert.match(compactSql, /auth[.]jwt[(][)][ ]*->>[ ]*'storage_operation'/i);
 });
 
 test("restrictive guards prevent existing permissive PUBLIC policies from widening worker access", () => {
