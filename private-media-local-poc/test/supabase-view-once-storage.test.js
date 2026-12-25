@@ -152,7 +152,7 @@ test("cleanup adapter sends a lease-bound DELETE for one exact staging object", 
   const requests = [];
   const storage = createSupabaseViewOnceStorage({
     ...config(async claims => { issued.push(claims); return jwt; }),
-    fetchImpl: async (url, options) => { requests.push({url,options}); return new Response("",{status:204}); },
+    fetchImpl: async (url, options) => { requests.push({url,options}); return new Response(null,{status:204}); },
   });
   const result = await storage.deleteStagingObject(key,{cleanupJobId:jobId,leaseToken});
   assert.deepEqual(result,{deleted:true,alreadyAbsent:false});
