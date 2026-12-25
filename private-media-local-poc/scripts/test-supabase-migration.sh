@@ -192,9 +192,10 @@ BEGIN
           'view_once_cleanup_insert_scope_guard',
           'view_once_cleanup_update_scope_guard',
           'view_once_cleanup_delete_exact_object',
+          'view_once_cleanup_delete_scope_guard',
           'view_once_authenticated_tus_delete_guard',
           'view_once_authenticated_tus_select_guard'
-        )) <> 7 THEN
+        )) <> 8 THEN
     RAISE EXCEPTION 'cleanup Storage operation guards are incomplete';
   END IF;
   IF NOT pg_has_role('authenticator', 'private_media_cleanup_storage_worker', 'MEMBER') THEN
