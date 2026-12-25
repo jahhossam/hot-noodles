@@ -63,7 +63,6 @@ REVOKE ALL ON TABLE private_media.view_once_upload_cleanup_jobs
 -- The cleanup worker cannot directly read or mutate queue rows.
 
 CREATE OR REPLACE FUNCTION private_media.enqueue_expired_view_once_upload_cleanup(
-  p_now timestamptz,
   p_batch_size integer
 ) RETURNS integer
 LANGUAGE plpgsql
@@ -73,22 +72,23 @@ AS $function$
 DECLARE
   v_session record;
   v_count integer := 0;
+  v_now timestamptz := statement_timestamp();
 BEGIN
-  IF p_now IS NULL OR p_batch_size IS NULL OR p_batch_size < 1 OR p_batch_size > 500 THEN
+  IF p_batch_size IS NULL OR p_batch_size < 1 OR p_batch_size > 500 THEN
     RAISE EXCEPTION 'invalid_cleanup_batch';
   END IF;
 
   FOR v_session IN
     SELECT s.id, s.staging_object_key, s.cover_staging_object_key
     FROM private_media.view_once_upload_sessions AS s
-    WHERE s.expires_at <= p_now
+    WHERE s.expires_at <= v_now
       AND s.state IN ('created', 'receiving', 'uploaded')
     ORDER BY s.expires_at, s.id
     LIMIT p_batch_size
     FOR UPDATE SKIP LOCKED
   LOOP
     UPDATE private_media.view_once_upload_sessions
-    SET state = 'expired', updated_at = p_now
+    SET state = 'expired', updated_at = v_now
     WHERE id = v_session.id
       AND state IN ('created', 'receiving', 'uploaded');
 
@@ -98,7 +98,7 @@ BEGIN
          state, attempts, available_at, created_at, updated_at)
       VALUES
         (v_session.id, 'private-media', v_session.staging_object_key,
-         v_session.cover_staging_object_key, 'queued', 0, p_now, p_now, p_now)
+         v_session.cover_staging_object_key, 'queued', 0, v_now, v_now, v_now)
       ON CONFLICT (upload_session_id) DO NOTHING;
       v_count := v_count + 1;
     END IF;
@@ -108,7 +108,6 @@ END
 $function$;
 
 CREATE OR REPLACE FUNCTION private_media.claim_view_once_upload_cleanup(
-  p_now timestamptz,
   p_lease_ms integer
 ) RETURNS TABLE (
   id uuid,
@@ -128,22 +127,23 @@ AS $function$
 DECLARE
   v_job_id uuid;
   v_token uuid;
+  v_now timestamptz := statement_timestamp();
 BEGIN
-  IF p_now IS NULL OR p_lease_ms IS NULL OR p_lease_ms < 15000 OR p_lease_ms > 600000 THEN
+  IF p_lease_ms IS NULL OR p_lease_ms < 15000 OR p_lease_ms > 600000 THEN
     RAISE EXCEPTION 'invalid_cleanup_lease';
   END IF;
 
   UPDATE private_media.view_once_upload_cleanup_jobs AS j
   SET state = 'dead', lease_token = NULL, leased_until = NULL,
-      last_error_code = COALESCE(j.last_error_code, 'lease_exhausted'), updated_at = p_now
-  WHERE j.state = 'processing' AND j.leased_until <= p_now
+      last_error_code = COALESCE(j.last_error_code, 'lease_exhausted'), updated_at = v_now
+  WHERE j.state = 'processing' AND j.leased_until <= v_now
     AND j.attempts >= j.max_attempts;
 
   SELECT j.id INTO v_job_id
   FROM private_media.view_once_upload_cleanup_jobs AS j
   WHERE j.attempts < j.max_attempts
-    AND ((j.state = 'queued' AND j.available_at <= p_now)
-      OR (j.state = 'processing' AND j.leased_until <= p_now))
+    AND ((j.state = 'queued' AND j.available_at <= v_now)
+      OR (j.state = 'processing' AND j.leased_until <= v_now))
   ORDER BY j.available_at, j.created_at
   LIMIT 1
   FOR UPDATE SKIP LOCKED;
@@ -157,8 +157,8 @@ BEGIN
   UPDATE private_media.view_once_upload_cleanup_jobs AS j
   SET state = 'processing', attempts = j.attempts + 1,
       lease_token = v_token,
-      leased_until = p_now + (p_lease_ms * interval '1 millisecond'),
-      heartbeat_at = p_now, updated_at = p_now
+      leased_until = v_now + (p_lease_ms * interval '1 millisecond'),
+      heartbeat_at = v_now, updated_at = v_now
   WHERE j.id = v_job_id
   RETURNING j.id, j.upload_session_id, j.bucket_id, j.staging_object_key,
             j.cover_staging_object_key, j.lease_token, j.leased_until,
@@ -169,7 +169,6 @@ $function$;
 CREATE OR REPLACE FUNCTION private_media.heartbeat_view_once_upload_cleanup(
   p_job_id uuid,
   p_lease_token uuid,
-  p_now timestamptz,
   p_lease_ms integer
 ) RETURNS timestamptz
 LANGUAGE plpgsql
@@ -178,16 +177,17 @@ SET search_path = pg_catalog, private_media
 AS $function$
 DECLARE
   v_until timestamptz;
+  v_now timestamptz := statement_timestamp();
 BEGIN
-  IF p_now IS NULL OR p_lease_ms IS NULL OR p_lease_ms < 15000 OR p_lease_ms > 600000 THEN
+  IF p_lease_ms IS NULL OR p_lease_ms < 15000 OR p_lease_ms > 600000 THEN
     RAISE EXCEPTION 'invalid_cleanup_lease';
   END IF;
   UPDATE private_media.view_once_upload_cleanup_jobs
-  SET heartbeat_at = p_now,
-      leased_until = p_now + (p_lease_ms * interval '1 millisecond'),
-      updated_at = p_now
+  SET heartbeat_at = v_now,
+      leased_until = v_now + (p_lease_ms * interval '1 millisecond'),
+      updated_at = v_now
   WHERE id = p_job_id AND state = 'processing'
-    AND lease_token = p_lease_token AND leased_until > p_now
+    AND lease_token = p_lease_token AND leased_until > v_now
   RETURNING leased_until INTO v_until;
   RETURN v_until;
 END
@@ -195,20 +195,20 @@ $function$;
 
 CREATE OR REPLACE FUNCTION private_media.complete_view_once_upload_cleanup(
   p_job_id uuid,
-  p_lease_token uuid,
-  p_now timestamptz
+  p_lease_token uuid
 ) RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, private_media
 AS $function$
+DECLARE
+  v_now timestamptz := statement_timestamp();
 BEGIN
-  IF p_now IS NULL THEN RAISE EXCEPTION 'invalid_cleanup_timestamp'; END IF;
   UPDATE private_media.view_once_upload_cleanup_jobs
   SET state = 'completed', lease_token = NULL, leased_until = NULL,
-      completed_at = p_now, updated_at = p_now
+      completed_at = v_now, updated_at = v_now
   WHERE id = p_job_id AND state = 'processing'
-    AND lease_token = p_lease_token AND leased_until > p_now;
+    AND lease_token = p_lease_token AND leased_until > v_now;
   RETURN FOUND;
 END
 $function$;
@@ -216,7 +216,6 @@ $function$;
 CREATE OR REPLACE FUNCTION private_media.fail_view_once_upload_cleanup(
   p_job_id uuid,
   p_lease_token uuid,
-  p_now timestamptz,
   p_error_code text
 ) RETURNS text
 LANGUAGE plpgsql
@@ -225,32 +224,33 @@ SET search_path = pg_catalog, private_media
 AS $function$
 DECLARE
   v_state text;
+  v_now timestamptz := statement_timestamp();
 BEGIN
-  IF p_now IS NULL OR p_error_code IS NULL OR p_error_code !~ '^[a-z0-9_]{1,64}$' THEN
+  IF p_error_code IS NULL OR p_error_code !~ '^[a-z0-9_]{1,64}$' THEN
     RAISE EXCEPTION 'invalid_cleanup_failure';
   END IF;
   UPDATE private_media.view_once_upload_cleanup_jobs
   SET state = CASE WHEN attempts >= max_attempts OR left(p_error_code, 10) = 'permanent_' THEN 'dead' ELSE 'queued' END,
       available_at = CASE WHEN attempts >= max_attempts OR left(p_error_code, 10) = 'permanent_' THEN available_at
-        ELSE p_now + LEAST(300, pg_catalog.power(2, GREATEST(attempts - 1, 0))) * interval '1 second' END,
+        ELSE v_now + LEAST(300, pg_catalog.power(2, GREATEST(attempts - 1, 0))) * interval '1 second' END,
       lease_token = NULL, leased_until = NULL,
-      last_error_code = p_error_code, updated_at = p_now
+      last_error_code = p_error_code, updated_at = v_now
   WHERE id = p_job_id AND state = 'processing'
-    AND lease_token = p_lease_token AND leased_until > p_now
+    AND lease_token = p_lease_token AND leased_until > v_now
   RETURNING state INTO v_state;
   RETURN v_state;
 END
 $function$;
 
-REVOKE ALL ON FUNCTION private_media.enqueue_expired_view_once_upload_cleanup(timestamptz, integer)
+REVOKE ALL ON FUNCTION private_media.enqueue_expired_view_once_upload_cleanup(integer)
   FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_media_worker;
-REVOKE ALL ON FUNCTION private_media.claim_view_once_upload_cleanup(timestamptz, integer)
+REVOKE ALL ON FUNCTION private_media.claim_view_once_upload_cleanup(integer)
   FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_media_worker;
-REVOKE ALL ON FUNCTION private_media.heartbeat_view_once_upload_cleanup(uuid, uuid, timestamptz, integer)
+REVOKE ALL ON FUNCTION private_media.heartbeat_view_once_upload_cleanup(uuid, uuid, integer)
   FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_media_worker;
-REVOKE ALL ON FUNCTION private_media.complete_view_once_upload_cleanup(uuid, uuid, timestamptz)
+REVOKE ALL ON FUNCTION private_media.complete_view_once_upload_cleanup(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_media_worker;
-REVOKE ALL ON FUNCTION private_media.fail_view_once_upload_cleanup(uuid, uuid, timestamptz, text)
+REVOKE ALL ON FUNCTION private_media.fail_view_once_upload_cleanup(uuid, uuid, text)
   FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_media_worker;
 
 GRANT EXECUTE ON FUNCTION private_media.enqueue_expired_view_once_upload_cleanup(timestamptz, integer)
