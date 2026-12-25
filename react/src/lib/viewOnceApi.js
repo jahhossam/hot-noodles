@@ -36,7 +36,7 @@ function validateTusLocation(location, endpoint) {
   const base = new URL(endpoint)
   const target = new URL(location, base)
   if (target.origin !== base.origin || !target.pathname.startsWith(base.pathname + '/')) {
-    throw new Error('Supabase returned an unsafe resumable upload location.')
+    throw Object.assign(new Error('Supabase returned an unsafe resumable upload location.'), { code: 'tus_location_invalid' })
   }
   return target.toString()
 }
@@ -63,13 +63,18 @@ async function createTusUpload(upload, file, signal) {
 
 async function readTusOffset(uploadUrl, signal, expectedLength) {
   const response = await storageRequest(uploadUrl, 'HEAD', undefined, {}, signal)
-  if (!response.ok) throw new Error('The resumable upload session is no longer available (' + response.status + ').')
+  if (!response.ok) {
+    const error = new Error('The resumable upload session is no longer available (' + response.status + ').')
+    error.code = 'tus_upload_unavailable'
+    error.status = response.status
+    throw error
+  }
   const uploadLength = Number(response.headers.get('Upload-Length'))
   if (Number.isSafeInteger(expectedLength) && Number.isSafeInteger(uploadLength) && uploadLength !== expectedLength) {
-    throw new Error('The saved resumable upload belongs to a different file.')
+    throw Object.assign(new Error('The saved resumable upload belongs to a different file.'), { code: 'tus_upload_file_mismatch' })
   }
   const offset = Number(response.headers.get('Upload-Offset'))
-  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Supabase returned an invalid upload offset.')
+  if (!Number.isSafeInteger(offset) || offset < 0) throw Object.assign(new Error('Supabase returned an invalid upload offset.'), { code: 'tus_offset_invalid' })
   return offset
 }
 
@@ -92,9 +97,16 @@ async function uploadTus(upload, file, onProgress, signal) {
     try {
       uploadUrl = validateTusLocation(uploadUrl, upload.tusEndpoint)
       const offset = await readTusOffset(uploadUrl, signal, file.size)
-      if (offset > file.size) throw new Error('The saved upload belongs to a different file.')
+      if (offset > file.size) throw Object.assign(new Error('The saved upload belongs to a different file.'), { code: 'tus_offset_out_of_range' })
       onProgress?.(offset, file.size)
-    } catch {
+    } catch (error) {
+      const discardSavedUpload = error?.status === 404 || error?.status === 410 || [
+        'tus_location_invalid',
+        'tus_upload_file_mismatch',
+        'tus_offset_invalid',
+        'tus_offset_out_of_range',
+      ].includes(error?.code)
+      if (!discardSavedUpload) throw error
       uploadUrl = null
       try { window.sessionStorage.removeItem(resumeKey) } catch {}
     }
