@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { processViewOnce } from "../scripts/process-view-once-fixture.mjs";
+import { validateViewOnceRendition } from "../scripts/validate-view-once-rendition.mjs";
 
 const fixtureDirectory = path.resolve(".generated-media-fixtures");
 
@@ -20,6 +21,14 @@ test("View Once processing probes, transcodes, decodes and creates a verified po
     assert.ok(result.poster.bytes > 0);
     assert.match(result.poster.sha256, /^[a-f0-9]{64}$/);
     assert.equal(result.moderation, "not_performed");
+    const independent = await validateViewOnceRendition(result.output.path, result.poster.path);
+    assert.equal(independent.profile, "hn-view-once-v1");
+    assert.equal(independent.videoCodec, "h264");
+    assert.equal(independent.pixelFormat, "yuv420p");
+    assert.equal(independent.posterCodec, "mjpeg");
+    assert.equal(independent.durationMs, Math.round(result.output.duration * 1000));
+    assert.equal(independent.fullDecodePassed, true);
+    assert.equal(independent.moderationPerformed, false);
   } finally {
     await rm(output, { recursive: true, force: true });
   }
