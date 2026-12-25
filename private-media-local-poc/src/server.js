@@ -2099,12 +2099,19 @@ async function handle(request, response) {
         if (preview.status === 206 && preview.contentRange) headers["Content-Range"] = preview.contentRange;
         response.writeHead(preview.status, headers);
         preview.body.on("error", () => response.destroy());
-        response.once("finish", () => {
-          if (typeof viewOnceRepository.recordModerationPreview === "function") {
-            void viewOnceRepository.recordModerationPreview({ moderatorId: actor, sessionId }).catch(() => {});
+        preview.body.on("end", async () => {
+          try {
+            if (typeof viewOnceRepository.recordModerationPreview !== "function") {
+              response.destroy();
+              return;
+            }
+            await viewOnceRepository.recordModerationPreview({ moderatorId: actor, sessionId });
+            response.end();
+          } catch {
+            response.destroy();
           }
         });
-        preview.body.pipe(response);
+        preview.body.pipe(response, { end: false });
         return;
       }
 
