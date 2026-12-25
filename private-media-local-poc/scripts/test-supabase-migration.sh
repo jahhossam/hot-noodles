@@ -54,7 +54,8 @@ for migration_file in \
   supabase/migrations/20261225120000_view_once_upload_cleanup_queue.sql \
   supabase/migrations/20261225130000_view_once_upload_cleanup_storage.sql \
   supabase/migrations/20261225140000_view_once_publication_approval_gate.sql \
-  supabase/migrations/20261225150000_view_once_moderator_review_functions.sql
+  supabase/migrations/20261225150000_view_once_moderator_review_functions.sql \
+  supabase/migrations/20261225160000_view_once_technical_validation.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
@@ -105,7 +106,8 @@ BEGIN
       'private_media.view_once_clips',
       'private_media.view_once_claims',
       'private_media.view_once_upload_sessions',
-      'private_media.view_once_moderators'
+      'private_media.view_once_moderators',
+      'private_media.view_once_validation_jobs'
     ]) AS t(table_name)
     WHERE has_table_privilege('anon', t.table_name, 'SELECT')
        OR has_table_privilege('authenticated', t.table_name, 'SELECT')
@@ -122,8 +124,35 @@ BEGIN
     RAISE EXCEPTION 'gateway table privileges do not match SELECT/INSERT/UPDATE only';
   END IF;
 
-  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 25 THEN
-    RAISE EXCEPTION 'expected twenty-five scoped private-media RLS policies';
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 30 THEN
+    RAISE EXCEPTION 'expected thirty scoped private-media RLS policies';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class c
+    WHERE c.oid = 'private_media.view_once_validation_jobs'::regclass
+      AND c.relrowsecurity AND c.relforcerowsecurity
+  ) OR has_table_privilege('anon', 'private_media.view_once_validation_jobs', 'SELECT')
+    OR has_table_privilege('authenticated', 'private_media.view_once_validation_jobs', 'SELECT')
+    OR has_table_privilege('service_role', 'private_media.view_once_validation_jobs', 'SELECT')
+    OR has_table_privilege('private_media_gateway', 'private_media.view_once_validation_jobs', 'SELECT')
+    OR has_table_privilege('private_media_worker', 'private_media.view_once_validation_jobs', 'SELECT') THEN
+    RAISE EXCEPTION 'technical validation queue is not isolated from application and processing roles';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_validator', 'private_media.view_once_validation_jobs', 'SELECT')
+     OR NOT has_table_privilege('private_media_validator', 'private_media.view_once_validation_jobs', 'UPDATE')
+     OR has_table_privilege('private_media_validator', 'private_media.view_once_validation_jobs', 'INSERT')
+     OR has_table_privilege('private_media_validator', 'private_media.view_once_validation_jobs', 'DELETE')
+     OR has_table_privilege('private_media_validator', 'private_media.view_once_upload_sessions', 'DELETE') THEN
+    RAISE EXCEPTION 'validator privileges exceed its queue and evidence lifecycle';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'view_once_technical_validation_guard' AND NOT tgisinternal
+  ) THEN
+    RAISE EXCEPTION 'independent technical validation trigger is missing';
   END IF;
 
   IF NOT EXISTS (
@@ -477,9 +506,11 @@ SQL
 
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 -- Publication must remain closed until both independent approvals exist.
+-- Only the dedicated validator role can move processed -> validated,
+-- and it must hold the live lease for this exact validation job.
 SET ROLE private_media_gateway;
 UPDATE private_media.view_once_upload_sessions
-SET state = 'validated',
+SET state = 'processed',
     uploaded_size = expected_size,
     actual_sha256 = expected_sha256,
     final_object_key = 'private/view-once/55555555-5555-4555-8555-555555555555',
@@ -490,8 +521,37 @@ SET state = 'validated',
     processed_sha256 = repeat('b', 64),
     poster_size = 4,
     poster_sha256 = repeat('c', 64),
-    processed_duration_ms = 5000
+    processed_duration_ms = 5000,
+    rights_attested_by = owner_id
 WHERE id = '44444444-4444-4444-8444-444444444444';
+RESET ROLE;
+
+SET ROLE private_media_worker;
+INSERT INTO private_media.view_once_validation_jobs
+  (id, upload_session_id, state, attempts)
+VALUES
+  ('88888888-8888-4888-8888-888888888888',
+   '44444444-4444-4444-8444-444444444444', 'queued', 0);
+RESET ROLE;
+
+SET ROLE private_media_validator;
+UPDATE private_media.view_once_validation_jobs
+SET state = 'processing', attempts = 1,
+    lease_token = '99999999-9999-4999-8999-999999999999',
+    leased_until = statement_timestamp() + interval '90 seconds'
+WHERE id = '88888888-8888-4888-8888-888888888888';
+UPDATE private_media.view_once_upload_sessions
+SET state = 'validated',
+    validation_profile = 'hn-view-once-v1',
+    validation_manifest_sha256 = repeat('d', 64),
+    validation_job_id = '88888888-8888-4888-8888-888888888888',
+    validation_lease_token = '99999999-9999-4999-8999-999999999999'
+WHERE id = '44444444-4444-4444-8444-444444444444';
+UPDATE private_media.view_once_validation_jobs
+SET state = 'completed', lease_token = NULL, leased_until = NULL,
+    completed_at = statement_timestamp()
+WHERE id = '88888888-8888-4888-8888-888888888888';
+RESET ROLE;
 
 DO $pending_gate$
 BEGIN
