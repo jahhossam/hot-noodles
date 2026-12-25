@@ -108,8 +108,8 @@ BEGIN
   UPDATE private_media.view_once_moderators
      SET active = false
    WHERE user_id = p_user_id AND active = true;
-  GET DIAGNOSTICS v_changed = ROW_COUNT;
-  RETURN v_changed;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RETURN v_rows > 0;
 END
 $function$;
 
