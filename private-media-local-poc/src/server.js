@@ -832,6 +832,23 @@ async function handle(request, response) {
     }
 
     if (request.method === "POST") {
+      const attestSessionId = matchPath(url.pathname, /^\\/api\\/uploads\\/([^/]+)\\/attest-rights$/);
+      if (attestSessionId) {
+        const session = await getOwnedUploadSession(request, attestSessionId);
+        if (session.product !== "view_once") throw new HttpError(404, "View Once upload session not found.");
+        const attested = await viewOnceRepository.attestUploadRights({
+          sessionId: session.id, ownerId: session.ownerId, now: viewOnceNow().toISOString(),
+        });
+        if (!attested) throw new HttpError(409, "Rights attestation is available only once, before the upload begins.");
+        return sendJson(response, 200, {
+          sessionId: attested.id,
+          rightsAttested: Boolean(attested.rightsAttestedAt && attested.rightsAttestedBy === attested.ownerId),
+          rightsAttestedAt: attested.rightsAttestedAt,
+        });
+      }
+    }
+
+    if (request.method === "POST") {
       const completeSessionId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/complete$/);
       if (completeSessionId) {
         let session = await getOwnedUploadSession(request, completeSessionId);
