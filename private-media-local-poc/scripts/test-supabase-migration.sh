@@ -44,7 +44,8 @@ for migration_file in \
   supabase/migrations/20261224005218_view_once_upload_sessions.sql \
   supabase/migrations/20261224120000_view_once_processing_queue.sql \
   supabase/migrations/20261224143000_view_once_processed_state.sql \
-  supabase/migrations/20261224170000_view_once_tus_upload_rls.sql
+  supabase/migrations/20261224170000_view_once_tus_upload_rls.sql \
+  supabase/migrations/20261225120000_view_once_upload_cleanup_queue.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
@@ -74,9 +75,10 @@ BEGIN
         'private_media.view_once_claims'::regclass,
         'private_media.view_once_replies'::regclass,
         'private_media.view_once_upload_sessions'::regclass,
-        'private_media.view_once_processing_jobs'::regclass
-      ) AND relrowsecurity AND relforcerowsecurity) <> 8 THEN
-    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all eight private-media tables';
+        'private_media.view_once_processing_jobs'::regclass,
+        'private_media.view_once_upload_cleanup_jobs'::regclass
+      ) AND relrowsecurity AND relforcerowsecurity) <> 9 THEN
+    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all nine private-media tables';
   END IF;
 
   IF has_schema_privilege('anon', 'private_media', 'USAGE')
@@ -153,6 +155,26 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'private_media_worker'
              AND (rolcanlogin OR rolinherit OR rolbypassrls)) THEN
     RAISE EXCEPTION 'worker role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'private_media_cleanup_worker'
+                 AND NOT rolcanlogin AND NOT rolinherit AND NOT rolbypassrls) THEN
+    RAISE EXCEPTION 'cleanup worker role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
+  END IF;
+
+  IF has_table_privilege('private_media_cleanup_worker', 'private_media.view_once_upload_cleanup_jobs', 'SELECT')
+     OR has_table_privilege('private_media_cleanup_worker', 'private_media.view_once_upload_cleanup_jobs', 'INSERT')
+     OR has_table_privilege('private_media_cleanup_worker', 'private_media.view_once_upload_cleanup_jobs', 'UPDATE')
+     OR has_table_privilege('private_media_cleanup_worker', 'private_media.view_once_upload_cleanup_jobs', 'DELETE')
+     OR NOT has_function_privilege('private_media_cleanup_worker',
+       'private_media.enqueue_expired_view_once_upload_cleanup(timestamp with time zone,integer)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_cleanup_worker',
+       'private_media.claim_view_once_upload_cleanup(timestamp with time zone,integer)', 'EXECUTE')
+     OR has_function_privilege('private_media_gateway',
+       'private_media.enqueue_expired_view_once_upload_cleanup(timestamp with time zone,integer)', 'EXECUTE')
+     OR has_function_privilege('private_media_worker',
+       'private_media.claim_view_once_upload_cleanup(timestamp with time zone,integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'cleanup worker direct table or function privileges are not narrowly scoped';
   END IF;
 
   IF NOT has_column_privilege('private_media_worker', 'private_media.view_once_upload_sessions', 'id', 'SELECT')
