@@ -170,15 +170,31 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'private_media_cleanup_storage_worker'
-                 AND NOT rolcanlogin AND NOT rolinherit AND NOT rolbypassrls) THEN
-    RAISE EXCEPTION 'cleanup Storage role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
+                 AND NOT rolcanlogin AND rolinherit AND NOT rolbypassrls) THEN
+    RAISE EXCEPTION 'cleanup Storage role flags are not NOLOGIN INHERIT NOBYPASSRLS';
   END IF;
-  IF NOT has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'DELETE')
+  IF NOT pg_has_role('private_media_cleanup_storage_worker', 'anon', 'MEMBER')
+     OR NOT has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'DELETE')
      OR NOT has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'SELECT')
-     OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'INSERT')
-     OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'UPDATE')
+     OR NOT has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'INSERT')
+     OR NOT has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'UPDATE')
+     OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'TRUNCATE')
+     OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'REFERENCES')
+     OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'TRIGGER')
      OR NOT has_table_privilege('private_media_cleanup_storage_worker', 'storage.buckets', 'SELECT') THEN
-    RAISE EXCEPTION 'cleanup Storage role must have DELETE and RLS-scoped SELECT only';
+    RAISE EXCEPTION 'cleanup Storage role does not match its bounded inherited grant set';
+  END IF;
+  IF (SELECT count(*) FROM pg_policies
+      WHERE schemaname = 'storage' AND tablename = 'objects'
+        AND policyname IN (
+          'view_once_cleanup_select_for_delete',
+          'view_once_cleanup_select_scope_guard',
+          'view_once_cleanup_insert_scope_guard',
+          'view_once_cleanup_update_scope_guard',
+          'view_once_cleanup_delete_exact_object',
+          'view_once_authenticated_tus_delete_guard'
+        )) <> 6 THEN
+    RAISE EXCEPTION 'cleanup Storage operation guards are incomplete';
   END IF;
   IF NOT pg_has_role('authenticator', 'private_media_cleanup_storage_worker', 'MEMBER') THEN
     RAISE EXCEPTION 'authenticator cannot assume the cleanup Storage role';
