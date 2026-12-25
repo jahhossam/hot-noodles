@@ -1566,6 +1566,10 @@ async function handle(request, response) {
         if (asset.product === "creator_library" && asset.moderationStatus !== "approved") {
           throw new HttpError(409, "Creator Library media requires moderator approval before publication.");
         }
+        if (asset.product === "view_once" &&
+            (!asset.rightsAttested || asset.moderationStatus !== "approved")) {
+          throw new HttpError(409, "View Once media requires owner rights attestation and independent moderator approval before publication.");
+        }
         if (!await storage.getMetadata(asset.objectKey)) throw new HttpError(409, "Validated storage object is no longer available.");
 
         const publishedAt = new Date(viewOnceNow());
