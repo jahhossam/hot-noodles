@@ -21,6 +21,14 @@ test("moderation preview lookup returns only the exact processed media for a pen
   assert.match(sql, /s\.rights_attested_by = s\.owner_id/i);
 });
 
+test("moderator decision requires a recent completed preview recorded in a private audit table", () => {
+  assert.match(sql, /CREATE TABLE private_media\.view_once_moderation_previews[\s\S]*?ENABLE ROW LEVEL SECURITY[\s\S]*?FORCE ROW LEVEL SECURITY/i);
+  assert.match(sql, /CREATE FUNCTION private_media\.record_view_once_moderation_preview[\s\S]*?m\.user_id = p_moderator_id AND m\.active/i);
+  assert.match(sql, /s\.moderation_status = 'pending_review'[\s\S]*?s\.owner_id <> p_moderator_id/i);
+  assert.match(sql, /ON CONFLICT \(moderator_id, session_id\)[\s\S]*?previewed_at = EXCLUDED\.previewed_at/i);
+  assert.match(sql, /p\.previewed_at > statement_timestamp\(\) - interval '30 minutes'/i);
+});
+
 test("moderator decisions are active-reviewer-only, one-shot, owner-independent and lease-free", () => {
   assert.match(sql, /FUNCTION private_media\.decide_view_once_moderation[\s\S]*?SECURITY DEFINER[\s\S]*?SET search_path = pg_catalog, private_media/i);
   assert.match(sql, /p_decision NOT IN \('approved', 'rejected'\)/i);
@@ -37,6 +45,7 @@ test("only the trusted private-media gateway can execute moderator review functi
   for (const signature of [
     "private_media.list_view_once_moderation_queue(uuid, integer)",
     "private_media.get_view_once_moderation_media(uuid, uuid)",
+    "private_media.record_view_once_moderation_preview(uuid, uuid)",
     "private_media.decide_view_once_moderation(uuid, uuid, text, text)",
   ]) {
     assert.ok(sql.includes(`REVOKE ALL ON FUNCTION ${signature}`));
