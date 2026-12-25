@@ -38,8 +38,8 @@ test("React View Once API and gateway retain the same route families", async () 
 
 test("React View Once client keeps private gateway requests authenticated and non-cacheable", async () => {
   const client = await readFile(clientPath, "utf8");
-  assert.match(client, /Authorization:\\s*'Bearer '\\s*\\+\\s*session\\.access_token/);
-  assert.match(client, /credentials:\\s*'include'/);
-  assert.match(client, /cache:\\s*'no-store'/);
+  assert.ok(client.includes("Authorization: 'Bearer ' + session.access_token"));
+  assert.ok(client.includes("credentials: 'include'"));
+  assert.ok(client.includes("cache: 'no-store'"));
   assert.match(client, /VITE_PRIVATE_MEDIA_GATEWAY_URL/);
 });
