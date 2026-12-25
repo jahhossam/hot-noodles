@@ -272,6 +272,8 @@ BEGIN
        'private_media.get_view_once_moderation_media(uuid,uuid)', 'EXECUTE')
      OR NOT has_function_privilege('private_media_gateway',
        'private_media.decide_view_once_moderation(uuid,uuid,text,text)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_gateway',
+       'private_media.record_view_once_moderation_preview(uuid,uuid)', 'EXECUTE')
      OR has_function_privilege('anon',
        'private_media.list_view_once_moderation_queue(uuid,integer)', 'EXECUTE')
      OR has_function_privilege('authenticated',
@@ -281,7 +283,13 @@ BEGIN
      OR has_function_privilege('private_media_worker',
        'private_media.decide_view_once_moderation(uuid,uuid,text,text)', 'EXECUTE')
      OR has_function_privilege('private_media_cleanup_worker',
-       'private_media.get_view_once_moderation_media(uuid,uuid)', 'EXECUTE') THEN
+       'private_media.get_view_once_moderation_media(uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('service_role',
+       'private_media.record_view_once_moderation_preview(uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('private_media_worker',
+       'private_media.record_view_once_moderation_preview(uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('private_media_cleanup_worker',
+       'private_media.record_view_once_moderation_preview(uuid,uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'moderator review functions are not restricted to the trusted gateway';
   END IF;
   IF NOT EXISTS (
