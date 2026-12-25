@@ -303,6 +303,17 @@ export class PostgresViewOnceRepository {
     });
   }
 
+  async recordModerationPreview({ moderatorId, sessionId }) {
+    if (!moderatorId || !sessionId) throw new Error("Moderator and session are required.");
+    return this.#transaction(async client => {
+      const result = await client.query(
+        "SELECT private_media.record_view_once_moderation_preview($1, $2) AS previewed_at",
+        [moderatorId, sessionId],
+      );
+      return iso(result.rows[0]?.previewed_at);
+    });
+  }
+
   async decideModeration({ moderatorId, sessionId, decision, note = null }) {
     if (!moderatorId || !sessionId || !["approved", "rejected"].includes(decision) ||
         (note != null && (typeof note !== "string" || note.length > 1000))) {
