@@ -93,7 +93,15 @@ export function createViewOnceValidationWorker({
       ensureLease();
       if (!report || report.profile !== PROFILE || report.durationMs !== input.durationMs ||
           report.videoCodec !== "h264" || report.pixelFormat !== "yuv420p" ||
-          report.posterCodec !== "mjpeg" || report.moderationPerformed !== false) {
+          !Number.isInteger(report.width) || report.width < 2 || report.width > 1280 ||
+          !Number.isInteger(report.height) || report.height < 2 || report.height > 1280 ||
+          report.width * report.height > 1_638_400 ||
+          !Number.isFinite(report.frameRate) || report.frameRate <= 0 || report.frameRate > 30.01 ||
+          ![null, "aac"].includes(report.audioCodec) ||
+          report.posterCodec !== "mjpeg" ||
+          !Number.isInteger(report.posterWidth) || report.posterWidth < 1 || report.posterWidth > 720 ||
+          !Number.isInteger(report.posterHeight) || report.posterHeight < 1 || report.posterHeight > 1280 ||
+          report.fullDecodePassed !== true || report.moderationPerformed !== false) {
         throw error("validation_report_invalid");
       }
       const evidence = {
