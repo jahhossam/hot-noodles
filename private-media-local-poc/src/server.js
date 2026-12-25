@@ -936,23 +936,30 @@ async function handle(request, response) {
       if (cancelUploadId) {
         const session = await getOwnedUploadSession(request, cancelUploadId);
         if (session.product !== "view_once") throw new HttpError(404, "View Once upload session not found.");
-        if (session.state === "cancelled") {
-          return sendJson(response, 200, { sessionId: session.id, state: "cancelled" });
+        if (session.state !== "cancelled") {
+          if (!["created", "receiving", "uploaded"].includes(session.state)) {
+            throw new HttpError(409, "This upload can no longer be cancelled.");
+          }
+          const cancelled = await viewOnceRepository.transitionUploadSession({
+            sessionId: session.id, ownerId: session.ownerId,
+            fromState: session.state, toState: "cancelled",
+            now: viewOnceNow().toISOString(),
+          });
+          if (!cancelled) throw new HttpError(409, "Upload session changed before cancellation.");
         }
-        if (!["created", "receiving", "uploaded"].includes(session.state)) {
-          throw new HttpError(409, "This upload can no longer be cancelled.");
+
+        // Repeated DELETE requests retry storage cleanup after a transient
+        // provider failure. The database state is already cancelled, so a
+        // failed cleanup never restores upload authorization.
+        try {
+          await storage.deleteStagingObject(session.stagingObjectKey || session.stagingKey);
+          if (session.coverStagingObjectKey || session.coverStagingKey) {
+            await storage.deleteStagingObject(session.coverStagingObjectKey || session.coverStagingKey);
+          }
+        } catch {
+          throw new HttpError(503, "Upload is cancelled, but storage cleanup failed. Retry cancellation to finish cleanup.");
         }
-        const cancelled = await viewOnceRepository.transitionUploadSession({
-          sessionId: session.id, ownerId: session.ownerId,
-          fromState: session.state, toState: "cancelled",
-          now: viewOnceNow().toISOString(),
-        });
-        if (!cancelled) throw new HttpError(409, "Upload session changed before cancellation.");
-        await Promise.resolve(storage.deleteStagingObject(session.stagingObjectKey || session.stagingKey)).catch(() => {});
-        if (session.coverStagingObjectKey || session.coverStagingKey) {
-          await Promise.resolve(storage.deleteStagingObject(session.coverStagingObjectKey || session.coverStagingKey)).catch(() => {});
-        }
-        return sendJson(response, 200, { sessionId: session.id, state: "cancelled" });
+        return sendJson(response, 200, { sessionId: session.id, state: "cancelled", cleanupComplete: true });
       }
 
       const removeAssetId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)$/);
