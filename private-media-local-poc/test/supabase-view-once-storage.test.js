@@ -190,3 +190,51 @@ test("cleanup adapter fails closed for non-staging keys, missing lease and Stora
   await assert.rejects(storage.deleteStagingObject(key,{cleanupJobId:jobId,leaseToken}),{code:"storage_http_403"});
   assert.equal(calls,1);
 });
+
+test("moderator preview opens only processed View Once keys and forwards one byte range", async () => {
+  const issued = [];
+  const requests = [];
+  const body = Buffer.from("video-range");
+  const storage = createSupabaseViewOnceStorage({
+    ...config(async claims => { issued.push(claims); return jwt; }),
+    fetchImpl: async (url, options) => {
+      requests.push({ url, options });
+      return new Response(body, {
+        status: 206,
+        headers: {
+          "content-type": "video/mp4",
+          "content-length": String(body.length),
+          "content-range": `bytes 0-${body.length - 1}/100`,
+          "accept-ranges": "bytes",
+        },
+      });
+    },
+  });
+  const result = await storage.openRead("private/view-once-processed/review.mp4", { range: "bytes=0-10" });
+  assert.equal(result.status, 206);
+  assert.equal(result.contentType, "video/mp4");
+  assert.equal(result.contentRange, `bytes 0-${body.length - 1}/100`);
+  assert.deepEqual(issued[0], {
+    operation: "select", bucketId: "private-media",
+    objectKey: "private/view-once-processed/review.mp4", expiresInSeconds: 60,
+  });
+  assert.equal(requests[0].options.headers.range, "bytes=0-10");
+  assert.deepEqual(await new Promise((resolve, reject) => {
+    const chunks = [];
+    result.body.on("data", chunk => chunks.push(chunk));
+    result.body.on("end", () => resolve(Buffer.concat(chunks)));
+    result.body.on("error", reject);
+  }), body);
+});
+
+test("moderator preview rejects staging keys and malformed or multi-range requests", async () => {
+  let calls = 0;
+  const storage = createSupabaseViewOnceStorage({
+    ...config(async () => jwt),
+    fetchImpl: async () => { calls++; return new Response("unexpected", { status: 200 }); },
+  });
+  await assert.rejects(storage.openRead("staging/view-once/private.mp4"), { code: "moderation_preview_scope_denied" });
+  await assert.rejects(storage.openRead("private/view-once-processed/review.mp4", { range: "bytes=0-1,4-5" }), { code: "moderation_preview_range_invalid" });
+  await assert.rejects(storage.openRead("private/view-once-processed/review.mp4", { range: "not-a-range" }), { code: "moderation_preview_range_invalid" });
+  assert.equal(calls, 0);
+});
