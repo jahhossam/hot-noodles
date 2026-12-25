@@ -199,6 +199,10 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         statusId: viewOnceStatusId, ownerId: viewOnceOwnerId, now,
       });
       assert.equal(status.id, viewOnceStatusId);
+      await pool.query(
+        "INSERT INTO private_media.view_once_moderators (user_id, active) VALUES ($1, true)",
+        [viewOnceModeratorId],
+      );
 
       const clip = await viewOnceRepository.publishClip({
         statusId: viewOnceStatusId,
