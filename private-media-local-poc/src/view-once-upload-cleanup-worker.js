@@ -2,7 +2,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i;
 
 function normalizedErrorCode(error) {
   const candidate = typeof error?.code === "string" ? error.code.toLowerCase() : "storage_cleanup_failed";
-  return /^[a-z0-9_]{1,64}$/.test(candidate) ? candidate : "storage_cleanup_failed";
+  if (!/^[a-z0-9_]{1,64}$/.test(candidate)) return "storage_cleanup_failed";
+  const permanent = new Set([
+    "storage_http_400", "storage_http_401", "storage_http_403",
+    "storage_token_scope_denied", "worker_cleanup_scope_invalid",
+    "cleanup_job_invalid", "cleanup_key_invalid",
+  ]);
+  return permanent.has(candidate) ? `permanent_${candidate}` : candidate;
 }
 
 export function createViewOnceUploadCleanupWorker({
