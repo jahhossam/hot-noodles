@@ -63,7 +63,7 @@ The dedicated abandoned-upload cleanup path is implemented in code and migration
 - Migration `20261225120000_view_once_upload_cleanup_queue.sql` creates an independent queue with no foreign key to upload sessions or accounts. It retains only the immutable upload-session ID, the fixed private bucket, and exact staging/cover keys copied from the database session.
 - Enqueueing selects only expired `created`, `receiving`, and `uploaded` sessions under row locks, transitions them to `expired`, then inserts the cleanup job in the same transaction. Finalizing, finalized, processed, validated, published, and rejected media are not eligible.
 - The separate `private_media_cleanup_worker` role has no direct queue-table privileges. It can call only the enqueue, claim, heartbeat, complete, and fail functions.
-- Jobs use `FOR UPDATE SKIP LOCKED`, random lease tokens, bounded leases, heartbeats, exponential retry delay, and a dead-letter state. Mutations require the current lease token.
+- Jobs use `FOR UPDATE SKIP LOCKED`, random lease tokens, bounded leases, heartbeats, exponential retry delay, and a dead-letter state. Mutations require the current lease token. Expiry decisions, lease deadlines, retry scheduling, and lease fencing use the PostgreSQL clock rather than worker-supplied timestamps.
 
 ### Storage deletion boundary
 
