@@ -162,6 +162,38 @@ try {
       moderatorId,
     ],
   );
+  const moderatorId = randomUUID();
+  const uploadSessionId = randomUUID();
+  const processedKey = "private/view-once-processed/" + viewOnceClipId;
+  const posterKey = "private/view-once-posters/" + viewOnceClipId + ".jpg";
+  const fixtureBytes = storageSeed.find(item => item.key === "fixture/view-once/clip-a").bytes;
+  const fixtureHash = createHash("sha256").update(fixtureBytes).digest("hex");
+  await pool.query("INSERT INTO auth.users (id) VALUES ($1) ON CONFLICT DO NOTHING", [moderatorId]);
+  await pool.query("INSERT INTO private_media.view_once_moderators (user_id, active) VALUES ($1, true)", [moderatorId]);
+  await pool.query(
+    `INSERT INTO private_media.view_once_upload_sessions
+      (id, asset_id, owner_id, status_id, expected_size, expected_sha256, duration_ms,
+       content_type, staging_object_key, state, created_at, expires_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,1000,'video/mp4',$7,'created',now(),now()+interval '20 minutes',now())`,
+    [uploadSessionId, viewOnceClipId, creatorId, status.id, fixtureBytes.length, fixtureHash,
+      "staging/view-once/" + uploadSessionId],
+  );
+  await pool.query(
+    `UPDATE private_media.view_once_upload_sessions
+     SET state='validated', uploaded_size=expected_size, actual_sha256=expected_sha256,
+         final_object_key=$2, finalized_at=now(), processed_object_key=$3, poster_object_key=$4,
+         processed_size=expected_size, processed_sha256=expected_sha256,
+         poster_size=4, poster_sha256=$5, processed_duration_ms=1000
+     WHERE id=$1`,
+    [uploadSessionId, "private/view-once/" + viewOnceClipId, processedKey, posterKey,
+      createHash("sha256").update(Buffer.from([255, 216, 255, 217])).digest("hex")],
+  );
+  await pool.query(
+    `UPDATE private_media.view_once_upload_sessions
+     SET rights_attested_by=owner_id, moderation_status='approved', moderation_reviewed_by=$2
+     WHERE id=$1`,
+    [uploadSessionId, moderatorId],
+  );
   await viewOnceRepository.publishClip({
     statusId: status.id, ownerId: creatorId, clipId: viewOnceClipId,
     objectKey: viewOnceProcessedKey, coverObjectKey: viewOncePosterKey,
