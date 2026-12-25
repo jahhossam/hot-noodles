@@ -6,6 +6,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { assets, FIXED_NOW, identities, memberships, storageSeed, creatorProfiles, creatorLibraryCatalogue } from "./fixtures.js";
 import { FileFixtureStorageAdapter, MemoryStorageAdapter } from "./storage.js";
 import { SupabaseStorageAdapter } from "./supabase-storage.js";
+import { createConfiguredSupabaseViewOnceStorage } from "./supabase-view-once-storage.js";
 import { createInMemoryAccessRepository } from "./access-repository.js";
 import { PostgresAccessRepository } from "./postgres-access-repository.js";
 import { InMemoryViewOnceRepository } from "./view-once-repository.js";
@@ -78,6 +79,9 @@ const memoryStorage = new MemoryStorageAdapter([
     ? [{ key: viewOnceTestObjectKey, bytes: viewOnceFixtureSeed.bytes }]
     : []),
 ]);
+const moderationPreviewStorage = process.env.VIEW_ONCE_MODERATION_PREVIEW_ENABLED === "true"
+  ? createConfiguredSupabaseViewOnceStorage()
+  : null;
 const libraryObjectKey = process.env.PRIVATE_MEDIA_STORAGE_OBJECT_KEY || "fixture/creator-library/library-video-a";
 const storage = process.env.STORAGE_ADAPTER === "supabase"
   ? new SupabaseStorageAdapter({
@@ -1996,6 +2000,53 @@ async function handle(request, response) {
     }
 
     if (request.method === "GET") {
+      const moderationPreviewMatch = /^\\/api\\/moderation\\/view-once\\/([^/]+)\\/media$/.exec(url.pathname);
+      if (moderationPreviewMatch) {
+        if (!moderationPreviewStorage || typeof viewOnceRepository.getModerationMedia !== "function") {
+          throw new HttpError(503, "Private moderator preview is not configured.");
+        }
+        const actor = resolveActor(request);
+        const sessionId = decodeURIComponent(moderationPreviewMatch[1]);
+        let media;
+        try {
+          media = await viewOnceRepository.getModerationMedia({ moderatorId: actor, sessionId });
+        } catch (error) {
+          if (error?.code === "42501") throw new HttpError(403, "Active moderator access is required.");
+          throw error;
+        }
+        if (!media || !media.objectKey?.startsWith("private/view-once-processed/") ||
+            media.contentType !== "video/mp4" || !Number.isSafeInteger(media.byteSize) ||
+            media.byteSize < 1 || media.byteSize > MAX_VIEW_ONCE_UPLOAD_BYTES ||
+            !Number.isInteger(media.durationMs) || media.durationMs < 1 || media.durationMs > 10000) {
+          throw new HttpError(404, "Pending moderator media was not found.");
+        }
+        let preview;
+        try {
+          preview = await moderationPreviewStorage.openRead(media.objectKey, {
+            range: request.headers.range,
+          });
+        } catch (error) {
+          if (error?.code === "moderation_preview_range_invalid") throw new HttpError(400, "A single valid byte range is required.");
+          if (error?.code === "storage_http_416") throw new HttpError(416, "Requested media range is not satisfiable.");
+          throw error;
+        }
+        const headers = {
+          "Content-Type": "video/mp4",
+          "Accept-Ranges": preview.acceptRanges || "bytes",
+          "Cache-Control": "private, no-store, max-age=0",
+          "Content-Disposition": "inline; filename=moderation-preview.mp4",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer",
+        };
+        if (preview.contentLength && /^\\d+$/.test(preview.contentLength)) headers["Content-Length"] = preview.contentLength;
+        if (preview.status === 206 && preview.contentRange) headers["Content-Range"] = preview.contentRange;
+        response.writeHead(preview.status, headers);
+        preview.body.on("error", () => response.destroy());
+        preview.body.pipe(response);
+        return;
+      }
+
       if (url.pathname === "/api/moderation/view-once/queue") {
         if (typeof viewOnceRepository.listModerationQueue !== "function") {
           throw new HttpError(503, "Moderator review is unavailable in this storage mode.");
