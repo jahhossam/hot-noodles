@@ -527,9 +527,16 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
         try {
           await workerClient.query("BEGIN");
           await workerClient.query('SET LOCAL ROLE "private_media_worker"');
-          await assert.rejects(
-            workerClient.query("UPDATE private_media.view_once_upload_sessions SET state='validated' WHERE id=$1", [uploadId]),
-            error => ["42501", "23514"].includes(error.code),
+          const forbiddenValidation = await workerClient.query(
+            "UPDATE private_media.view_once_upload_sessions SET state='validated' WHERE id=$1",
+            [uploadId],
+          ).catch(error => {
+            if (["42501", "23514"].includes(error.code)) return { deniedByDatabase: true };
+            throw error;
+          });
+          assert.ok(
+            forbiddenValidation.deniedByDatabase === true || forbiddenValidation.rowCount === 0,
+            "processing worker must be denied validation by an error or a zero-row RLS result",
           );
           await workerClient.query("ROLLBACK");
         } finally { workerClient.release(); }
