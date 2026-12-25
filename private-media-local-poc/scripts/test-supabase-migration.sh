@@ -500,6 +500,7 @@ SET rights_attested_by = owner_id,
     moderation_reviewed_by = '22222222-2222-4222-8222-222222222222'
 WHERE id = '44444444-4444-4444-8444-444444444444';
 
+BEGIN;
 INSERT INTO private_media.view_once_clips
   (clip_id, status_id, owner_id, object_key, cover_object_key, duration_ms,
    byte_size, sha256, content_type, published_at, expires_at, state)
@@ -517,6 +518,7 @@ SET state = 'published',
     published_clip_id = asset_id,
     published_at = statement_timestamp()
 WHERE id = '44444444-4444-4444-8444-444444444444';
+COMMIT;
 
 DO $immutable_clip$
 BEGIN
