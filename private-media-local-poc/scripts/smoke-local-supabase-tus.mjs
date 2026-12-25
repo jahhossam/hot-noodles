@@ -173,6 +173,7 @@ try {
   );
 
   await pool.query("GRANT private_media_cleanup_worker TO postgres"); // Disposable local CI database only.
+  await pool.query("GRANT private_media_cleanup_storage_worker TO postgres"); // Disposable local CI database only.
   const cleanupClient = await pool.connect();
   let cleanupClaim;
   try {
@@ -223,6 +224,40 @@ try {
     assert.equal(secondClaim.rowCount, 1, "Cleanup retry was not claimable after backoff.");
     assert.equal(secondClaim.rows[0].id, firstLease.id);
     assert.equal(secondClaim.rows[0].attempts, 2);
+
+    await cleanupClient.query("RESET ROLE");
+    await cleanupClient.query("SET LOCAL ROLE private_media_cleanup_storage_worker");
+    const claims = {
+      role: "private_media_cleanup_storage_worker",
+      sub: "e7d9b4f2-8d4a-4f73-9f54-4d4a1d3c8b91",
+      storage_operation: "delete",
+      storage_bucket: bucket,
+      storage_object_key: cleanupObjectKey,
+      cleanup_job_id: secondClaim.rows[0].id,
+      cleanup_lease_token: secondClaim.rows[0].lease_token,
+    };
+    await cleanupClient.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+    const exactAllowed = await cleanupClient.query(
+      "SELECT private_media.view_once_cleanup_storage_delete_allows($1, $2) AS allowed",
+      [bucket, cleanupObjectKey],
+    );
+    assert.equal(exactAllowed.rows[0].allowed, true, "A current exact-object cleanup lease was not authorized.");
+    const wrongKey = await cleanupClient.query(
+      "SELECT private_media.view_once_cleanup_storage_delete_allows($1, $2) AS allowed",
+      [bucket, cleanupObjectKey + "-other"],
+    );
+    assert.equal(wrongKey.rows[0].allowed, false, "Cleanup token authorized a different object key.");
+    const wrongLease = await cleanupClient.query(
+      "SELECT set_config('request.jwt.claims', $1, true)",
+      [JSON.stringify({ ...claims, cleanup_lease_token: randomUUID() })],
+    );
+    const staleLeaseAllowed = await cleanupClient.query(
+      "SELECT private_media.view_once_cleanup_storage_delete_allows($1, $2) AS allowed",
+      [bucket, cleanupObjectKey],
+    );
+    assert.equal(staleLeaseAllowed.rows[0].allowed, false, "A stale cleanup lease token authorized Storage deletion.");
+    await cleanupClient.query("RESET ROLE");
+    await cleanupClient.query("SET LOCAL ROLE private_media_cleanup_worker");
 
     const completed = await cleanupClient.query(
       "SELECT private_media.complete_view_once_upload_cleanup($1, $2, $3::timestamptz) AS completed",
