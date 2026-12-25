@@ -1,9 +1,3 @@
-function validDate(value) {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) throw new Error("A valid cleanup queue timestamp is required.");
-  return date.toISOString();
-}
-
 export class PostgresViewOnceUploadCleanupQueue {
   constructor({ pool, databaseRole = "private_media_cleanup_worker" }) {
     if (!pool || typeof pool.connect !== "function") throw new TypeError("A pg-compatible pool is required.");
@@ -32,62 +26,57 @@ export class PostgresViewOnceUploadCleanupQueue {
     }
   }
 
-  async enqueueExpired({ now, batchSize = 100 }) {
-    const instant = validDate(now);
+  async enqueueExpired({ batchSize = 100 } = {}) {
     if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 500) {
       throw new TypeError("Cleanup enqueue batch size must be between 1 and 500.");
     }
     return this.#transaction(async client => {
       const result = await client.query(
-        "SELECT private_media.enqueue_expired_view_once_upload_cleanup($1::timestamptz, $2) AS enqueued",
-        [instant, batchSize],
+        "SELECT private_media.enqueue_expired_view_once_upload_cleanup($1) AS enqueued",
+        [batchSize],
       );
       return result.rows[0]?.enqueued ?? 0;
     });
   }
 
-  async claimNext({ now, leaseMs = 90_000 }) {
-    const instant = validDate(now);
+  async claimNext({ leaseMs = 90_000 } = {}) {
     return this.#transaction(async client => {
       const result = await client.query(
-        "SELECT * FROM private_media.claim_view_once_upload_cleanup($1::timestamptz, $2)",
-        [instant, leaseMs],
+        "SELECT * FROM private_media.claim_view_once_upload_cleanup($1)",
+        [leaseMs],
       );
       return result.rows[0] || null;
     });
   }
 
-  async heartbeat({ jobId, leaseToken, now, leaseMs = 90_000 }) {
-    const instant = validDate(now);
+  async heartbeat({ jobId, leaseToken, leaseMs = 90_000 }) {
     return this.#transaction(async client => {
       const result = await client.query(
-        "SELECT private_media.heartbeat_view_once_upload_cleanup($1, $2, $3::timestamptz, $4) AS leased_until",
-        [jobId, leaseToken, instant, leaseMs],
+        "SELECT private_media.heartbeat_view_once_upload_cleanup($1, $2, $3) AS leased_until",
+        [jobId, leaseToken, leaseMs],
       );
       return result.rows[0]?.leased_until || null;
     });
   }
 
-  async complete({ jobId, leaseToken, now }) {
-    const instant = validDate(now);
+  async complete({ jobId, leaseToken }) {
     return this.#transaction(async client => {
       const result = await client.query(
-        "SELECT private_media.complete_view_once_upload_cleanup($1, $2, $3::timestamptz) AS completed",
-        [jobId, leaseToken, instant],
+        "SELECT private_media.complete_view_once_upload_cleanup($1, $2) AS completed",
+        [jobId, leaseToken],
       );
       return result.rows[0]?.completed === true;
     });
   }
 
-  async fail({ jobId, leaseToken, now, errorCode }) {
-    const instant = validDate(now);
+  async fail({ jobId, leaseToken, errorCode }) {
     if (typeof errorCode !== "string" || !/^[a-z0-9_]{1,64}$/.test(errorCode)) {
       throw new TypeError("A normalized cleanup error code is required.");
     }
     return this.#transaction(async client => {
       const result = await client.query(
-        "SELECT private_media.fail_view_once_upload_cleanup($1, $2, $3::timestamptz, $4) AS state",
-        [jobId, leaseToken, instant, errorCode],
+        "SELECT private_media.fail_view_once_upload_cleanup($1, $2, $3) AS state",
+        [jobId, leaseToken, errorCode],
       );
       return result.rows[0]?.state || null;
     });
