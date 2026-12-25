@@ -189,13 +189,13 @@ BEGIN
      OR has_table_privilege('private_media_cleanup_worker', 'private_media.view_once_upload_cleanup_jobs', 'UPDATE')
      OR has_table_privilege('private_media_cleanup_worker', 'private_media.view_once_upload_cleanup_jobs', 'DELETE')
      OR NOT has_function_privilege('private_media_cleanup_worker',
-       'private_media.enqueue_expired_view_once_upload_cleanup(timestamp with time zone,integer)', 'EXECUTE')
+       'private_media.enqueue_expired_view_once_upload_cleanup(integer)', 'EXECUTE')
      OR NOT has_function_privilege('private_media_cleanup_worker',
-       'private_media.claim_view_once_upload_cleanup(timestamp with time zone,integer)', 'EXECUTE')
+       'private_media.claim_view_once_upload_cleanup(integer)', 'EXECUTE')
      OR has_function_privilege('private_media_gateway',
-       'private_media.enqueue_expired_view_once_upload_cleanup(timestamp with time zone,integer)', 'EXECUTE')
+       'private_media.enqueue_expired_view_once_upload_cleanup(integer)', 'EXECUTE')
      OR has_function_privilege('private_media_worker',
-       'private_media.claim_view_once_upload_cleanup(timestamp with time zone,integer)', 'EXECUTE') THEN
+       'private_media.claim_view_once_upload_cleanup(integer)', 'EXECUTE') THEN
     RAISE EXCEPTION 'cleanup worker direct table or function privileges are not narrowly scoped';
   END IF;
 
