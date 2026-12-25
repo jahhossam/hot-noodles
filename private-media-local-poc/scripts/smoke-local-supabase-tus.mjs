@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import pg from "pg";
 
 const { Pool } = pg;
 const base = process.env.SUPABASE_URL?.replace(/\/$/, "");
 const apiKey = process.env.SUPABASE_PUBLISHABLE_KEY;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const jwtSecret = process.env.SUPABASE_JWT_SECRET;
 const databaseUrl = process.env.SUPABASE_DB_URL;
 for (const [name, value] of Object.entries({
   SUPABASE_URL: base,
   SUPABASE_PUBLISHABLE_KEY: apiKey,
   SUPABASE_SERVICE_ROLE_KEY: serviceKey,
+  SUPABASE_JWT_SECRET: jwtSecret,
   SUPABASE_DB_URL: databaseUrl,
 })) if (!value) throw new Error(name + " is required.");
 
@@ -33,6 +35,15 @@ const headers = token => ({
   Authorization: "Bearer " + token,
   "Tus-Resumable": "1.0.0",
 });
+
+const encodeJwt = claims => {
+  const encodePart = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const header = encodePart({ alg: "HS256", typ: "JWT" });
+  const payload = encodePart(claims);
+  const input = header + "." + payload;
+  const signature = createHmac("sha256", jwtSecret).update(input).digest("base64url");
+  return input + "." + signature;
+};
 
 async function createUser(email) {
   const response = await fetch(base + "/auth/v1/signup", {
@@ -288,6 +299,118 @@ try {
   );
   assert.equal(expiredState.rows[0]?.state, "expired", "Queued cleanup did not invalidate the upload session first.");
 
+  // Exercise the actual Storage DELETE endpoint with a signed custom-role JWT.
+  // The wrong lease must fail; the current job/lease/key tuple must succeed.
+  const storageCleanupSessionId = randomUUID();
+  const storageCleanupAssetId = randomUUID();
+  const storageCleanupObjectKey = "staging/view-once/" + storageCleanupSessionId;
+  const storageCleanupBytes = Buffer.from("synthetic cleanup object");
+  const storageCleanupHash = createHash("sha256").update(storageCleanupBytes).digest("hex");
+  const storageObjectUrl = base + "/storage/v1/object/" + bucket + "/" +
+    storageCleanupObjectKey.split("/").map(encodeURIComponent).join("/");
+  let storageObjectUploaded = false;
+
+  try {
+    await pool.query(
+      `INSERT INTO private_media.view_once_upload_sessions
+         (id, asset_id, owner_id, status_id, expected_size, expected_sha256,
+          duration_ms, content_type, staging_object_key, state, created_at, expires_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 4000, 'video/mp4', $7,
+               'created', now() - interval '2 hours', now() - interval '1 hour', now() - interval '2 hours')`,
+      [storageCleanupSessionId, storageCleanupAssetId, owner.id, statusId,
+        storageCleanupBytes.length, storageCleanupHash, storageCleanupObjectKey],
+    );
+
+    const objectUpload = await fetch(storageObjectUrl, {
+      method: "POST",
+      headers: {
+        apikey: serviceKey, Authorization: "Bearer " + serviceKey,
+        "Content-Type": "video/mp4", "x-upsert": "false",
+      },
+      body: storageCleanupBytes,
+    });
+    assert.ok(objectUpload.ok, "Could not create the synthetic cleanup Storage object: " + objectUpload.status);
+    storageObjectUploaded = true;
+
+    const claimClient = await pool.connect();
+    let storageCleanupJob;
+    try {
+      await claimClient.query("BEGIN");
+      await claimClient.query("SET LOCAL ROLE private_media_cleanup_worker");
+      const enqueued = await claimClient.query(
+        "SELECT private_media.enqueue_expired_view_once_upload_cleanup($1::timestamptz, 10) AS count",
+        [new Date().toISOString()],
+      );
+      assert.equal(enqueued.rows[0].count, 1, "Storage cleanup fixture was not enqueued.");
+      const claimed = await claimClient.query(
+        "SELECT * FROM private_media.claim_view_once_upload_cleanup($1::timestamptz, 90000)",
+        [new Date().toISOString()],
+      );
+      assert.equal(claimed.rowCount, 1, "Storage cleanup fixture was not claimed.");
+      storageCleanupJob = claimed.rows[0];
+      assert.equal(storageCleanupJob.staging_object_key, storageCleanupObjectKey);
+      await claimClient.query("COMMIT");
+    } catch (error) {
+      await claimClient.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      claimClient.release();
+    }
+
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const makeCleanupToken = leaseToken => encodeJwt({
+      iss: "supabase", aud: "authenticated", role: "private_media_cleanup_storage_worker",
+      sub: randomUUID(), iat: nowSeconds, exp: nowSeconds + 60, jti: randomUUID(),
+      storage_operation: "delete", storage_bucket: bucket,
+      storage_object_key: storageCleanupObjectKey,
+      cleanup_job_id: storageCleanupJob.id, cleanup_lease_token: leaseToken,
+    });
+    const wrongLeaseDelete = await fetch(storageObjectUrl, {
+      method: "DELETE",
+      headers: { apikey: apiKey, Authorization: "Bearer " + makeCleanupToken(randomUUID()) },
+    });
+    assert.ok([400, 401, 403, 404].includes(wrongLeaseDelete.status),
+      "Storage accepted a cleanup token with the wrong lease: " + wrongLeaseDelete.status);
+
+    const correctDelete = await fetch(storageObjectUrl, {
+      method: "DELETE",
+      headers: { apikey: apiKey, Authorization: "Bearer " + makeCleanupToken(storageCleanupJob.lease_token) },
+    });
+    assert.ok([200, 204].includes(correctDelete.status),
+      "Storage rejected the exact active cleanup lease: " + correctDelete.status + " " + (await correctDelete.text()).slice(0, 250));
+    storageObjectUploaded = false;
+
+    const finishClient = await pool.connect();
+    try {
+      await finishClient.query("BEGIN");
+      await finishClient.query("SET LOCAL ROLE private_media_cleanup_worker");
+      const finished = await finishClient.query(
+        "SELECT private_media.complete_view_once_upload_cleanup($1, $2, $3::timestamptz) AS completed",
+        [storageCleanupJob.id, storageCleanupJob.lease_token, new Date().toISOString()],
+      );
+      assert.equal(finished.rows[0].completed, true, "Storage deletion could not be completed in the cleanup queue.");
+      await finishClient.query("COMMIT");
+    } catch (error) {
+      await finishClient.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      finishClient.release();
+    }
+
+    const missing = await fetch(storageObjectUrl, {
+      headers: { apikey: serviceKey, Authorization: "Bearer " + serviceKey },
+    });
+    assert.ok([400, 404].includes(missing.status), "Cleanup Storage object still exists after DELETE: " + missing.status);
+  } finally {
+    if (storageObjectUploaded) {
+      await fetch(storageObjectUrl, {
+        method: "DELETE",
+        headers: { apikey: serviceKey, Authorization: "Bearer " + serviceKey },
+      }).catch(() => {});
+    }
+    await pool.query("DELETE FROM private_media.view_once_upload_sessions WHERE id = $1", [storageCleanupSessionId]).catch(() => {});
+  }
+
   const unknownKey = "staging/view-once/" + randomUUID();
   const denied = await fetch(base + "/storage/v1/upload/resumable", {
     method: "POST",
@@ -310,7 +433,7 @@ try {
     target: "disposable local Supabase stack",
     tus: { create: created.status, firstPatch: firstPatch.status, resumedOffset: resumed.headers.get("upload-offset"), secondPatch: secondPatch.status, completedOffset: completed.headers.get("upload-offset") },
     privateStorage: { ownerDownload: downloaded.status, crossOwnerHead: crossOwnerHead.status, crossOwnerObjectRead: crossOwnerDownload.status, unknownSessionCreate: denied.status },
-    cleanupQueue: { expiredSessionInvalidated: true, staleLeaseFenced: true, retryAndCompletion: true, directTableAccess: false },
+    cleanupQueue: { expiredSessionInvalidated: true, staleLeaseFenced: true, retryAndCompletion: true, directTableAccess: false, actualStorageDelete: true },
     bytes: bytes.length,
   }, null, 2) + "\n");
 } finally {
