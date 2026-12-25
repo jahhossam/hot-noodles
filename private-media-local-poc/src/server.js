@@ -1999,6 +1999,46 @@ async function handle(request, response) {
       }
     }
 
+    const moderationDecisionMatch = request.method === "POST"
+      ? /^\/api\/moderation\/view-once\/([^/]+)\/decision$/.exec(url.pathname)
+      : null;
+    if (moderationDecisionMatch) {
+      const actor = resolveActor(request);
+      if (typeof viewOnceRepository.decideModeration !== "function") {
+        throw new HttpError(503, "Moderator decisions are unavailable in this storage mode.");
+      }
+      const sessionId = decodeURIComponent(moderationDecisionMatch[1]);
+      const input = await readJson(request);
+      if (!input || !["approved", "rejected"].includes(input.decision)) {
+        throw new HttpError(400, "decision must be approved or rejected.");
+      }
+      if (input.note !== undefined &&
+          (typeof input.note !== "string" || input.note.trim().length > 1000)) {
+        throw new HttpError(400, "note must be a string of at most 1,000 characters.");
+      }
+      try {
+        const decision = await viewOnceRepository.decideModeration({
+          moderatorId: actor,
+          sessionId,
+          decision: input.decision,
+          note: input.note?.trim() || null,
+        });
+        if (!decision) throw new HttpError(409, "Submission is no longer eligible for moderation.");
+        return sendJson(response, 200, {
+          sessionId: decision.sessionId,
+          moderationStatus: decision.moderationStatus,
+          reviewedAt: decision.reviewedAt,
+          reviewedBy: decision.reviewedBy,
+          decisionNote: decision.decisionNote,
+        }, { "Cache-Control": "private, no-store, max-age=0" });
+      } catch (error) {
+        if (error?.code === "42501") {
+          throw new HttpError(409, "Submission is unavailable or the required recent preview is missing.");
+        }
+        throw error;
+      }
+    }
+
     if (request.method === "GET") {
       const moderationPreviewMatch = /^\/api\/moderation\/view-once\/([^/]+)\/media$/.exec(url.pathname);
       if (moderationPreviewMatch) {
