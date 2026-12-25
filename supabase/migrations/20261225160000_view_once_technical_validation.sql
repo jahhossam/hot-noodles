@@ -70,7 +70,7 @@ GRANT UPDATE (state, attempts, available_at, lease_token, leased_until, last_err
 
 CREATE POLICY view_once_upload_sessions_validator_select
   ON private_media.view_once_upload_sessions FOR SELECT TO private_media_validator
-  USING (state = 'processed' AND EXISTS (
+  USING (state IN ('processed', 'validated') AND EXISTS (
     SELECT 1 FROM private_media.view_once_validation_jobs j
     WHERE j.upload_session_id = view_once_upload_sessions.id AND j.state = 'processing'
   ));
