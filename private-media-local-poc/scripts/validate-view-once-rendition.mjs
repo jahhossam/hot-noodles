@@ -71,7 +71,8 @@ export async function validateViewOnceRendition(videoPath, posterPath, { signal 
   const duration = Number(video.duration || videoInfo.format?.duration);
   const width = Number(video.width);
   const height = Number(video.height);
-  const fps = rate(video.avg_frame_rate || video.r_frame_rate);
+  const averageFps = rate(video.avg_frame_rate);
+  const fps = Number.isFinite(averageFps) && averageFps > 0 ? averageFps : rate(video.r_frame_rate);
   const container = String(videoInfo.format?.format_name || "").split(",");
   if (!container.includes("mov") && !container.includes("mp4")) throw Object.assign(new Error("validator_container_invalid"), { code: "validator_container_invalid" });
   if (video.codec_name !== "h264" || video.pix_fmt !== "yuv420p" ||
@@ -94,6 +95,7 @@ export async function validateViewOnceRendition(videoPath, posterPath, { signal 
       posterVideos[0].codec_name !== "mjpeg" ||
       !Number.isInteger(Number(posterVideos[0].width)) ||
       !Number.isInteger(Number(posterVideos[0].height)) ||
+      Number(posterVideos[0].width) < 1 || Number(posterVideos[0].height) < 1 ||
       Number(posterVideos[0].width) > 720 || Number(posterVideos[0].height) > 1280) {
     throw Object.assign(new Error("validator_poster_profile_invalid"), { code: "validator_poster_profile_invalid" });
   }
