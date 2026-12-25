@@ -37,7 +37,7 @@ const pool = new Pool({ connectionString: databaseUrl, max: 2 });
 try {
   const { ownerId, viewerId, secondViewerId, statusId, clipId, moderatorId, uploadSessionId } = TEST_IDS;
   await pool.query(
-    "INSERT INTO auth.users (id) VALUES ($1), ($2), ($3) ON CONFLICT (id) DO NOTHING",
+    "INSERT INTO auth.users (id) VALUES ($1), ($2), ($3), ($4) ON CONFLICT (id) DO NOTHING",
     [ownerId, viewerId, secondViewerId, moderatorId],
   );
   await pool.query(
