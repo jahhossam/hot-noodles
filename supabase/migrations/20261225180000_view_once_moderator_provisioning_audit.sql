@@ -45,7 +45,10 @@ BEGIN
     VALUES (OLD.user_id, 'deactivated', session_user,
       'Auth account deleted; moderator access removed');
   END IF;
-  RETURN coalesce(NEW, OLD);
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
 END
 $function$;
 
