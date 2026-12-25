@@ -939,7 +939,7 @@ async function handle(request, response) {
         // staging bytes can still be removed after upload authorization ends.
         const session = await getOwnedUploadSession(request, cancelUploadId, { allowExpired: true });
         if (session.product !== "view_once") throw new HttpError(404, "View Once upload session not found.");
-        if (session.state !== "cancelled") {
+        if (!["cancelled", "expired"].includes(session.state)) {
           if (!["created", "receiving", "uploaded"].includes(session.state)) {
             throw new HttpError(409, "This upload can no longer be cancelled.");
           }
