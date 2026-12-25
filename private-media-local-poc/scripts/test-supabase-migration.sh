@@ -141,7 +141,8 @@ BEGIN
   END IF;
 
   IF NOT has_table_privilege('private_media_validator', 'private_media.view_once_validation_jobs', 'SELECT')
-     OR NOT has_table_privilege('private_media_validator', 'private_media.view_once_validation_jobs', 'UPDATE')
+     OR NOT has_column_privilege('private_media_validator', 'private_media.view_once_validation_jobs', 'state', 'UPDATE')
+     OR has_column_privilege('private_media_validator', 'private_media.view_once_validation_jobs', 'id', 'UPDATE')
      OR has_table_privilege('private_media_validator', 'private_media.view_once_validation_jobs', 'INSERT')
      OR has_table_privilege('private_media_validator', 'private_media.view_once_validation_jobs', 'DELETE')
      OR has_table_privilege('private_media_validator', 'private_media.view_once_upload_sessions', 'DELETE') THEN
