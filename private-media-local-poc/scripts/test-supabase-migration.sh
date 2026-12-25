@@ -521,7 +521,6 @@ SET state = 'published',
     published_clip_id = asset_id,
     published_at = statement_timestamp()
 WHERE id = '44444444-4444-4444-8444-444444444444';
-COMMIT;
 
 DO $immutable_clip$
 BEGIN
