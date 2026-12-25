@@ -404,7 +404,7 @@ test("real PostgreSQL adapter integration", { skip: !DATABASE_URL }, async (t) =
       const futureClipId = randomUUID();
       const uploadHash = "ef".repeat(32);
       const createdAt = "2026-12-23T12:03:00.000Z";
-      const expiresAt = "2026-12-23T13:03:00.000Z";
+      const expiresAt = new Date(Date.now() + 60 * 60_000).toISOString();
       const upload = await viewOnceRepository.createUploadSession({
         sessionId: uploadId,
         assetId: futureClipId,
