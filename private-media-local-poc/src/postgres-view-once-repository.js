@@ -435,6 +435,17 @@ export class PostgresViewOnceRepository {
     });
   }
 
+  async getClip(clipId) {
+    if (!clipId) return null;
+    return this.#transaction(async client => {
+      const result = await client.query(
+        `SELECT * FROM private_media.view_once_clips WHERE clip_id = $1`,
+        [clipId],
+      );
+      return clipFromRow(result.rows[0]);
+    });
+  }
+
   async removeClip({ ownerId, clipId, now }) {
     return this.#transaction(async client => {
       const result = await client.query(
