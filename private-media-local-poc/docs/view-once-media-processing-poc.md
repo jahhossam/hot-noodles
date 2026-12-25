@@ -73,8 +73,12 @@ The dedicated abandoned-upload cleanup path is implemented in code and migration
 - The server-side token issuer mints a distinct cleanup role JWT and binds it to the job, lease, bucket, and exact staging key. The HTTP adapter treats missing objects as idempotent success.
 - The standalone worker is `scripts/run-view-once-upload-cleanup-worker.mjs`, started with `npm run view-once:cleanup-worker`. It requires a dedicated database login with membership in `private_media_cleanup_worker`, plus the configured Supabase URL, publishable key, private bucket, worker signing key/subject, and the existing View Once storage prefixes. It does not use a service-role key.
 
-### Remaining lifecycle boundary
+### TUS partial-upload expiry boundary
 
-TUS multipart expiry is separate from completed staging-object deletion. This worker does not prove that incomplete or abandoned multipart upload records are purged by the resumable-upload service. That expiry behavior still needs a separate configuration and integration test.
+Supabase Storage owns the lifecycle of incomplete TUS uploads. Its resumable-upload documentation states that each TUS upload URL is valid for up to 24 hours and that abandoned partial uploads are removed by automated Storage cleanup. Supabase does not expose a queryable list of active TUS uploads or a manual cleanup trigger. Do not create a second queue that tries to enumerate or delete Storage's internal multipart/chunk records.
 
-The migrations, worker, and tests are committed to the feature branch only. They have not been applied to hosted Supabase, and the worker has not been provisioned or started there. Do not apply hosted migrations or start the worker until all local CI checks pass and the dedicated database login/signing-key setup is reviewed.
+The application cleanup worker above has a narrower responsibility: it removes an exact completed staging object (and optional cover object) when an application upload session expires. If a TUS upload never completed into a Storage object, the worker's idempotent object deletion may find nothing; Supabase's native resumable-upload cleanup owns the remaining partial chunks.
+
+The React client now distinguishes an expired saved TUS URL from a temporary failure. A saved URL whose HEAD check returns 404 or 410 is discarded and replaced with a fresh TUS session. Network failures and other HTTP errors preserve the saved URL and surface the failure instead of silently creating duplicate partial uploads. Browser integration tests cover both cases.
+
+The migrations, worker, client recovery logic, and tests are committed to the feature branch only. They have not been applied to hosted Supabase, and the worker has not been provisioned or started there.
