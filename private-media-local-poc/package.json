@@ -14,7 +14,8 @@
     "gateway:smoke": "bash scripts/smoke-file-gateway.sh",
     "view-once:process-fixture": "node scripts/process-view-once-fixture.mjs",
     "pretest": "npm run fixtures:media",
-    "view-once:cleanup-worker": "node scripts/run-view-once-upload-cleanup-worker.mjs"
+    "view-once:cleanup-worker": "node scripts/run-view-once-upload-cleanup-worker.mjs",
+    "view-once:processing-worker": "node scripts/run-view-once-processing-worker.mjs"
   },
   "dependencies": {
     "pg": "8.16.3"
