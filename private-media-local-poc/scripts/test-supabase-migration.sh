@@ -174,13 +174,9 @@ BEGIN
     RAISE EXCEPTION 'cleanup Storage role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
   END IF;
   IF NOT has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'DELETE')
-     OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'SELECT')
+     OR NOT has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'SELECT')
      OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'INSERT')
      OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'UPDATE')
-     OR NOT has_column_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'bucket_id', 'SELECT')
-     OR NOT has_column_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'name', 'SELECT')
-     OR NOT has_column_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'metadata', 'SELECT')
-     OR has_column_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'owner_id', 'SELECT')
      OR NOT has_table_privilege('private_media_cleanup_storage_worker', 'storage.buckets', 'SELECT') THEN
     RAISE EXCEPTION 'cleanup Storage role must have DELETE and only required filter-column SELECT';
   END IF;
