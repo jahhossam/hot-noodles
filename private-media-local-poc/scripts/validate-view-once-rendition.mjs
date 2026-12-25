@@ -83,8 +83,9 @@ export async function validateViewOnceRendition(videoPath, posterPath, { signal 
     throw Object.assign(new Error("validator_video_profile_invalid"), { code: "validator_video_profile_invalid" });
   }
   const audio = audios[0] || null;
-  if (audio && (audio.codec_name !== "aac" || Number(audio.sample_rate) > 48_000 ||
-      !Number.isFinite(Number(audio.sample_rate)) || Number(audio.channels) > 2)) {
+  if (audio && (audio.codec_name !== "aac" || Number(audio.sample_rate) < 1 ||
+      Number(audio.sample_rate) > 48_000 || !Number.isFinite(Number(audio.sample_rate)) ||
+      Number(audio.channels) < 1 || Number(audio.channels) > 2)) {
     throw Object.assign(new Error("validator_audio_profile_invalid"), { code: "validator_audio_profile_invalid" });
   }
 
