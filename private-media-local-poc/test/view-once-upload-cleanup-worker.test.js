@@ -12,6 +12,7 @@ const job = {
 };
 
 const queueFor = overrides => ({
+  enqueueExpired:async()=>0,
   claimNext:async()=>job,
   heartbeat:async()=>new Date(Date.now()+90000).toISOString(),
   complete:async()=>true,
@@ -27,7 +28,7 @@ test("cleanup worker deletes only captured staging keys and completes after both
     storage:{deleteStagingObject:async(key,scope)=>deleted.push({key,scope})},
   });
   const result=await worker.runOnce();
-  assert.deepEqual(result,{claimed:true,completed:true,leaseLost:false});
+  assert.deepEqual(result,{claimed:true,completed:true,leaseLost:false,enqueued:0});
   assert.deepEqual(deleted.map(x=>x.key),[job.staging_object_key,job.cover_staging_object_key]);
   assert.ok(deleted.every(x=>x.scope.cleanupJobId===job.id && x.scope.leaseToken===job.lease_token));
 });
