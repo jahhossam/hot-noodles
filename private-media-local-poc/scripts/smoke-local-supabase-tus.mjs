@@ -103,7 +103,7 @@ try {
   assert.equal(firstPatch.status, 204, "First TUS PATCH failed: " + firstPatch.status + " " + (await firstPatch.text()).slice(0, 300));
 
   const resumed = await fetch(uploadUrl, { method: "HEAD", headers: headers(owner.token) });
-  assert.equal(resumed.status, 204, "TUS HEAD resume check failed.");
+  assert.equal(resumed.status, 200, "TUS HEAD resume check failed.");
   assert.equal(resumed.headers.get("upload-offset"), "512", "TUS did not retain the confirmed first chunk offset.");
 
   const secondPatch = await fetch(uploadUrl, {
@@ -118,7 +118,7 @@ try {
   assert.equal(secondPatch.status, 204, "Resumed TUS PATCH failed: " + secondPatch.status + " " + (await secondPatch.text()).slice(0, 300));
 
   const completed = await fetch(uploadUrl, { method: "HEAD", headers: headers(owner.token) });
-  assert.equal(completed.status, 204);
+  assert.equal(completed.status, 200, "Completed TUS HEAD request failed.");
   assert.equal(completed.headers.get("upload-offset"), String(bytes.length));
 
   const objectUrl = base + "/storage/v1/object/authenticated/" + bucket + "/" + objectKey.split("/").map(encodeURIComponent).join("/");
