@@ -62,10 +62,21 @@ GRANT EXECUTE ON FUNCTION private_media.view_once_cleanup_storage_delete_allows(
 GRANT EXECUTE ON FUNCTION private_media.view_once_upload_session_allows(text, text, jsonb)
   TO private_media_cleanup_storage_worker;
 
-DROP POLICY IF EXISTS view_once_cleanup_no_select ON storage.objects;
-CREATE POLICY view_once_cleanup_no_select
+DROP POLICY IF EXISTS view_once_cleanup_select_for_delete ON storage.objects;
+CREATE POLICY view_once_cleanup_select_for_delete
+  ON storage.objects FOR SELECT TO private_media_cleanup_storage_worker
+  USING (
+    storage.allow_only_operation('storage.object.delete')
+    AND private_media.view_once_cleanup_storage_delete_allows(bucket_id, name)
+  );
+
+DROP POLICY IF EXISTS view_once_cleanup_select_scope_guard ON storage.objects;
+CREATE POLICY view_once_cleanup_select_scope_guard
   ON storage.objects AS RESTRICTIVE FOR SELECT TO private_media_cleanup_storage_worker
-  USING (false);
+  USING (
+    storage.allow_only_operation('storage.object.delete')
+    AND private_media.view_once_cleanup_storage_delete_allows(bucket_id, name)
+  );
 
 DROP POLICY IF EXISTS view_once_cleanup_delete_exact_object ON storage.objects;
 CREATE POLICY view_once_cleanup_delete_exact_object
