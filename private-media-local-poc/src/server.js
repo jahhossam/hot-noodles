@@ -832,7 +832,7 @@ async function handle(request, response) {
     }
 
     if (request.method === "POST") {
-      const attestSessionId = matchPath(url.pathname, /^\\/api\\/uploads\\/([^/]+)\\/attest-rights$/);
+      const attestSessionId = matchPath(url.pathname, /^\/api\/uploads\/([^/]+)\/attest-rights$/);
       if (attestSessionId) {
         const session = await getOwnedUploadSession(request, attestSessionId);
         if (session.product !== "view_once") throw new HttpError(404, "View Once upload session not found.");
