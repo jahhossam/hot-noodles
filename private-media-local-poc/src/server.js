@@ -1996,9 +1996,8 @@ async function handle(request, response) {
     if (request.method === "GET") {
       const assetStatusId = matchPath(url.pathname, /^\/api\/assets\/([^/]+)$/);
       if (assetStatusId) {
-        const actor = resolveActor(request);
-        const asset = assetById.get(assetStatusId);
-        if (!asset || asset.ownerId !== actor) throw new HttpError(404, "Asset not found.");
+        const asset = await getOwnedAsset(request, assetStatusId);
+        if (!asset) throw new HttpError(404, "Asset not found.");
         refreshAssetLifecycle(asset);
         return sendJson(response, 200, {
           assetId: asset.id,
