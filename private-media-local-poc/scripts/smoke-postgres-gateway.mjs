@@ -18,8 +18,6 @@ const moderatorId = randomUUID();
 const viewOnceUploadSessionId = randomUUID();
 const viewOnceFixtureBytes = storageSeed.find(item => item.key === "fixture/view-once/clip-a").bytes;
 const viewOnceFixtureSha256 = createHash("sha256").update(viewOnceFixtureBytes).digest("hex");
-const viewOnceProcessedKey = null;
-const viewOncePosterKey = null;
 const publishableKey = "sb_publishable_local_gateway_smoke_key";
 const testTokenExpiry = Math.floor(Date.now() / 1000) + 3600;
 function testBearer(subject) {
@@ -169,12 +167,8 @@ try {
      WHERE id=$1`,
     [viewOnceUploadSessionId, moderatorId],
   );
-  await viewOnceRepository.publishClip({
-    statusId: status.id, ownerId: creatorId, clipId: viewOnceClipId,
-    objectKey: processedObjectKey, coverObjectKey: posterObjectKey,
-    durationMs: 1_000, byteSize: viewOnceFixtureBytes.length,
-    sha256: viewOnceFixtureSha256, contentType: "video/mp4",
-    publishedAt: now.toISOString(),
+  await viewOnceRepository.publishUploadSession({
+    sessionId: viewOnceUploadSessionId, ownerId: creatorId, now: now.toISOString(),
   });
 
   const port = await freePort();
