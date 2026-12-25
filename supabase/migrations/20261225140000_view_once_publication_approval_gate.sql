@@ -115,6 +115,12 @@ BEGIN
         AND s.rights_attested_by = s.owner_id
         AND s.moderation_status = 'approved'
         AND s.moderation_reviewed_at IS NOT NULL
+        AND s.processed_object_key = NEW.object_key
+        AND s.poster_object_key IS NOT DISTINCT FROM NEW.cover_object_key
+        AND s.processed_duration_ms = NEW.duration_ms
+        AND s.processed_size = NEW.byte_size
+        AND s.processed_sha256 = NEW.sha256
+        AND NEW.content_type = 'video/mp4'
     ) THEN
       RAISE EXCEPTION 'View Once clip insert requires a validated session, owner rights attestation and active moderator approval'
         USING ERRCODE = '23514';
