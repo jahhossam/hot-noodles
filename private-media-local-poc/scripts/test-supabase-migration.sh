@@ -566,6 +566,7 @@ BEGIN
 END
 $gateway_validation_bypass$;
 RESET ROLE;
+SET ROLE private_media_validator;
 
 -- The validator also cannot substitute a stale or incorrect lease token.
 DO $wrong_validation_lease$
