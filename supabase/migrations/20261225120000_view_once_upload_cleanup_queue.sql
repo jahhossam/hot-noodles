@@ -230,8 +230,8 @@ BEGIN
     RAISE EXCEPTION 'invalid_cleanup_failure';
   END IF;
   UPDATE private_media.view_once_upload_cleanup_jobs
-  SET state = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'queued' END,
-      available_at = CASE WHEN attempts >= max_attempts THEN available_at
+  SET state = CASE WHEN attempts >= max_attempts OR left(p_error_code, 10) = 'permanent_' THEN 'dead' ELSE 'queued' END,
+      available_at = CASE WHEN attempts >= max_attempts OR left(p_error_code, 10) = 'permanent_' THEN available_at
         ELSE p_now + LEAST(300, pg_catalog.power(2, GREATEST(attempts - 1, 0))) * interval '1 second' END,
       lease_token = NULL, leased_until = NULL,
       last_error_code = p_error_code, updated_at = p_now
