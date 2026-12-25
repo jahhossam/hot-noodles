@@ -47,7 +47,8 @@ test("download grants are inserted with viewer, creator and asset bindings", asy
 });
 
 test("download grant lookup expires stale grants and requires the matching viewer", async () => {
-  const pool = createPool((sql) => sql.includes("SELECT id, viewer_id, creator_id")
+  const pool = createPool((sql) => sql.includes("FROM private_media.creator_library_download_grants")
+    && sql.includes("WHERE id = $1 AND viewer_id = $2")
     ? { rows: [grantRow], rowCount: 1 } : { rows: [], rowCount: 1 });
   const repository = new PostgresCreatorLibraryAccessRepository({ pool });
   const result = await repository.getActiveDownloadGrant("grant-1", "viewer-1", "2026-12-25T10:01:00.000Z");
