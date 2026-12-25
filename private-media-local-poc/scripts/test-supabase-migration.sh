@@ -175,8 +175,12 @@ BEGIN
   IF NOT has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'DELETE')
      OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'SELECT')
      OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'INSERT')
-     OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'UPDATE') THEN
-    RAISE EXCEPTION 'cleanup Storage role must have DELETE only on storage.objects';
+     OR has_table_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'UPDATE')
+     OR NOT has_column_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'bucket_id', 'SELECT')
+     OR NOT has_column_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'name', 'SELECT')
+     OR NOT has_column_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'metadata', 'SELECT')
+     OR has_column_privilege('private_media_cleanup_storage_worker', 'storage.objects', 'owner_id', 'SELECT') THEN
+    RAISE EXCEPTION 'cleanup Storage role must have DELETE and only required filter-column SELECT';
   END IF;
   IF NOT pg_has_role('authenticator', 'private_media_cleanup_storage_worker', 'MEMBER') THEN
     RAISE EXCEPTION 'authenticator cannot assume the cleanup Storage role';
