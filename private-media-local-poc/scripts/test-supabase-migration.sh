@@ -546,6 +546,45 @@ SET state = 'processing', attempts = 1,
     lease_token = '99999999-9999-4999-8999-999999999999',
     leased_until = statement_timestamp() + interval '90 seconds'
 WHERE id = '88888888-8888-4888-8888-888888888888';
+
+-- The gateway cannot validate even when it knows a live lease token.
+SET ROLE private_media_gateway;
+DO $gateway_validation_bypass$
+BEGIN
+  BEGIN
+    UPDATE private_media.view_once_upload_sessions
+    SET state = 'validated',
+        validation_profile = 'hn-view-once-v1',
+        validation_manifest_sha256 = repeat('d', 64),
+        validation_job_id = '88888888-8888-4888-8888-888888888888',
+        validation_lease_token = '99999999-9999-4999-8999-999999999999'
+    WHERE id = '44444444-4444-4444-8444-444444444444';
+    RAISE EXCEPTION 'gateway unexpectedly bypassed the independent validator role';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+END
+$gateway_validation_bypass$;
+RESET ROLE;
+
+-- The validator also cannot substitute a stale or incorrect lease token.
+DO $wrong_validation_lease$
+BEGIN
+  BEGIN
+    UPDATE private_media.view_once_upload_sessions
+    SET state = 'validated',
+        validation_profile = 'hn-view-once-v1',
+        validation_manifest_sha256 = repeat('d', 64),
+        validation_job_id = '88888888-8888-4888-8888-888888888888',
+        validation_lease_token = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    WHERE id = '44444444-4444-4444-8444-444444444444';
+    RAISE EXCEPTION 'validator unexpectedly accepted an incorrect lease token';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+END
+$wrong_validation_lease$;
+
 UPDATE private_media.view_once_upload_sessions
 SET state = 'validated',
     validation_profile = 'hn-view-once-v1',
