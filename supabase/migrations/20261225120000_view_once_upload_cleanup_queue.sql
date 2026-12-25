@@ -253,13 +253,13 @@ REVOKE ALL ON FUNCTION private_media.complete_view_once_upload_cleanup(uuid, uui
 REVOKE ALL ON FUNCTION private_media.fail_view_once_upload_cleanup(uuid, uuid, text)
   FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_media_worker;
 
-GRANT EXECUTE ON FUNCTION private_media.enqueue_expired_view_once_upload_cleanup(timestamptz, integer)
+GRANT EXECUTE ON FUNCTION private_media.enqueue_expired_view_once_upload_cleanup(integer)
   TO private_media_cleanup_worker;
-GRANT EXECUTE ON FUNCTION private_media.claim_view_once_upload_cleanup(timestamptz, integer)
+GRANT EXECUTE ON FUNCTION private_media.claim_view_once_upload_cleanup(integer)
   TO private_media_cleanup_worker;
-GRANT EXECUTE ON FUNCTION private_media.heartbeat_view_once_upload_cleanup(uuid, uuid, timestamptz, integer)
+GRANT EXECUTE ON FUNCTION private_media.heartbeat_view_once_upload_cleanup(uuid, uuid, integer)
   TO private_media_cleanup_worker;
-GRANT EXECUTE ON FUNCTION private_media.complete_view_once_upload_cleanup(uuid, uuid, timestamptz)
+GRANT EXECUTE ON FUNCTION private_media.complete_view_once_upload_cleanup(uuid, uuid)
   TO private_media_cleanup_worker;
-GRANT EXECUTE ON FUNCTION private_media.fail_view_once_upload_cleanup(uuid, uuid, timestamptz, text)
+GRANT EXECUTE ON FUNCTION private_media.fail_view_once_upload_cleanup(uuid, uuid, text)
   TO private_media_cleanup_worker;
