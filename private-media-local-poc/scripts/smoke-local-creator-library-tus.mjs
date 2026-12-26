@@ -18,7 +18,6 @@ const password = "Local-Creator-TUS-Test-Only-!4829";
 const ownerEmail = "creator-tus-owner-" + randomUUID() + "@example.test";
 const otherEmail = "creator-tus-other-" + randomUUID() + "@example.test";
 const uploadId = randomUUID();
-const objectKey = null;
 const bytes = Buffer.alloc(2048, 0x5a);
 const encode = value => Buffer.from(value).toString("base64");
 const headers = token => ({
