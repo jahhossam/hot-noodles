@@ -7,7 +7,7 @@ VALUES (
   'creator-library-staging',
   'creator-library-staging',
   false,
-  2147483648,
+  2000000000,
   ARRAY['video/mp4', 'video/quicktime', 'video/webm']::text[]
 )
 ON CONFLICT (id) DO UPDATE
@@ -38,7 +38,7 @@ AS $function$
         AND p_name = s.creator_id::text || '/' || s.id::text || '/source'
         AND s.state IN ('created', 'uploading')
         AND s.expires_at > statement_timestamp()
-        AND s.expected_size_bytes BETWEEN 1 AND 2147483648
+        AND s.expected_size_bytes BETWEEN 1 AND 2000000000
         AND s.expected_content_type IN ('video/mp4', 'video/quicktime', 'video/webm')
         AND (
           NOT (p_metadata ? 'mimetype')
