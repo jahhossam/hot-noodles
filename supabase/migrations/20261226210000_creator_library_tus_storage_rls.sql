@@ -131,8 +131,12 @@ CREATE POLICY creator_library_tus_update_guard
     END
   )
   WITH CHECK (
-    bucket_id <> 'creator-library-staging'
-    OR private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
+    CASE
+      WHEN bucket_id <> 'creator-library-staging' THEN true
+      WHEN (SELECT auth.role()) = 'authenticated'
+        THEN private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
+      ELSE false
+    END
   );
 
 DROP POLICY IF EXISTS creator_library_tus_delete_guard ON storage.objects;
