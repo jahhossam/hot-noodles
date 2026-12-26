@@ -71,3 +71,51 @@ export function createCreatorLibraryStorageTokenIssuer({
     return signingInput + "." + signer.sign(signingInput).toString("base64url");
   };
 }
+
+/** Issues <=60-second, exact-job, exact-object DELETE-only cleanup JWTs. */
+export function createCreatorLibraryCleanupStorageTokenIssuer({
+  signingJwk = process.env.SUPABASE_CREATOR_LIBRARY_CLEANUP_WORKER_SIGNING_JWK,
+  legacyJwtSecret = process.env.SUPABASE_CREATOR_LIBRARY_CLEANUP_LEGACY_JWT_SECRET,
+  bucketId = "creator-library-staging",
+  subject = process.env.SUPABASE_CREATOR_LIBRARY_CLEANUP_WORKER_SUBJECT,
+  now = () => Math.floor(Date.now() / 1000),
+} = {}) {
+  if (bucketId !== "creator-library-staging" || !UUID.test(subject || "") || typeof now !== "function") {
+    throw new TypeError("A dedicated Creator Library cleanup Storage worker subject and staging bucket are required.");
+  }
+  const signer = loadSigner({ signingJwk, legacyJwtSecret });
+
+  return async function issueCreatorLibraryCleanupStorageToken({
+    operation, requestedBucketId, creatorId, uploadSessionId, cleanupJobId,
+    leaseToken, objectKey, expiresInSeconds = 60,
+  }) {
+    if (operation !== "delete" || requestedBucketId !== bucketId ||
+        !UUID.test(creatorId || "") || !UUID.test(uploadSessionId || "") ||
+        !UUID.test(cleanupJobId || "") || !UUID.test(leaseToken || "") ||
+        objectKey !== creatorId + "/" + uploadSessionId + "/source" ||
+        !Number.isInteger(expiresInSeconds) || expiresInSeconds < 1 || expiresInSeconds > 60) {
+      throw Object.assign(new Error("Creator Library cleanup token request is outside its exact-job delete scope."), {
+        code: "creator_library_cleanup_token_scope_denied",
+      });
+    }
+    const issuedAt = now();
+    if (!Number.isSafeInteger(issuedAt) || issuedAt < 1) throw new TypeError("Creator Library cleanup token clock is invalid.");
+    const header = { alg: signer.algorithm, typ: "JWT", ...(signer.kid ? { kid: signer.kid } : {}) };
+    const payload = {
+      role: "private_media_creator_library_cleanup_worker",
+      sub: subject,
+      iat: issuedAt,
+      exp: issuedAt + expiresInSeconds,
+      jti: randomUUID(),
+      storage_operation: operation,
+      storage_bucket: bucketId,
+      storage_object_key: objectKey,
+      creator_id: creatorId,
+      creator_library_upload_session_id: uploadSessionId,
+      creator_library_cleanup_job_id: cleanupJobId,
+      creator_library_cleanup_lease_token: leaseToken,
+    };
+    const signingInput = encode(header) + "." + encode(payload);
+    return signingInput + "." + signer.sign(signingInput).toString("base64url");
+  };
+}
