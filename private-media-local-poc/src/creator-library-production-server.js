@@ -1,0 +1,255 @@
+import { createServer } from "node:http";
+import { Pool } from "pg";
+import { createSupabaseAuthVerifier } from "./supabase-auth.js";
+import { PostgresCreatorLibraryVideoRepository } from "./postgres-creator-library-video-repository.js";
+import { createCreatorLibraryTusUploadProvider } from "./creator-library-tus-upload-provider.js";
+import { createCreatorLibraryStorageVerifier } from "./creator-library-storage-verifier.js";
+import { createCreatorLibraryUploadHandler } from "./creator-library-upload-http.js";
+
+const MAX_UPLOAD_BYTES = 2_000_000_000;
+const DEFAULT_PORT = 4180;
+
+function configError(message) {
+  throw new Error("Creator Library gateway configuration error: " + message);
+}
+
+function parseConfig(env) {
+  const required = [
+    "CREATOR_LIBRARY_DATABASE_URL",
+    "CREATOR_LIBRARY_PUBLIC_ORIGIN",
+    "SUPABASE_URL",
+    "SUPABASE_PUBLISHABLE_KEY",
+    "SUPABASE_CREATOR_LIBRARY_STORAGE_WORKER_SUBJECT",
+  ];
+  for (const key of required) {
+    if (typeof env[key] !== "string" || !env[key].trim()) configError(key + " is required.");
+  }
+  if (!env.SUPABASE_CREATOR_LIBRARY_STORAGE_WORKER_SIGNING_JWK && !env.SUPABASE_LEGACY_JWT_SECRET) {
+    configError("Configure an ES256 worker signing JWK or an explicit legacy HS256 JWT secret.");
+  }
+  if (env.SUPABASE_CREATOR_LIBRARY_STORAGE_WORKER_SIGNING_JWK && env.SUPABASE_LEGACY_JWT_SECRET) {
+    configError("Configure only one worker JWT signing key.");
+  }
+
+  let databaseUrl;
+  try { databaseUrl = new URL(env.CREATOR_LIBRARY_DATABASE_URL); }
+  catch { configError("CREATOR_LIBRARY_DATABASE_URL must be a valid PostgreSQL URL."); }
+  if (!["postgres:", "postgresql:"].includes(databaseUrl.protocol)) {
+    configError("CREATOR_LIBRARY_DATABASE_URL must use PostgreSQL.");
+  }
+  const databaseUser = decodeURIComponent(databaseUrl.username || "").toLowerCase();
+  if (!databaseUser || !databaseUrl.password || ["postgres", "service_role", "supabase_admin", "authenticator", "private_media_gateway", "private_media_creator_library_worker", "private_media_creator_library_storage_worker"].includes(databaseUser)) {
+    configError("Use a dedicated backend login role that is a member of private_media_gateway; never connect as postgres or service_role.");
+  }
+  const loopbackDatabase = ["localhost", "127.0.0.1", "::1"].includes(databaseUrl.hostname);
+  if (!loopbackDatabase && !["require", "verify-ca", "verify-full"].includes(databaseUrl.searchParams.get("sslmode"))) {
+    configError("Remote PostgreSQL connections must require TLS.");
+  }
+
+  let supabaseUrl;
+  try { supabaseUrl = new URL(env.SUPABASE_URL); }
+  catch { configError("SUPABASE_URL must be a valid URL."); }
+  const loopbackSupabase = supabaseUrl.protocol === "http:" && ["localhost", "127.0.0.1"].includes(supabaseUrl.hostname);
+  if (supabaseUrl.protocol !== "https:" && !loopbackSupabase) configError("Remote Supabase URLs must use HTTPS.");
+
+  let publicOrigin;
+  try { publicOrigin = new URL(env.CREATOR_LIBRARY_PUBLIC_ORIGIN); }
+  catch { configError("CREATOR_LIBRARY_PUBLIC_ORIGIN must be an absolute origin."); }
+  const loopbackOrigin = publicOrigin.protocol === "http:" && ["localhost", "127.0.0.1"].includes(publicOrigin.hostname);
+  if ((publicOrigin.protocol !== "https:" && !loopbackOrigin) ||
+      publicOrigin.origin !== env.CREATOR_LIBRARY_PUBLIC_ORIGIN.replace(/\/$/, "") ||
+      publicOrigin.pathname !== "/" || publicOrigin.search || publicOrigin.hash) {
+    configError("CREATOR_LIBRARY_PUBLIC_ORIGIN must be an HTTPS origin (HTTP only for loopback tests), without a path.");
+  }
+
+  const port = env.CREATOR_LIBRARY_PORT === undefined ? DEFAULT_PORT : Number(env.CREATOR_LIBRARY_PORT);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) configError("CREATOR_LIBRARY_PORT must be between 0 and 65535.");
+  const host = env.CREATOR_LIBRARY_HOST || "127.0.0.1";
+  const poolMax = env.CREATOR_LIBRARY_DATABASE_POOL_MAX === undefined ? 10 : Number(env.CREATOR_LIBRARY_DATABASE_POOL_MAX);
+  if (!Number.isInteger(poolMax) || poolMax < 1 || poolMax > 50) configError("CREATOR_LIBRARY_DATABASE_POOL_MAX must be between 1 and 50.");
+
+  return {
+    databaseUrl: env.CREATOR_LIBRARY_DATABASE_URL,
+    publicOrigin: publicOrigin.origin,
+    supabaseUrl: supabaseUrl.origin,
+    publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
+    workerSubject: env.SUPABASE_CREATOR_LIBRARY_STORAGE_WORKER_SUBJECT,
+    signingJwk: env.SUPABASE_CREATOR_LIBRARY_STORAGE_WORKER_SIGNING_JWK || null,
+    legacyJwtSecret: env.SUPABASE_LEGACY_JWT_SECRET || null,
+    port, host, poolMax,
+  };
+}
+
+function sendJson(response, status, body) {
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+  });
+  response.end(JSON.stringify(body));
+}
+
+/**
+ * Independent production HTTP service for Creator Library uploads.
+ * It never imports or mounts the local View Once mock server.
+ */
+export function createCreatorLibraryProductionServer({
+  env = process.env,
+  fetchImpl = fetch,
+  pool: suppliedPool = null,
+} = {}) {
+  const config = parseConfig(env);
+  const ownsPool = !suppliedPool;
+  const pool = suppliedPool ?? new Pool({
+    connectionString: config.databaseUrl,
+    max: config.poolMax,
+    connectionTimeoutMillis: 5000,
+    idleTimeoutMillis: 30000,
+    statement_timeout: 15000,
+    application_name: "creator-library-production-gateway",
+  });
+
+  const verifyAccessToken = createSupabaseAuthVerifier({
+    supabaseUrl: config.supabaseUrl,
+    publishableKey: config.publishableKey,
+    fetchImpl,
+    timeoutMs: 5000,
+  });
+  const repository = new PostgresCreatorLibraryVideoRepository({
+    pool,
+    gatewayRole: "private_media_gateway",
+    workerRole: "private_media_creator_library_worker",
+    maxUploadBytes: MAX_UPLOAD_BYTES,
+  });
+  const tusUploads = createCreatorLibraryTusUploadProvider({
+    supabaseUrl: config.supabaseUrl,
+    bucketId: "creator-library-staging",
+    maxUploadBytes: MAX_UPLOAD_BYTES,
+  });
+  const storageVerifier = createCreatorLibraryStorageVerifier({
+    projectUrl: config.supabaseUrl,
+    bucketId: "creator-library-staging",
+    publishableKey: config.publishableKey,
+    tokenIssuerOptions: {
+      signingJwk: config.signingJwk,
+      legacyJwtSecret: config.legacyJwtSecret,
+      subject: config.workerSubject,
+    },
+    fetchImpl,
+  });
+  const handleUpload = createCreatorLibraryUploadHandler({
+    verifyAccessToken,
+    repository,
+    tusUploads,
+    storageVerifier,
+  });
+
+  const server = createServer(async (request, response) => {
+    const origin = request.headers.origin;
+    if (origin) {
+      if (origin !== config.publicOrigin) {
+        sendJson(response, 403, { error: "Origin is not allowed." });
+        return;
+      }
+      response.setHeader("Access-Control-Allow-Origin", config.publicOrigin);
+      response.setHeader("Vary", "Origin");
+    }
+
+    if (request.method === "OPTIONS") {
+      if (!origin) {
+        sendJson(response, 400, { error: "A valid Origin header is required for preflight." });
+        return;
+      }
+      response.writeHead(204, {
+        "Access-Control-Allow-Origin": config.publicOrigin,
+        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+        "Access-Control-Allow-Headers": "Authorization, Content-Type",
+        "Access-Control-Max-Age": "600",
+        "Vary": "Origin",
+        "Cache-Control": "no-store",
+      });
+      response.end();
+      return;
+    }
+
+    if (request.method === "GET" && request.url === "/healthz") {
+      sendJson(response, 200, { status: "ok", service: "creator-library-gateway" });
+      return;
+    }
+    if (request.method === "GET" && request.url === "/readyz") {
+      try {
+        await verifyDatabaseRole();
+        sendJson(response, 200, { status: "ready", service: "creator-library-gateway" });
+      } catch {
+        sendJson(response, 503, { status: "not_ready", service: "creator-library-gateway" });
+      }
+      return;
+    }
+
+    try {
+      if (await handleUpload(request, response)) return;
+      sendJson(response, 404, { error: "Route not found." });
+    } catch {
+      if (!response.headersSent) sendJson(response, 500, { error: "Creator Library gateway request failed." });
+      else response.destroy();
+    }
+  });
+
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 15_000;
+  server.keepAliveTimeout = 5_000;
+
+  async function verifyDatabaseRole() {
+    const result = await pool.query(
+      `SELECT pg_has_role(current_user, 'private_media_gateway', 'MEMBER') AS is_gateway_member,
+              r.rolsuper, r.rolinherit, r.rolbypassrls
+       FROM pg_roles AS r WHERE r.rolname = current_user`,
+    );
+    const role = result.rows?.[0];
+    if (!role || role.is_gateway_member !== true || role.rolsuper !== false ||
+        role.rolinherit !== false || role.rolbypassrls !== false) {
+      throw new Error("Database login must be a dedicated NOINHERIT, NOBYPASSRLS member of private_media_gateway.");
+    }
+    return true;
+  }
+
+  let closing = false;
+  let expiryTimer = null;
+  async function close() {
+    if (closing) return;
+    closing = true;
+    if (expiryTimer) clearInterval(expiryTimer);
+    expiryTimer = null;
+    if (server.listening) {
+      await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+    if (ownsPool) await pool.end();
+  }
+
+  async function listen() {
+    if (server.listening) return server.address();
+    await verifyDatabaseRole();
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(config.port, config.host, () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+    if (!expiryTimer) {
+      const sweepExpiredUploads = () => {
+        repository.expireUploadSessions({ batchSize: 100 }).catch(() => {
+          // The durable queue is retried on the next sweep; no request path is blocked.
+        });
+      };
+      sweepExpiredUploads();
+      expiryTimer = setInterval(sweepExpiredUploads, 60_000);
+      expiryTimer.unref?.();
+    }
+    return server.address();
+  }
+
+  return { server, pool, config, listen, close };
+}
