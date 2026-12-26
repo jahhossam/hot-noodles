@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test && node --check scripts/run-view-once-processing-worker.mjs && node --check scripts/run-view-once-validation-worker.mjs && node --check scripts/validate-view-once-rendition.mjs",
+    "test": "node --test && node --check scripts/run-view-once-processing-worker.mjs && node --check scripts/run-view-once-validation-worker.mjs && node --check scripts/validate-view-once-rendition.mjs && node --check src/creator-library-production-server.js && node --check scripts/run-creator-library-gateway.mjs",
     "fixtures:media": "bash scripts/generate-media-fixtures.sh",
     "fixtures:normalize": "bash scripts/normalize-media-fixtures.sh",
     "gateway:smoke": "bash scripts/smoke-file-gateway.sh",
