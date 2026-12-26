@@ -216,6 +216,13 @@ BEGIN
     RAISE EXCEPTION 'Creator Library upload sessions are not gateway-only';
   END IF;
 
+  IF NOT has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_upload_sessions', 'SELECT')
+     OR NOT has_column_privilege('private_media_creator_library_worker', 'private_media.creator_library_upload_sessions', 'state', 'UPDATE')
+     OR has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_upload_sessions', 'DELETE')
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='creator_library_upload_session_transition_guard' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION 'Creator Library worker session access or transition guard is missing';
+  END IF;
+
   IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_processing_jobs', 'INSERT')
      OR has_table_privilege('private_media_gateway', 'private_media.creator_library_processing_jobs', 'SELECT')
      OR has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_processing_jobs', 'SELECT') IS NOT TRUE
@@ -240,8 +247,8 @@ BEGIN
     RAISE EXCEPTION 'Creator Library media ownership or lifecycle guard is missing';
   END IF;
 
-  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 49 THEN
-    RAISE EXCEPTION 'expected forty-nine scoped private-media RLS policies';
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 51 THEN
+    RAISE EXCEPTION 'expected fifty-one scoped private-media RLS policies';
   END IF;
 
   IF NOT EXISTS (
