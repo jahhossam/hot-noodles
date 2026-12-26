@@ -216,9 +216,12 @@ export function createCreatorLibraryProductionServer({
   }
 
   let closing = false;
+  let expiryTimer = null;
   async function close() {
     if (closing) return;
     closing = true;
+    if (expiryTimer) clearInterval(expiryTimer);
+    expiryTimer = null;
     if (server.listening) {
       await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
@@ -235,6 +238,16 @@ export function createCreatorLibraryProductionServer({
         resolve();
       });
     });
+    if (!expiryTimer) {
+      const sweepExpiredUploads = () => {
+        repository.expireUploadSessions({ batchSize: 100 }).catch(() => {
+          // The durable queue is retried on the next sweep; no request path is blocked.
+        });
+      };
+      sweepExpiredUploads();
+      expiryTimer = setInterval(sweepExpiredUploads, 60_000);
+      expiryTimer.unref?.();
+    }
     return server.address();
   }
 
