@@ -62,6 +62,9 @@ function validateTusResult(result, upload) {
       result.metadata.bucketName !== upload.stagingBucket ||
       result.metadata.objectName !== upload.stagingObjectKey ||
       result.metadata.contentType !== upload.expectedContentType ||
+      result.authMode !== "supabase-user" ||
+      !Number.isSafeInteger(result.maxUploadBytes) ||
+      result.maxUploadBytes < upload.expectedSizeBytes || result.maxUploadBytes > 2_000_000_000 ||
       result.expiresAt !== upload.expiresAt) {
     throw new HttpError(503, "The resumable upload provider returned an invalid scoped upload configuration.");
   }
