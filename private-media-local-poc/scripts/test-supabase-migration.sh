@@ -260,10 +260,6 @@ BEGIN
      OR has_table_privilege('private_media_creator_library_storage_worker', 'private_media.creator_library_upload_sessions', 'SELECT')
      OR NOT has_function_privilege('private_media_creator_library_storage_worker',
        'private_media.creator_library_storage_worker_allows(text,text)', 'EXECUTE')
-     OR has_function_privilege('authenticated',
-       'private_media.creator_library_storage_worker_allows(text,text)', 'EXECUTE')
-     OR has_function_privilege('service_role',
-       'private_media.creator_library_storage_worker_allows(text,text)', 'EXECUTE')
      OR NOT EXISTS (
        SELECT 1 FROM pg_policies
        WHERE schemaname='storage' AND tablename='objects'
