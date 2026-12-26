@@ -27,6 +27,8 @@ test("worker Storage read is bound to one creator, session, exact key and active
   assert.match(sql, /SECURITY DEFINER[\s\S]*?private_media\.creator_library_upload_sessions/i);
   assert.match(sql, /REVOKE ALL ON FUNCTION private_media\.creator_library_storage_worker_allows[\s\S]*?FROM PUBLIC, anon, authenticated, service_role/i);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION private_media\.creator_library_storage_worker_allows[\s\S]*?TO PUBLIC/i);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION private_media\.view_once_upload_session_allows[\s\S]*?TO private_media_creator_library_storage_worker/i);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION private_media\.view_once_cleanup_storage_delete_allows[\s\S]*?TO private_media_creator_library_storage_worker/i);
   assert.doesNotMatch(sql, /GRANT SELECT ON TABLE private_media\.creator_library_upload_sessions TO private_media_creator_library_storage_worker/i);
   assert.match(sql, /AS RESTRICTIVE FOR SELECT TO private_media_creator_library_storage_worker/i);
   assert.doesNotMatch(sql, /FOR INSERT TO private_media_creator_library_storage_worker/i);
