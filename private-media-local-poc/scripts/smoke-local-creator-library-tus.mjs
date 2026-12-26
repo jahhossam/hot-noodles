@@ -5,10 +5,12 @@ import pg from "pg";
 const { Pool } = pg;
 const base = process.env.SUPABASE_URL?.replace(/\/$/, "");
 const apiKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const databaseUrl = process.env.SUPABASE_DB_URL;
 for (const [name, value] of Object.entries({
   SUPABASE_URL: base,
   SUPABASE_PUBLISHABLE_KEY: apiKey,
+  SUPABASE_SERVICE_ROLE_KEY: serviceKey,
   SUPABASE_DB_URL: databaseUrl,
 })) if (!value) throw new Error(name + " is required.");
 
@@ -41,6 +43,8 @@ async function createUser(email) {
 let owner;
 let other;
 let uploadUrl;
+let objectUrl;
+let storageObjectCreated = false;
 let createdSession = false;
 try {
   owner = await createUser(ownerEmail);
@@ -118,11 +122,12 @@ try {
   assert.equal(complete.status, 200);
   assert.equal(complete.headers.get("upload-offset"), String(bytes.length));
 
-  const objectUrl = base + "/storage/v1/object/authenticated/" + bucket + "/" +
+  objectUrl = base + "/storage/v1/object/" + bucket + "/" +
     key.split("/").map(encodeURIComponent).join("/");
   const ownerRead = await fetch(objectUrl, { headers: { apikey: apiKey, Authorization: "Bearer " + owner.token } });
   assert.equal(ownerRead.status, 200, "Creator cannot read own completed staging object.");
   assert.deepEqual(Buffer.from(await ownerRead.arrayBuffer()), bytes);
+  storageObjectCreated = true;
 
   const otherRead = await fetch(objectUrl, { headers: { apikey: apiKey, Authorization: "Bearer " + other.token } });
   assert.ok([400, 401, 403, 404].includes(otherRead.status),
@@ -160,6 +165,15 @@ try {
 } finally {
   if (uploadUrl && owner?.token) {
     await fetch(uploadUrl, { method: "DELETE", headers: headers(owner.token) }).catch(() => {});
+  }
+  if (storageObjectCreated && objectUrl) {
+    const removed = await fetch(objectUrl, {
+      method: "DELETE",
+      headers: { apikey: serviceKey, Authorization: "Bearer " + serviceKey },
+    }).catch(() => null);
+    if (removed && ![200, 204, 404].includes(removed.status)) {
+      console.error("Local test cleanup could not remove the synthetic Storage object:", removed.status);
+    }
   }
   if (createdSession) {
     await pool.query("DELETE FROM private_media.creator_library_upload_sessions WHERE id = $1", [uploadId]).catch(() => {});
