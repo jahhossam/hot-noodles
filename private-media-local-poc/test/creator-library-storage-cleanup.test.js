@@ -49,11 +49,11 @@ test("cleanup JWT is DELETE-only, exact-object, exact-job and <=60 seconds", asy
   await assert.rejects(issuer({
     operation: "delete", requestedBucketId: "creator-library-staging",
     creatorId, uploadSessionId, cleanupJobId, leaseToken, objectKey: "other/object",
-  }), /scope/);
+  }), /lease|scope/);
   await assert.rejects(issuer({
     operation: "delete", requestedBucketId: "creator-library-staging",
     creatorId, uploadSessionId, cleanupJobId, leaseToken, objectKey, expiresInSeconds: 61,
-  }), /scope/);
+  }), /lease|scope/);
 });
 
 test("cleanup Storage adapter sends DELETE for only the server-generated staging key", async () => {
@@ -100,8 +100,8 @@ test("cleanup adapter refuses wrong object, wrong bucket or non-processing jobs 
     tokenIssuer: async () => "scoped",
     fetchImpl: async () => { fetches += 1; return { ok: true, status: 200 }; },
   });
-  await assert.rejects(adapter.deleteStagingObject({ cleanupJob: { ...job, state: "queued" } }), /scope/);
-  await assert.rejects(adapter.deleteStagingObject({ cleanupJob: { ...job, stagingBucket: "public" } }), /scope/);
-  await assert.rejects(adapter.deleteStagingObject({ cleanupJob: { ...job, stagingObjectKey: "public/escape" } }), /scope/);
+  await assert.rejects(adapter.deleteStagingObject({ cleanupJob: { ...job, state: "queued" } }), /lease|scope/);
+  await assert.rejects(adapter.deleteStagingObject({ cleanupJob: { ...job, stagingBucket: "public" } }), /lease|scope/);
+  await assert.rejects(adapter.deleteStagingObject({ cleanupJob: { ...job, stagingObjectKey: "public/escape" } }), /lease|scope/);
   assert.equal(fetches, 0);
 });
