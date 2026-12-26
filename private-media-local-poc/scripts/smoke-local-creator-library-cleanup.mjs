@@ -114,7 +114,7 @@ try {
   assert.equal(cancelled?.cleanupJob?.state, "queued");
   assert.equal(cancelled.cleanupJob.stagingObjectKey, key);
 
-  const job = await repository.claimNextCleanupJob();
+  const job = await repository.claimNextCleanupJob({});
   assert.ok(job, "Cleanup worker did not claim the queued job.");
   assert.equal(job.id, cancelled.cleanupJob.id);
   assert.equal(job.state, "processing");
