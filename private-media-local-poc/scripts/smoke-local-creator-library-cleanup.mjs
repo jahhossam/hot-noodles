@@ -90,7 +90,9 @@ try {
   });
   assert.equal(created.status, 201,
     "Creator TUS create failed: " + created.status + " " + (await created.text()).slice(0, 300));
-  uploadUrl = new URL(created.headers.get("location"), base).toString();
+  const location = created.headers.get("location");
+  assert.ok(location, "TUS response omitted Location.");
+  uploadUrl = new URL(location, base).toString();
 
   const uploaded = await fetch(uploadUrl, {
     method: "PATCH",
@@ -160,8 +162,8 @@ try {
   } catch (error) {
     expiredLeaseError = error;
   }
-  assert.equal(expiredLeaseResult?.deleted, undefined,
-    "Storage treated a denied expired-lease DELETE as a successful deletion.");
+  assert.ok(expiredLeaseError,
+    "Storage accepted or treated a denied expired-lease DELETE as an absent object.");
   observed = await adminRead(url);
   assert.equal(observed.status, 200, "Expired lease removed the staging object.");
   await observed.arrayBuffer();
