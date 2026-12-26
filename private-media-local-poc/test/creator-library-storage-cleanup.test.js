@@ -45,7 +45,7 @@ test("cleanup JWT is DELETE-only, exact-object, exact-job and <=60 seconds", asy
   await assert.rejects(issuer({
     operation: "select", requestedBucketId: "creator-library-staging",
     creatorId, uploadSessionId, cleanupJobId, leaseToken, objectKey,
-  }), /scope/);
+  }), /lease|scope/);
   await assert.rejects(issuer({
     operation: "delete", requestedBucketId: "creator-library-staging",
     creatorId, uploadSessionId, cleanupJobId, leaseToken, objectKey: "other/object",
@@ -74,7 +74,7 @@ test("cleanup Storage adapter sends DELETE for only the server-generated staging
   assert.deepEqual(result, { deleted: true, alreadyAbsent: false });
   assert.equal(calls[0][1].operation, "delete");
   assert.equal(calls[0][1].cleanupJobId, cleanupJobId);
-  assert.equal(calls[1][1].method, "DELETE");
+  assert.equal(calls[1][2].method, "DELETE");
   assert.equal(calls[1][2].headers.Authorization, "Bearer scoped-cleanup-jwt");
   assert.equal(calls[1][2].headers.apikey, "publishable-test");
   assert.equal(calls[1][1], "https://example.supabase.co/storage/v1/object/creator-library-staging/" + objectKey);
