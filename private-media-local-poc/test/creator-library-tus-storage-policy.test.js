@@ -29,6 +29,9 @@ test("TUS policies provide only owner-scoped select, insert and update, with res
   assert.match(sql, /AS RESTRICTIVE FOR SELECT TO public/i);
   assert.match(sql, /AS RESTRICTIVE FOR INSERT TO public/i);
   assert.match(sql, /AS RESTRICTIVE FOR UPDATE TO public/i);
+  assert.match(sql, /CASE[\s\S]*?WHEN bucket_id <> 'creator-library-staging' THEN true[\s\S]*?WHEN \(SELECT auth\.role\(\)\) = 'authenticated'/i);
+  assert.match(sql, /WHEN \(SELECT auth\.role\(\)\) = 'private_media_creator_library_storage_worker'[\s\S]*?private_media\.creator_library_storage_worker_allows/i);
+  assert.doesNotMatch(sql, /OR private_media\.creator_library_upload_session_allows/i);
   assert.match(sql, /AS RESTRICTIVE FOR DELETE TO public/i);
   assert.doesNotMatch(sql, /FOR DELETE TO authenticated/i);
   assert.match(sql, /NEW\.name IS DISTINCT FROM OLD\.name/i);
