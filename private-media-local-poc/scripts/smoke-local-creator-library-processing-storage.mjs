@@ -137,6 +137,7 @@ try {
     creatorId: user.id, uploadSessionId: uploadId,
     processingJobId: job.id, leaseToken: job.leaseToken,
     objectKey: key, contentType: "video/mp4", expectedSizeBytes: sourceBytes.length,
+    expectedSha256: sha256(sourceBytes), storageProjectRef: "hot-noodles-tus-ci",
   };
   const sourceRead = await fetch(objectUrl(stagingBucket, key), {
     headers: { apikey: apiKey, Authorization: "Bearer " + await issueToken(sourceTokenArgs) },
@@ -157,6 +158,7 @@ try {
     requestedBucketId: finalBucket, creatorId: user.id, uploadSessionId: uploadId,
     processingJobId: job.id, leaseToken: job.leaseToken,
     objectKey: finalVideoKey, contentType: "video/mp4", expectedSizeBytes: finalBytes.length,
+    expectedSha256: sha256(finalBytes), storageProjectRef: "hot-noodles-tus-ci",
   };
   const finalUrl = objectUrl(finalBucket, finalVideoKey);
   const inserted = await fetch(finalUrl, {
