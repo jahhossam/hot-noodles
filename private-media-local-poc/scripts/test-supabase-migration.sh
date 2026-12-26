@@ -1094,7 +1094,9 @@ BEGIN
      OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
        'private_media.creator_library_processing_media_registry_allows(uuid,text,text,text,text,text,text,bigint,text,text,uuid)', 'EXECUTE')
      OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
-       'public.register_creator_library_media_object(uuid)', 'EXECUTE')
+       'private_media.creator_library_processing_media_registry_guard(uuid,text,text,text,text,text,text,bigint,text,text,uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
+       'public.register_creator_library_media_object(uuid,uuid,text,text,text,bigint,text)', 'EXECUTE')
      OR has_table_privilege('anon', 'public.media_objects', 'INSERT')
      OR has_table_privilege('authenticated', 'public.media_objects', 'INSERT') THEN
     RAISE EXCEPTION 'Creator Library media registry grants are broader or narrower than intended';
