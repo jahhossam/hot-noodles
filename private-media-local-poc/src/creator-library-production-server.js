@@ -164,7 +164,7 @@ export function createCreatorLibraryProductionServer({
       }
       response.writeHead(204, {
         "Access-Control-Allow-Origin": config.publicOrigin,
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
         "Access-Control-Allow-Headers": "Authorization, Content-Type",
         "Access-Control-Max-Age": "600",
         "Vary": "Origin",
