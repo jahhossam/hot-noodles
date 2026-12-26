@@ -88,6 +88,7 @@ jobs:
             20261226200000_creator_library_video_pipeline.sql \
             20261226210000_creator_library_tus_storage_rls.sql \
             20261226220000_creator_library_storage_worker.sql
+            20261226220000_creator_library_storage_worker.sql
           do
             cp "supabase/migrations/$migration" "$workdir/supabase/migrations/"
           done
