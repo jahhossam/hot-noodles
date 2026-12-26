@@ -1,6 +1,6 @@
 # Creator Library video pipeline architecture
 
-**Status:** design decision and implementation contract only. This document does not create or apply migrations, buckets, Storage policies, credentials, workers, routes, or deployments.
+**Status:** design decision plus branch-only implementation contract. Product migrations, a private staging-bucket policy, the scoped TUS provider and dependency-injected upload routes exist in the branch. Nothing has been applied to hosted Supabase, and no production gateway, worker or deployment is active.
 
 **Current implementation status (2026-12-26):** The durable upload-session, processing-job and catalogue schema is implemented in migration `20261226200000_creator_library_video_pipeline.sql`, with the PostgreSQL repository in `private-media-local-poc/src/postgres-creator-library-video-repository.js`. The dependency-injected upload HTTP contract is in `creator-library-upload-http.js`. The direct TUS provider is in `creator-library-tus-upload-provider.js`; it returns only the private resumable endpoint and exact server-generated object metadata. Browser requests use the creator's own Supabase Auth JWT. Migration `20261226210000_creator_library_tus_storage_rls.sql` creates the private staging bucket and restricts Storage access to the authenticated creator's exact active, unexpired session key. Unit/SQL-contract tests and a disposable local-Supabase TUS smoke test cover create, chunk, resume, owner isolation, private reads and expiry. The production HTTP service is still not bootstrapped, actual Storage completion verification and cleanup are not wired to these routes, and the new live TUS workflow must pass before this boundary is considered verified. No hosted migration, bucket or policy has been applied.\n\n## Product boundary
 
@@ -118,7 +118,7 @@ Technical checks do not establish consent, copyright ownership or legality. Malw
 
 ## Required migrations and role boundaries
 
-Before route implementation, prepare migrations for upload sessions, processing jobs, catalogue metadata and moderation history. Extend `public.media_objects` owner policies only for the dedicated Creator Library final bucket and exact owner-prefixed keys; do not broaden the existing `private-media` policies.
+Branch migrations now define upload sessions, processing jobs, catalogue metadata, download grants, access audit and report history. The TUS migration provisions a private staging bucket and exact-session Storage policies. The separate final-media bucket and narrowly scoped `public.media_objects` registration policies remain future work; do not broaden the existing `private-media` policies.
 
 Use separate identities:
 - gateway: create/read/update owned sessions and catalogue; enqueue jobs; issue access decisions; append audit events;
