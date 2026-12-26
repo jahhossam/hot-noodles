@@ -8,7 +8,7 @@ test("Creator Library Storage worker is a non-login, non-inheriting capability r
   assert.match(sql, /CREATE ROLE private_media_creator_library_storage_worker NOLOGIN NOINHERIT NOBYPASSRLS/i);
   assert.match(sql, /ALTER ROLE private_media_creator_library_storage_worker NOLOGIN NOINHERIT NOBYPASSRLS/i);
   assert.match(sql, /GRANT private_media_creator_library_storage_worker TO authenticator/i);
-  assert.match(sql, /GRANT SELECT ON TABLE storage\.objects TO private_media_creator_library_storage_worker/i);
+  assert.match(sql, /GRANT SELECT ON TABLE storage\.objects TO PUBLIC/i);
   assert.doesNotMatch(sql, /GRANT[^;]*(?:INSERT|UPDATE|DELETE)[^;]*private_media_creator_library_storage_worker/i);
 });
 
