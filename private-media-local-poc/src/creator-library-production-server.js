@@ -38,7 +38,7 @@ function parseConfig(env) {
     configError("CREATOR_LIBRARY_DATABASE_URL must use PostgreSQL.");
   }
   const databaseUser = decodeURIComponent(databaseUrl.username || "").toLowerCase();
-  if (!databaseUser || ["postgres", "service_role", "supabase_admin", "authenticator"].includes(databaseUser)) {
+  if (!databaseUser || !databaseUrl.password || ["postgres", "service_role", "supabase_admin", "authenticator"].includes(databaseUser)) {
     configError("Use a dedicated backend login role that is a member of private_media_gateway; never connect as postgres or service_role.");
   }
   const loopbackDatabase = ["localhost", "127.0.0.1", "::1"].includes(databaseUrl.hostname);
@@ -180,7 +180,7 @@ export function createCreatorLibraryProductionServer({
     }
     if (request.method === "GET" && request.url === "/readyz") {
       try {
-        await pool.query("SELECT 1");
+        await verifyDatabaseRole();
         sendJson(response, 200, { status: "ready", service: "creator-library-gateway" });
       } catch {
         sendJson(response, 503, { status: "not_ready", service: "creator-library-gateway" });
@@ -201,6 +201,20 @@ export function createCreatorLibraryProductionServer({
   server.requestTimeout = 15_000;
   server.keepAliveTimeout = 5_000;
 
+  async function verifyDatabaseRole() {
+    const result = await pool.query(
+      `SELECT pg_has_role(current_user, 'private_media_gateway', 'MEMBER') AS is_gateway_member,
+              r.rolsuper, r.rolinherit, r.rolbypassrls
+       FROM pg_roles AS r WHERE r.rolname = current_user`,
+    );
+    const role = result.rows?.[0];
+    if (!role || role.is_gateway_member !== true || role.rolsuper !== false ||
+        role.rolinherit !== false || role.rolbypassrls !== false) {
+      throw new Error("Database login must be a dedicated NOINHERIT, NOBYPASSRLS member of private_media_gateway.");
+    }
+    return true;
+  }
+
   let closing = false;
   async function close() {
     if (closing) return;
@@ -213,6 +227,7 @@ export function createCreatorLibraryProductionServer({
 
   async function listen() {
     if (server.listening) return server.address();
+    await verifyDatabaseRole();
     await new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(config.port, config.host, () => {
