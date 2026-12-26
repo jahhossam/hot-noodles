@@ -10,7 +10,7 @@
 export function createCreatorLibraryTusUploadProvider({
   supabaseUrl = process.env.SUPABASE_URL,
   bucketId = "creator-library-staging",
-  maxUploadBytes = 2 * 1024 * 1024 * 1024,
+  maxUploadBytes = 2_000_000_000,
   now = () => Date.now(),
 } = {}) {
   if (typeof supabaseUrl !== "string" || !supabaseUrl.trim()) {
