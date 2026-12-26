@@ -34,7 +34,7 @@ CREATE FUNCTION auth.jwt() RETURNS jsonb
 CREATE SCHEMA storage;
 CREATE FUNCTION storage.allow_only_operation(text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $allow$ SELECT true $allow$;
 CREATE FUNCTION storage.allow_any_operation(text[]) RETURNS boolean LANGUAGE sql IMMUTABLE AS $allow$ SELECT true $allow$;
-CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL DEFAULT false);
+CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL DEFAULT false, file_size_limit bigint, allowed_mime_types text[]);
 CREATE TABLE storage.objects (
   bucket_id text NOT NULL,
   name text NOT NULL,
