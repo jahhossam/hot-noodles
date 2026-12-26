@@ -1,7 +1,3 @@
-  assert.match(sql, /SECURITY DEFINER[\s\S]*?private_media\.creator_library_upload_sessions/i);
-  assert.match(sql, /REVOKE ALL ON FUNCTION private_media\.creator_library_storage_worker_allows[\s\S]*?FROM PUBLIC, anon, authenticated, service_role/i);
-  assert.match(sql, /GRANT EXECUTE ON FUNCTION private_media\.creator_library_storage_worker_allows[\s\S]*?TO private_media_creator_library_storage_worker/i);
-  assert.doesNotMatch(sql, /GRANT SELECT ON TABLE private_media\.creator_library_upload_sessions TO private_media_creator_library_storage_worker/i);
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -26,6 +22,10 @@ test("worker Storage read is bound to one creator, session, exact key and active
   assert.match(sql, /s\.staging_object_key = name/i);
   assert.match(sql, /s\.state IN \('created', 'uploading'\)/i);
   assert.match(sql, /s\.expires_at > statement_timestamp\(\)/i);
+  assert.match(sql, /SECURITY DEFINER[\s\S]*?private_media\.creator_library_upload_sessions/i);
+  assert.match(sql, /REVOKE ALL ON FUNCTION private_media\.creator_library_storage_worker_allows[\s\S]*?FROM PUBLIC, anon, authenticated, service_role/i);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION private_media\.creator_library_storage_worker_allows[\s\S]*?TO private_media_creator_library_storage_worker/i);
+  assert.doesNotMatch(sql, /GRANT SELECT ON TABLE private_media\.creator_library_upload_sessions TO private_media_creator_library_storage_worker/i);
   assert.match(sql, /AS RESTRICTIVE FOR SELECT TO private_media_creator_library_storage_worker/i);
   assert.doesNotMatch(sql, /FOR INSERT TO private_media_creator_library_storage_worker/i);
   assert.doesNotMatch(sql, /FOR UPDATE TO private_media_creator_library_storage_worker/i);
