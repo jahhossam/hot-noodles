@@ -1086,7 +1086,8 @@ SQL
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 DO $media_registry$
 BEGIN
-  IF NOT has_table_privilege('private_media_creator_library_processing_storage_worker', 'public.media_objects', 'SELECT')
+  IF NOT has_schema_privilege('private_media_creator_library_processing_storage_worker', 'public', 'USAGE')
+     OR NOT has_table_privilege('private_media_creator_library_processing_storage_worker', 'public.media_objects', 'SELECT')
      OR NOT has_table_privilege('private_media_creator_library_processing_storage_worker', 'public.media_objects', 'INSERT')
      OR has_table_privilege('private_media_creator_library_processing_storage_worker', 'public.media_objects', 'UPDATE')
      OR has_table_privilege('private_media_creator_library_processing_storage_worker', 'public.media_objects', 'DELETE')
