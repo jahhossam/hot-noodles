@@ -58,7 +58,6 @@ function safeUpload(upload) {
 
 function validateTusResult(result, upload) {
   if (!result || typeof result.endpoint !== "string" ||
-      typeof result.authorization !== "string" || !result.authorization.trim() ||
       typeof result.metadata !== "object" || !result.metadata ||
       result.metadata.bucketName !== upload.stagingBucket ||
       result.metadata.objectName !== upload.stagingObjectKey ||
@@ -73,7 +72,7 @@ function validateTusResult(result, upload) {
   }
   return {
     endpoint: endpoint.toString(),
-    authorization: result.authorization,
+    authMode: "supabase-user",
     metadata: {
       bucketName: result.metadata.bucketName,
       objectName: result.metadata.objectName,
