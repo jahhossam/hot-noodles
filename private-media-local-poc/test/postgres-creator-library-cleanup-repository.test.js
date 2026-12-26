@@ -47,6 +47,26 @@ test("creator cancellation atomically changes state and inserts one cleanup job"
   assert.ok(pool.calls.some(call => call.values.includes(upload) && call.sql.includes("creator_id = $2")));
 });
 
+test("a session already past expiry is atomically expired and queued by a cancellation request", async () => {
+  const pool = poolFor(sql => {
+    if (sql.includes("UPDATE private_media.creator_library_upload_sessions")) {
+      if (sql.includes("expires_at > $3")) return { rows: [], rowCount: 0 };
+      return { rows: [{ id: upload, creator_id: creator, staging_bucket: "creator-library-staging",
+        staging_object_key: creator + "/" + upload + "/source", state: "expired" }], rowCount: 1 };
+    }
+    if (sql.includes("INSERT INTO private_media.creator_library_upload_cleanup_jobs")) return { rows: [], rowCount: 1 };
+    if (sql.includes("SELECT id, upload_session_id")) return { rows: [cleanupRow], rowCount: 1 };
+    return { rows: [], rowCount: 0 };
+  });
+  const repo = new PostgresCreatorLibraryVideoRepository({ pool });
+  const result = await repo.cancelUploadSession({ uploadId: upload, creatorId: creator, now });
+  assert.equal(result.uploadState, "expired");
+  assert.equal(result.cleanupJob.state, "processing");
+  const expire = pool.calls.find(call => call.sql.includes("SET state = 'expired'"));
+  assert.ok(expire);
+  assert.match(expire.sql, /expires_at <= \$3/);
+});
+
 test("processed uploads are not cancellable and do not create cleanup work", async () => {
   const pool = poolFor(sql => {
     if (sql.includes("UPDATE private_media.creator_library_upload_sessions")) return { rows: [], rowCount: 0 };
