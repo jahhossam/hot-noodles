@@ -6,11 +6,11 @@ import { createCreatorLibraryCleanupStorageTokenIssuer } from "../src/creator-li
 import { createCreatorLibraryStorageCleanup } from "../src/creator-library-storage-cleanup.js";
 
 const { Pool } = pg;
-const base = process.env.LOCAL_SUPABASE_URL?.replace(/\/$/, "");
-const apiKey = process.env.LOCAL_SUPABASE_PUBLISHABLE_KEY;
-const serviceKey = process.env.LOCAL_SUPABASE_SERVICE_ROLE_KEY;
-const jwtSecret = process.env.LOCAL_SUPABASE_JWT_SECRET;
-const databaseUrl = process.env.LOCAL_SUPABASE_DB_URL;
+const base = (process.env.LOCAL_SUPABASE_URL ?? process.env.SUPABASE_URL)?.replace(/\/$/, "");
+const apiKey = process.env.LOCAL_SUPABASE_PUBLISHABLE_KEY ?? process.env.SUPABASE_PUBLISHABLE_KEY;
+const serviceKey = process.env.LOCAL_SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+const jwtSecret = process.env.LOCAL_SUPABASE_JWT_SECRET ?? process.env.SUPABASE_JWT_SECRET;
+const databaseUrl = process.env.LOCAL_SUPABASE_DB_URL ?? process.env.SUPABASE_DB_URL;
 for (const [name, value] of Object.entries({
   LOCAL_SUPABASE_URL: base,
   LOCAL_SUPABASE_PUBLISHABLE_KEY: apiKey,
