@@ -45,6 +45,13 @@ test("Creator Library video repository runs its full lifecycle against real Post
     });
     assert.equal(uploaded.state, "uploaded");
     assert.equal(uploaded.uploadedSha256, sha256);
+    await assert.rejects(
+      pool.query(
+        "UPDATE private_media.creator_library_upload_sessions SET uploaded_sha256 = $2 WHERE id = $1",
+        [uploadId, "cd".repeat(32)],
+      ),
+      /Verified upload checksum can only be recorded during upload completion/,
+    );
 
     const queued = await repo.enqueueProcessing({ uploadId, creatorId, jobId, now });
     assert.equal(queued.upload.state, "processing");
