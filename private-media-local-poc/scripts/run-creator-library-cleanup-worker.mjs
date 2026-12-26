@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
+import { pathToFileURL } from "node:url";
 import { PostgresCreatorLibraryVideoRepository } from "../src/postgres-creator-library-video-repository.js";
 import { createCreatorLibraryStorageCleanup } from "../src/creator-library-storage-cleanup.js";
 
@@ -48,6 +49,7 @@ export async function runCreatorLibraryCleanupWorker({
   fetchImpl = fetch,
   sleep = delay,
   maxIdleMs = 1000,
+  signal,
 } = {}) {
   const settings = config(env);
   const pool = new Pool({
@@ -87,7 +89,7 @@ export async function runCreatorLibraryCleanupWorker({
       throw new Error("Cleanup worker database login must be a dedicated NOINHERIT, NOBYPASSRLS member of private_media_creator_library_cleanup_worker.");
     }
 
-    while (!stopping) {
+    while (!stopping && !signal?.aborted) {
       const job = await repository.claimNextCleanupJob();
       if (!job) {
         await sleep(maxIdleMs);
@@ -115,15 +117,15 @@ export async function runCreatorLibraryCleanupWorker({
   }
 }
 
-if (import.meta.url === new URL(process.argv[1], "file:").href) {
-  let stop = () => {};
-  const worker = runCreatorLibraryCleanupWorker();
-  process.once("SIGINT", () => stop());
-  process.once("SIGTERM", () => stop());
-  worker.catch(error => {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const controller = new AbortController();
+  process.once("SIGINT", () => controller.abort());
+  process.once("SIGTERM", () => controller.abort());
+  try {
+    await runCreatorLibraryCleanupWorker({ signal: controller.signal });
+  } catch (error) {
     process.stderr.write("Creator Library cleanup worker stopped: " +
-      (typeof error?.message === "string" ? error.message : "unknown failure") + "\n");
+      (typeof error?.message === "string" ? error.message : "unknown failure") + "\\n");
     process.exitCode = 1;
-  });
-  await worker;
+  }
 }
