@@ -16,6 +16,14 @@ GRANT USAGE ON SCHEMA storage TO private_media_creator_library_storage_worker;
 GRANT SELECT ON TABLE storage.objects TO private_media_creator_library_storage_worker;
 
 GRANT USAGE ON SCHEMA private_media TO private_media_creator_library_storage_worker;
+-- Storage evaluates existing View Once restrictive policies for every bucket.
+-- These boolean helpers return false for this worker's non-owner subject and
+-- non-delete operation, but must be executable so unrelated bucket policies
+-- do not block the Creator Library staging read.
+GRANT EXECUTE ON FUNCTION private_media.view_once_upload_session_allows(text, text, jsonb)
+  TO private_media_creator_library_storage_worker;
+GRANT EXECUTE ON FUNCTION private_media.view_once_cleanup_storage_delete_allows(text, text)
+  TO private_media_creator_library_storage_worker;
 
 CREATE OR REPLACE FUNCTION private_media.creator_library_storage_worker_allows(
   p_bucket_id text,
