@@ -69,6 +69,6 @@ test("issuer rejects write operations, other buckets, other keys and excessive t
 });
 
 test("issuer fails closed without a dedicated subject and signing key", () => {
-  assert.throws(() => createCreatorLibraryStorageTokenIssuer({ subject }), /signing key/);
+  assert.throws(() => createCreatorLibraryStorageTokenIssuer({ subject }), /ES256 private JWK/);
   assert.throws(() => createCreatorLibraryStorageTokenIssuer({ legacyJwtSecret: secret }), /subject/);
 });
