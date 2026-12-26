@@ -19,6 +19,7 @@ on:
       - "supabase/migrations/**"
       - "private-media-local-poc/scripts/smoke-local-supabase-tus.mjs"
       - "private-media-local-poc/scripts/smoke-local-creator-library-tus.mjs"
+      - "private-media-local-poc/scripts/smoke-local-creator-library-cleanup.mjs"
       - "private-media-local-poc/sql/creator_library_tus_ci_fixture.sql"
       - ".github/workflows/view-once-local-supabase-tus.yml"
 
