@@ -201,7 +201,15 @@ try {
       "Content-Type": "application/json",
       Accept: "application/json",
     },
-    body: JSON.stringify({ p_id: mediaObjectId }),
+    body: JSON.stringify({
+      p_id: mediaObjectId,
+      p_owner_id: user.id,
+      p_storage_project_ref: "hot-noodles-tus-ci",
+      p_object_key: finalVideoKey,
+      p_mime_type: "video/mp4",
+      p_size_bytes: finalBytes.length,
+      p_checksum_sha256: sha256(finalBytes),
+    }),
   });
   assert.equal(registered.status, 200,
     "Processing lease could not register its canonical media row: " + registered.status + " " + (await registered.text()).slice(0, 300));
@@ -243,7 +251,15 @@ try {
       }),
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ p_id: randomUUID() }),
+    body: JSON.stringify({
+      p_id: randomUUID(),
+      p_owner_id: user.id,
+      p_storage_project_ref: "hot-noodles-tus-ci",
+      p_object_key: finalVideoKey,
+      p_mime_type: "video/mp4",
+      p_size_bytes: finalBytes.length,
+      p_checksum_sha256: sha256(finalBytes),
+    }),
   });
   assert.ok(denied(wrongLeaseRegistration.status),
     "A wrong processing lease registered a canonical media row: " + wrongLeaseRegistration.status);
