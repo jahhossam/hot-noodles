@@ -49,8 +49,10 @@ $function$;
 
 REVOKE ALL ON FUNCTION private_media.creator_library_storage_worker_allows(text, text)
   FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_media_creator_library_worker;
+-- Safe for PUBLIC policy evaluation: the helper returns true only for a
+-- server-signed JWT carrying the exact creator/session/object read capability.
 GRANT EXECUTE ON FUNCTION private_media.creator_library_storage_worker_allows(text, text)
-  TO private_media_creator_library_storage_worker;
+  TO PUBLIC;
 
 DROP POLICY IF EXISTS creator_library_storage_worker_select_exact ON storage.objects;
 CREATE POLICY creator_library_storage_worker_select_exact
