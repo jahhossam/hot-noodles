@@ -12,7 +12,8 @@ $role$;
 ALTER ROLE private_media_creator_library_cleanup_worker NOLOGIN NOINHERIT NOBYPASSRLS;
 GRANT private_media_creator_library_cleanup_worker TO authenticator;
 GRANT USAGE ON SCHEMA storage TO private_media_creator_library_cleanup_worker;
-GRANT DELETE ON TABLE storage.objects TO private_media_creator_library_cleanup_worker;
+GRANT SELECT, DELETE ON TABLE storage.objects TO private_media_creator_library_cleanup_worker;
+GRANT SELECT ON TABLE storage.buckets TO private_media_creator_library_cleanup_worker;
 GRANT USAGE ON SCHEMA private_media TO private_media_creator_library_cleanup_worker;
 
 -- Existing restrictive Storage policies are evaluated for every role. These
@@ -130,6 +131,42 @@ REVOKE ALL ON FUNCTION private_media.creator_library_cleanup_storage_delete_allo
 -- for one cancelled/expired session and its exact staging object returns true.
 GRANT EXECUTE ON FUNCTION private_media.creator_library_cleanup_storage_delete_allows(text, text)
   TO PUBLIC;
+
+-- Supabase Storage DELETE first reads the target object. The worker's
+-- SELECT is therefore available only for the same exact live delete lease.
+DROP POLICY IF EXISTS creator_library_cleanup_worker_select_for_delete ON storage.objects;
+CREATE POLICY creator_library_cleanup_worker_select_for_delete
+  ON storage.objects FOR SELECT TO private_media_creator_library_cleanup_worker
+  USING (
+    storage.allow_only_operation('storage.object.delete')
+    AND private_media.creator_library_cleanup_storage_delete_allows(bucket_id, name)
+  );
+
+DROP POLICY IF EXISTS creator_library_cleanup_worker_select_guard ON storage.objects;
+CREATE POLICY creator_library_cleanup_worker_select_guard
+  ON storage.objects AS RESTRICTIVE FOR SELECT TO private_media_creator_library_cleanup_worker
+  USING (
+    storage.allow_only_operation('storage.object.delete')
+    AND private_media.creator_library_cleanup_storage_delete_allows(bucket_id, name)
+  );
+
+-- Extend the TUS SELECT guard so it permits only this cleanup worker's
+-- exact leased object during a Storage DELETE operation.
+DROP POLICY IF EXISTS creator_library_tus_select_guard ON storage.objects;
+CREATE POLICY creator_library_tus_select_guard
+  ON storage.objects AS RESTRICTIVE FOR SELECT TO public
+  USING (
+    CASE
+      WHEN bucket_id <> 'creator-library-staging' THEN true
+      WHEN (SELECT auth.role()) = 'authenticated'
+        THEN private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
+      WHEN (SELECT auth.role()) = 'private_media_creator_library_storage_worker'
+        THEN private_media.creator_library_storage_worker_allows(bucket_id, name)
+      WHEN (SELECT auth.role()) = 'private_media_creator_library_cleanup_worker'
+        THEN private_media.creator_library_cleanup_storage_delete_allows(bucket_id, name)
+      ELSE false
+    END
+  );
 
 DROP POLICY IF EXISTS creator_library_cleanup_worker_delete_exact ON storage.objects;
 CREATE POLICY creator_library_cleanup_worker_delete_exact
