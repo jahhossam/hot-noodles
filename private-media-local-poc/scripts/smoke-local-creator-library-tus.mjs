@@ -176,8 +176,9 @@ try {
   await pool.query(
     `INSERT INTO private_media.creator_library_upload_sessions
        (id, creator_id, created_by, staging_bucket, staging_object_key,
-        expected_content_type, expected_size_bytes, state, expires_at)
-     VALUES ($1, $2, $2, $3, $4, 'video/mp4', $5, 'created', now() - interval '1 minute')`,
+        expected_content_type, expected_size_bytes, state, expires_at, created_at)
+     VALUES ($1, $2, $2, $3, $4, 'video/mp4', $5, 'created',
+             now() - interval '1 minute', now() - interval '2 minutes')`,
     [expiredId, owner.id, bucket, expiredKey, bytes.length],
   );
   const expiredMetadata = [
