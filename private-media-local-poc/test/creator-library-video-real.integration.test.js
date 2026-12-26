@@ -91,6 +91,10 @@ test("Creator Library video repository runs its full lifecycle against real Post
       jobId, leaseToken: claimed.leaseToken, now: new Date().toISOString(),
     }), null, "completed jobs must reject stale worker heartbeats");
   } finally {
+    await pool.query("DELETE FROM private_media.creator_library_assets WHERE id = $1", [assetId]).catch(() => {});
+    await pool.query("DELETE FROM private_media.creator_library_processing_jobs WHERE id = $1", [jobId]).catch(() => {});
+    await pool.query("DELETE FROM private_media.creator_library_upload_sessions WHERE id = $1", [uploadId]).catch(() => {});
+    await pool.query("DELETE FROM public.media_objects WHERE id = $1", [mediaId]).catch(() => {});
     await pool.query("DELETE FROM auth.users WHERE id = $1", [creatorId]).catch(() => {});
     await pool.end();
   }
