@@ -130,10 +130,16 @@ export class PostgresCreatorLibraryVideoRepository {
       const job = await client.query(
         `INSERT INTO private_media.creator_library_processing_jobs
           (id, upload_session_id, state, attempts, max_attempts, available_at, created_at, updated_at)
-         VALUES ($1,$2,'queued',0,$3,$4,$4,$4) RETURNING ${JOB_COLUMNS}`,
+         VALUES ($1,$2,'queued',0,$3,$4,$4,$4)`,
         [jobId, uploadId, maxAttempts, at],
       );
-      return { upload: uploadFromRow(updated.rows[0]), job: jobFromRow(job.rows[0]) };
+      if (job.rowCount !== 1) throw new Error("Processing job was not created.");
+      const queuedJob = jobFromRow({
+        id: jobId, upload_session_id: uploadId, state: "queued", attempts: 0,
+        max_attempts: maxAttempts, available_at: at, lease_token: null,
+        leased_until: null, heartbeat_at: null, last_error_code: null, completed_at: null,
+      });
+      return { upload: uploadFromRow(updated.rows[0]), job: queuedJob };
     });
   }
 
@@ -250,12 +256,17 @@ export class PostgresCreatorLibraryVideoRepository {
         `INSERT INTO private_media.creator_library_assets
           (id, creator_id, upload_session_id, video_media_id, poster_media_id,
            title, description, duration_seconds, lifecycle, moderation_status, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'draft','pending',$9,$9)
-         RETURNING id, creator_id, upload_session_id, video_media_id, poster_media_id,
-                   title, description, duration_seconds, lifecycle, moderation_status, created_at`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'draft','pending',$9,$9)`,
         [asset.id, source.creator_id, source.upload_session_id, asset.videoMediaId,
           asset.posterMediaId ?? null, asset.title.trim(), asset.description, asset.durationSeconds, at],
       );
+      if (inserted.rowCount !== 1) throw new Error("Creator Library draft asset was not registered.");
+      const registeredAsset = {
+        id: asset.id, creator_id: source.creator_id, upload_session_id: source.upload_session_id,
+        video_media_id: asset.videoMediaId, poster_media_id: asset.posterMediaId ?? null,
+        title: asset.title.trim(), description: asset.description, duration_seconds: asset.durationSeconds,
+        lifecycle: "draft", moderation_status: "pending", created_at: at,
+      };
       const session = await client.query(
         `UPDATE private_media.creator_library_upload_sessions
          SET state = 'processed', processed_at = $2, updated_at = $2
@@ -272,7 +283,7 @@ export class PostgresCreatorLibraryVideoRepository {
         [jobId, leaseToken, at],
       );
       if (job.rowCount !== 1) throw new Error("Processing job lease fence was lost.");
-      return { asset: inserted.rows[0], job: jobFromRow(job.rows[0]) };
+      return { asset: registeredAsset, job: jobFromRow(job.rows[0]) };
     });
   }
 }
