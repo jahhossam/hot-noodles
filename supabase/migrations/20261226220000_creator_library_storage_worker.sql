@@ -15,26 +15,49 @@ GRANT private_media_creator_library_storage_worker TO authenticator;
 GRANT USAGE ON SCHEMA storage TO private_media_creator_library_storage_worker;
 GRANT SELECT ON TABLE storage.objects TO private_media_creator_library_storage_worker;
 
+GRANT USAGE ON SCHEMA private_media TO private_media_creator_library_storage_worker;
+
+CREATE OR REPLACE FUNCTION private_media.creator_library_storage_worker_allows(
+  p_bucket_id text,
+  p_name text
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT COALESCE(
+    auth.jwt() ->> 'storage_operation' = 'select'
+    AND p_bucket_id = 'creator-library-staging'
+    AND p_bucket_id = auth.jwt() ->> 'storage_bucket'
+    AND p_name = auth.jwt() ->> 'storage_object_key'
+    AND EXISTS (
+      SELECT 1
+      FROM private_media.creator_library_upload_sessions AS s
+      WHERE s.id::text = auth.jwt() ->> 'creator_library_upload_session_id'
+        AND s.creator_id::text = auth.jwt() ->> 'creator_id'
+        AND s.staging_bucket = p_bucket_id
+        AND s.staging_object_key = p_name
+        AND p_name = s.creator_id::text || '/' || s.id::text || '/source'
+        AND s.state IN ('created', 'uploading')
+        AND s.expires_at > statement_timestamp()
+    ),
+    false
+  );
+$function$;
+
+REVOKE ALL ON FUNCTION private_media.creator_library_storage_worker_allows(text, text)
+  FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_media_creator_library_worker;
+GRANT EXECUTE ON FUNCTION private_media.creator_library_storage_worker_allows(text, text)
+  TO private_media_creator_library_storage_worker;
+
 DROP POLICY IF EXISTS creator_library_storage_worker_select_exact ON storage.objects;
 CREATE POLICY creator_library_storage_worker_select_exact
 ON storage.objects FOR SELECT TO private_media_creator_library_storage_worker
 USING (
   storage.allow_any_operation(ARRAY['storage.object.get_authenticated', 'storage.object.get_authenticated_info'])
-  AND auth.jwt() ->> 'storage_operation' = 'select'
-  AND bucket_id = 'creator-library-staging'
-  AND bucket_id = auth.jwt() ->> 'storage_bucket'
-  AND name = auth.jwt() ->> 'storage_object_key'
-  AND EXISTS (
-    SELECT 1
-    FROM private_media.creator_library_upload_sessions AS s
-    WHERE s.id::text = auth.jwt() ->> 'creator_library_upload_session_id'
-      AND s.creator_id::text = auth.jwt() ->> 'creator_id'
-      AND s.staging_bucket = bucket_id
-      AND s.staging_object_key = name
-      AND name = s.creator_id::text || '/' || s.id::text || '/source'
-      AND s.state IN ('created', 'uploading')
-      AND s.expires_at > statement_timestamp()
-  )
+  AND private_media.creator_library_storage_worker_allows(bucket_id, name)
 );
 
 DROP POLICY IF EXISTS creator_library_storage_worker_select_guard ON storage.objects;
@@ -42,20 +65,5 @@ CREATE POLICY creator_library_storage_worker_select_guard
 ON storage.objects AS RESTRICTIVE FOR SELECT TO private_media_creator_library_storage_worker
 USING (
   storage.allow_any_operation(ARRAY['storage.object.get_authenticated', 'storage.object.get_authenticated_info'])
-  AND auth.jwt() ->> 'storage_operation' = 'select'
-  AND bucket_id = 'creator-library-staging'
-  AND bucket_id = auth.jwt() ->> 'storage_bucket'
-  AND name = auth.jwt() ->> 'storage_object_key'
-  AND EXISTS (
-    SELECT 1
-    FROM private_media.creator_library_upload_sessions AS s
-    WHERE s.id::text = auth.jwt() ->> 'creator_library_upload_session_id'
-      AND s.creator_id::text = auth.jwt() ->> 'creator_id'
-      AND s.creator_id = (auth.jwt() ->> 'creator_id')::uuid
-      AND s.staging_bucket = bucket_id
-      AND s.staging_object_key = name
-      AND name = s.creator_id::text || '/' || s.id::text || '/source'
-      AND s.state IN ('created', 'uploading')
-      AND s.expires_at > statement_timestamp()
-  )
+  AND private_media.creator_library_storage_worker_allows(bucket_id, name)
 );
