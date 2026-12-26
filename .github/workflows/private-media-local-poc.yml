@@ -71,13 +71,58 @@ jobs:
         working-directory: private-media-local-poc
       - name: Start disposable local Supabase stack for Creator Library cleanup
         run: |
-          supabase start -x studio,imgproxy,analytics,vector,logflare,supavisor
-          supabase db reset --local
-          supabase status -o env > /tmp/local-supabase.env
+          WORKDIR="$RUNNER_TEMP/creator-library-cleanup-supabase"
+          mkdir -p "$WORKDIR/supabase/migrations"
+          printf 'project_id = "creator-library-cleanup-smoke"\n' > "$WORKDIR/supabase/config.toml"
+          cat > "$WORKDIR/supabase/migrations/20261222000000_cleanup_smoke_prerequisites.sql" <<'SQL'
+          CREATE TABLE IF NOT EXISTS public.profiles (
+            id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE
+          );
+          CREATE TABLE IF NOT EXISTS public.media_objects (
+            id uuid PRIMARY KEY,
+            owner_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+            storage_provider text NOT NULL DEFAULT 'supabase',
+            storage_connection_id uuid,
+            bucket_name text NOT NULL DEFAULT 'private-media',
+            object_key text NOT NULL,
+            mime_type text NOT NULL,
+            size_bytes bigint NOT NULL CHECK (size_bytes > 0),
+            status text NOT NULL DEFAULT 'ready'
+              CHECK (status IN ('uploading','ready','moving','missing','deleted'))
+          );
+          SQL
+          for migration in \
+            20261223211148_private_media_gateway_access.sql \
+            20261224000215_view_once_state_machine.sql \
+            20261224005218_view_once_upload_sessions.sql \
+            20261224120000_view_once_processing_queue.sql \
+            20261224143000_view_once_processed_state.sql \
+            20261224170000_view_once_tus_upload_rls.sql \
+            20261225120000_view_once_upload_cleanup_queue.sql \
+            20261225130000_view_once_upload_cleanup_storage.sql \
+            20261225140000_view_once_publication_approval_gate.sql \
+            20261225150000_view_once_moderator_review_functions.sql \
+            20261225160000_view_once_technical_validation.sql \
+            20261225170000_view_once_moderation_decision_guard.sql \
+            20261225180000_view_once_moderator_provisioning_audit.sql \
+            20261225190000_view_once_storage_worker.sql \
+            20261225200000_creator_library_durable_access_state.sql \
+            20261225210000_creator_library_reports.sql \
+            20261226200000_creator_library_video_pipeline.sql \
+            20261226205000_creator_library_storage_worker.sql \
+            20261226210000_creator_library_tus_storage_rls.sql \
+            20261226220000_creator_library_upload_cleanup.sql
+          do
+            cp "supabase/migrations/$migration" "$WORKDIR/supabase/migrations/$migration"
+          done
+          supabase --workdir "$WORKDIR" start -x studio,imgproxy,analytics,vector,logflare,supavisor
+          supabase --workdir "$WORKDIR" db reset --local
+          supabase --workdir "$WORKDIR" status -o env > /tmp/local-supabase.env
           set -a
           source /tmp/local-supabase.env
           set +a
           {
+            echo "LOCAL_SUPABASE_WORKDIR=$WORKDIR"
             echo "LOCAL_SUPABASE_URL=$API_URL"
             echo "LOCAL_SUPABASE_DB_URL=$DB_URL"
             echo "LOCAL_SUPABASE_PUBLISHABLE_KEY=${PUBLISHABLE_KEY:-$ANON_KEY}"
@@ -123,4 +168,4 @@ jobs:
         working-directory: private-media-local-poc
       - name: Stop disposable local Supabase stack
         if: always()
-        run: supabase stop --no-backup || true
+        run: supabase --workdir "$LOCAL_SUPABASE_WORKDIR" stop --no-backup || true
