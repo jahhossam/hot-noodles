@@ -58,9 +58,12 @@ AS $function$
 $function$;
 
 REVOKE ALL ON FUNCTION private_media.creator_library_upload_session_allows(text, text, jsonb)
-  FROM PUBLIC, anon, service_role;
+  FROM PUBLIC, anon, authenticated, service_role;
+-- This boolean helper is safe for policy evaluation by other Storage roles:
+-- auth.uid() binds it to the caller's own creator session; service workers
+-- without that creator identity always receive false.
 GRANT EXECUTE ON FUNCTION private_media.creator_library_upload_session_allows(text, text, jsonb)
-  TO authenticated;
+  TO PUBLIC;
 
 DROP POLICY IF EXISTS creator_library_authenticated_tus_select ON storage.objects;
 CREATE POLICY creator_library_authenticated_tus_select
