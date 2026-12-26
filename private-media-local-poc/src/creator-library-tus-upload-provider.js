@@ -23,7 +23,7 @@ export function createCreatorLibraryTusUploadProvider({
   }
   if (!/^[a-z0-9_-]{1,100}$/i.test(bucketId) ||
       !Number.isSafeInteger(maxUploadBytes) || maxUploadBytes < 1 ||
-      maxUploadBytes > 2 * 1024 * 1024 * 1024 || typeof now !== "function") {
+      maxUploadBytes > 2_000_000_000 || typeof now !== "function") {
     throw new TypeError("Creator Library TUS bucket, byte limit or clock configuration is invalid.");
   }
   const endpoint = new URL("/storage/v1/upload/resumable", base).toString();
