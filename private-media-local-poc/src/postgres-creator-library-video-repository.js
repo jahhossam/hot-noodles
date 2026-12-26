@@ -220,6 +220,8 @@ export class PostgresCreatorLibraryVideoRepository {
       );
       const row = result.rows[0];
       if (!row || !SHA256.test(row.uploaded_sha256 || "") ||
+          row.staging_bucket !== "creator-library-staging" ||
+          row.staging_object_key !== row.creator_id + "/" + row.id + "/source" ||
           !Number.isSafeInteger(Number(row.expected_size_bytes)) ||
           Number(row.expected_size_bytes) < 1 || !MIME.test(row.expected_content_type || "")) return null;
       return {
