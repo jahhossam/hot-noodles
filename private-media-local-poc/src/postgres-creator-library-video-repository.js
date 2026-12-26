@@ -314,6 +314,18 @@ export class PostgresCreatorLibraryVideoRepository {
       );
       let session = changed.rows[0] ?? null;
       if (!session) {
+        const expired = await client.query(
+          `UPDATE private_media.creator_library_upload_sessions
+           SET state = 'expired', updated_at = $3
+           WHERE id = $1 AND creator_id = $2
+             AND state IN ('created', 'uploading', 'uploaded')
+             AND expires_at <= $3
+           RETURNING id, creator_id, staging_bucket, staging_object_key, state`,
+          [uploadId, creatorId, at],
+        );
+        session = expired.rows[0] ?? null;
+      }
+      if (!session) {
         const existing = await client.query(
           `SELECT id, creator_id, staging_bucket, staging_object_key, state
            FROM private_media.creator_library_upload_sessions
