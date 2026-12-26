@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const sql = await readFile(new URL("../../supabase/migrations/20261226220000_creator_library_storage_worker.sql", import.meta.url), "utf8");
+const sql = await readFile(new URL("../../supabase/migrations/20261226205000_creator_library_storage_worker.sql", import.meta.url), "utf8");
 
 test("Creator Library Storage worker is a non-login, non-inheriting capability role with SELECT only", () => {
   assert.match(sql, /CREATE ROLE private_media_creator_library_storage_worker NOLOGIN NOINHERIT NOBYPASSRLS/i);
