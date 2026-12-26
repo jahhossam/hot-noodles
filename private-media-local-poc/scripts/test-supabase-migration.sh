@@ -75,7 +75,8 @@ for migration_file in \
   supabase/migrations/20261225200000_creator_library_durable_access_state.sql \
   supabase/migrations/20261225210000_creator_library_reports.sql \
   supabase/migrations/20261226200000_creator_library_video_pipeline.sql \
-  supabase/migrations/20261226210000_creator_library_tus_storage_rls.sql
+  supabase/migrations/20261226210000_creator_library_tus_storage_rls.sql \\
+  supabase/migrations/20261226220000_creator_library_storage_worker.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
@@ -247,6 +248,29 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='creator_library_asset_lifecycle_guard' AND NOT tgisinternal)
      OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='creator_library_upload_session_transition_guard' AND NOT tgisinternal) THEN
     RAISE EXCEPTION 'Creator Library media ownership or lifecycle guard is missing';
+  END IF;
+
+  IF (SELECT rolcanlogin OR rolinherit OR rolbypassrls
+      FROM pg_roles WHERE rolname='private_media_creator_library_storage_worker') IS DISTINCT FROM false
+     OR NOT pg_has_role('authenticator', 'private_media_creator_library_storage_worker', 'MEMBER')
+     OR NOT has_table_privilege('private_media_creator_library_storage_worker', 'storage.objects', 'SELECT')
+     OR has_table_privilege('private_media_creator_library_storage_worker', 'storage.objects', 'INSERT')
+     OR has_table_privilege('private_media_creator_library_storage_worker', 'storage.objects', 'UPDATE')
+     OR has_table_privilege('private_media_creator_library_storage_worker', 'storage.objects', 'DELETE')
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname='storage' AND tablename='objects'
+         AND policyname='creator_library_storage_worker_select_exact'
+         AND roles @> ARRAY['private_media_creator_library_storage_worker']::name[]
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname='storage' AND tablename='objects'
+         AND policyname='creator_library_storage_worker_select_guard'
+         AND permissive='RESTRICTIVE'
+         AND roles @> ARRAY['private_media_creator_library_storage_worker']::name[]
+     ) THEN
+    RAISE EXCEPTION 'Creator Library Storage worker must have exact-object SELECT-only capability';
   END IF;
 
   IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 51 THEN
