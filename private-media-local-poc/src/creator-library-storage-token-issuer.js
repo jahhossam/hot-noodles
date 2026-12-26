@@ -1,0 +1,73 @@
+import { createHmac, createPrivateKey, randomUUID, sign as cryptoSign } from "node:crypto";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+function loadSigner({ signingJwk, legacyJwtSecret }) {
+  if (signingJwk && legacyJwtSecret) throw new TypeError("Configure exactly one Creator Library Storage JWT signing key.");
+  if (signingJwk) {
+    const jwk = typeof signingJwk === "string" ? JSON.parse(signingJwk) : signingJwk;
+    if (jwk.kty !== "EC" || jwk.crv !== "P-256" || typeof jwk.d !== "string" || typeof jwk.kid !== "string" || !jwk.kid) {
+      throw new TypeError("Creator Library Storage signing JWK must be an imported ES256 P-256 private JWK with kid.");
+    }
+    const key = createPrivateKey({ key: jwk, format: "jwk" });
+    return {
+      algorithm: "ES256",
+      kid: jwk.kid,
+      sign: input => cryptoSign("sha256", Buffer.from(input), { key, dsaEncoding: "ieee-p1363" }),
+    };
+  }
+  if (typeof legacyJwtSecret === "string" && legacyJwtSecret.length >= 32) {
+    return {
+      algorithm: "HS256",
+      kid: null,
+      sign: input => createHmac("sha256", legacyJwtSecret).update(input).digest(),
+    };
+  }
+  throw new TypeError("Provide an imported ES256 private JWK; legacy HS256 requires an explicit 32-character-or-longer secret.");
+}
+
+/** Issues <=60-second, exact-session, read-only Storage JWTs. */
+export function createCreatorLibraryStorageTokenIssuer({
+  signingJwk = process.env.SUPABASE_CREATOR_LIBRARY_STORAGE_WORKER_SIGNING_JWK,
+  legacyJwtSecret = process.env.SUPABASE_LEGACY_JWT_SECRET,
+  bucketId = "creator-library-staging",
+  subject = process.env.SUPABASE_CREATOR_LIBRARY_STORAGE_WORKER_SUBJECT,
+  now = () => Math.floor(Date.now() / 1000),
+} = {}) {
+  if (bucketId !== "creator-library-staging" || !UUID.test(subject || "") || typeof now !== "function") {
+    throw new TypeError("A dedicated Creator Library Storage worker subject and staging bucket are required.");
+  }
+  const signer = loadSigner({ signingJwk, legacyJwtSecret });
+
+  return async function issueCreatorLibraryStorageToken({
+    operation, requestedBucketId, creatorId, uploadSessionId, objectKey,
+    expiresInSeconds = 60,
+  }) {
+    if (operation !== "select" || requestedBucketId !== bucketId ||
+        !UUID.test(creatorId || "") || !UUID.test(uploadSessionId || "") ||
+        objectKey !== creatorId + "/" + uploadSessionId + "/source" ||
+        !Number.isInteger(expiresInSeconds) || expiresInSeconds < 1 || expiresInSeconds > 60) {
+      throw Object.assign(new Error("Creator Library Storage token request is outside its exact-object read scope."), {
+        code: "creator_library_storage_token_scope_denied",
+      });
+    }
+    const issuedAt = now();
+    if (!Number.isSafeInteger(issuedAt) || issuedAt < 1) throw new TypeError("Creator Library Storage token clock is invalid.");
+    const header = { alg: signer.algorithm, typ: "JWT", ...(signer.kid ? { kid: signer.kid } : {}) };
+    const payload = {
+      role: "private_media_creator_library_storage_worker",
+      sub: subject,
+      iat: issuedAt,
+      exp: issuedAt + expiresInSeconds,
+      jti: randomUUID(),
+      storage_operation: operation,
+      storage_bucket: bucketId,
+      storage_object_key: objectKey,
+      creator_id: creatorId,
+      creator_library_upload_session_id: uploadSessionId,
+    };
+    const signingInput = encode(header) + "." + encode(payload);
+    return signingInput + "." + signer.sign(signingInput).toString("base64url");
+  };
+}
