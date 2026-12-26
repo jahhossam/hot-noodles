@@ -184,7 +184,7 @@ DROP POLICY IF EXISTS creator_library_cleanup_worker_delete_exact ON storage.obj
 CREATE POLICY creator_library_cleanup_worker_delete_exact
   ON storage.objects FOR DELETE TO private_media_creator_library_cleanup_worker
   USING (
-    storage.allow_any_operation(ARRAY['storage.object.delete'])
+    storage.allow_only_operation('storage.object.delete')
     AND private_media.creator_library_cleanup_storage_delete_allows(bucket_id, name)
   );
 
