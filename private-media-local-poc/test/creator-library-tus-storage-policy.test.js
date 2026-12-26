@@ -17,7 +17,7 @@ test("TUS Storage authorization is bound to authenticated creator, exact server-
   assert.match(sql, /s\.expires_at > statement_timestamp\(\)/i);
   assert.match(sql, /s\.expected_size_bytes BETWEEN 1 AND 2000000000/i);
   assert.match(sql, /p_metadata ->> 'mimetype' = s\.expected_content_type/i);
-  assert.match(sql, /\(p_metadata ->> 'size'\)::bigint <= s\.expected_size_bytes/i);
+  assert.match(sql, /\(p_metadata ->> 'size'\)::bigint = s\.expected_size_bytes/i);
   assert.match(sql, /REVOKE ALL ON FUNCTION storage\.creator_library_upload_session_allows[\s\S]*?FROM PUBLIC, anon, service_role/i);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION storage\.creator_library_upload_session_allows[\s\S]*?TO authenticated/i);
 });
