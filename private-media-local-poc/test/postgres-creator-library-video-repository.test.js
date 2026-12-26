@@ -24,7 +24,7 @@ const uploadRow = {
   id: upload, creator_id: creator, created_by: creator,
   staging_bucket: "creator-library-staging", staging_object_key: `${creator}/${upload}/source`,
   expected_content_type: "video/mp4", expected_size_bytes: "1024", expected_sha256: sha,
-  state: "created", expires_at: "2026-12-26T11:00:00.000Z",
+  uploaded_sha256: null, state: "created", expires_at: "2026-12-26T11:00:00.000Z",
   created_at: now, updated_at: now, uploaded_at: null, processed_at: null, failure_code: null,
 };
 const jobRow = {
@@ -61,7 +61,7 @@ test("upload creation rejects mismatched actor, unsupported MIME and oversized b
 
 test("upload completion is accepted only when size and checksum match the expected metadata", async () => {
   const pool = poolFor(sql => sql.includes("UPDATE private_media.creator_library_upload_sessions")
-    ? { rows: [{ ...uploadRow, state: "uploaded", uploaded_at: now }], rowCount: 1 } : { rows: [], rowCount: 0 });
+    ? { rows: [{ ...uploadRow, state: "uploaded", uploaded_sha256: sha, uploaded_at: now }], rowCount: 1 } : { rows: [], rowCount: 0 });
   const repo = new PostgresCreatorLibraryVideoRepository({ pool });
   const result = await repo.markUploadComplete({ uploadId: upload, creatorId: creator, uploadedAt: now, actualSizeBytes: 1024, actualSha256: sha });
   assert.equal(result.state, "uploaded");
@@ -97,6 +97,39 @@ test("worker claims jobs with SKIP LOCKED and a fresh lease token", async () => 
   assert.equal(result.leaseToken, lease);
   assert.ok(pool.calls.some(call => call.sql.includes("FOR UPDATE SKIP LOCKED")));
   assert.ok(pool.calls.some(call => call.sql.includes('SET LOCAL ROLE "private_media_creator_library_worker"')));
+});
+
+test("processing input is available only to the exact active job lease and uses the verified digest", async () => {
+  const inputRow = {
+    id: upload, creator_id: creator, staging_bucket: "creator-library-staging",
+    staging_object_key: `${creator}/${upload}/source`, expected_content_type: "video/mp4",
+    expected_size_bytes: "1024", uploaded_sha256: sha, state: "processing",
+    expires_at: "2026-12-26T11:00:00.000Z",
+  };
+  const pool = poolFor(sql => sql.includes("JOIN private_media.creator_library_processing_jobs")
+    ? { rows: [inputRow], rowCount: 1 } : { rows: [], rowCount: 0 });
+  const repo = new PostgresCreatorLibraryVideoRepository({ pool });
+  const result = await repo.loadProcessingInput({ uploadSessionId: upload, jobId, leaseToken: lease, now });
+  assert.equal(result.sessionId, upload);
+  assert.equal(result.creatorId, creator);
+  assert.equal(result.expectedSha256, sha);
+  assert.equal(result.expectedSizeBytes, 1024);
+  const query = pool.calls.find(call => call.sql.includes("JOIN private_media.creator_library_processing_jobs"));
+  assert.deepEqual(query.values, [upload, jobId, lease, now]);
+  assert.ok(query.sql.includes("job.lease_token = $3"));
+  assert.ok(query.sql.includes("job.leased_until > $4"));
+  assert.ok(pool.calls.some(call => call.sql.includes('SET LOCAL ROLE "private_media_creator_library_worker"')));
+});
+
+test("processing input returns null for a missing or stale lease and for a missing verified digest", async () => {
+  const pool = poolFor(sql => sql.includes("JOIN private_media.creator_library_processing_jobs")
+    ? { rows: [{ id: upload, creator_id: creator, staging_bucket: "creator-library-staging",
+        staging_object_key: `${creator}/${upload}/source`, expected_content_type: "video/mp4",
+        expected_size_bytes: "1024", uploaded_sha256: null, state: "processing",
+        expires_at: "2026-12-26T11:00:00.000Z" }], rowCount: 1 }
+    : { rows: [], rowCount: 0 });
+  const repo = new PostgresCreatorLibraryVideoRepository({ pool });
+  assert.equal(await repo.loadProcessingInput({ uploadSessionId: upload, jobId, leaseToken: lease, now }), null);
 });
 
 test("worker heartbeat and failure operations are fenced by the current lease", async () => {
