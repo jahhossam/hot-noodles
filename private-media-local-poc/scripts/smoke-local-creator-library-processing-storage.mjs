@@ -48,6 +48,7 @@ let user;
 let uploadUrl;
 let stagingCreated = false;
 let finalCreated = false;
+let mediaObjectId = null;
 let sessionCreated = false;
 
 async function createUser() {
@@ -72,6 +73,10 @@ function denied(status) {
 
 try {
   user = await createUser();
+  await pool.query(
+    "INSERT INTO public.profiles (id) VALUES ($1) ON CONFLICT (id) DO NOTHING",
+    [user.id],
+  );
   const key = sourceKey(user.id);
   const finalVideoKey = videoKey(user.id);
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
@@ -184,6 +189,77 @@ try {
   assert.equal(finalRead.status, 200, "Processing lease could not verify its final MP4.");
   assert.deepEqual(Buffer.from(await finalRead.arrayBuffer()), finalBytes);
 
+  // Register the already-verified final object in the canonical media_objects
+  // table using the same short-lived exact-job token, without service_role.
+  mediaObjectId = randomUUID();
+  const registerUrl = base + "/rest/v1/rpc/register_creator_library_media_object";
+  const registered = await fetch(registerUrl, {
+    method: "POST",
+    headers: {
+      apikey: apiKey,
+      Authorization: "Bearer " + await issueToken({ ...finalTokenArgs, operation: "insert" }),
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ p_id: mediaObjectId }),
+  });
+  assert.equal(registered.status, 200,
+    "Processing lease could not register its canonical media row: " + registered.status + " " + (await registered.text()).slice(0, 300));
+  const registeredId = await registered.json();
+  assert.equal(registeredId, mediaObjectId, "Canonical media registration returned an unexpected ID.");
+
+  const mediaQuery = new URL(base + "/rest/v1/media_objects");
+  mediaQuery.searchParams.set("id", "eq." + mediaObjectId);
+  mediaQuery.searchParams.set("select", "id,owner_id,storage_provider,storage_project_ref,bucket_name,object_key,mime_type,size_bytes,checksum_sha256,status");
+  const registeredRead = await fetch(mediaQuery, {
+    headers: {
+      apikey: apiKey,
+      Authorization: "Bearer " + await issueToken({ ...finalTokenArgs, operation: "select" }),
+      Accept: "application/json",
+    },
+  });
+  assert.equal(registeredRead.status, 200, "Processing lease could not read its own canonical media row.");
+  const mediaRows = await registeredRead.json();
+  assert.equal(mediaRows.length, 1);
+  assert.deepEqual(mediaRows[0], {
+    id: mediaObjectId,
+    owner_id: user.id,
+    storage_provider: "supabase",
+    storage_project_ref: "hot-noodles-tus-ci",
+    bucket_name: finalBucket,
+    object_key: finalVideoKey,
+    mime_type: "video/mp4",
+    size_bytes: finalBytes.length,
+    checksum_sha256: sha256(finalBytes),
+    status: "ready",
+  });
+
+  const wrongLeaseRegistration = await fetch(registerUrl, {
+    method: "POST",
+    headers: {
+      apikey: apiKey,
+      Authorization: "Bearer " + await issueToken({
+        ...finalTokenArgs, operation: "insert", leaseToken: randomUUID(),
+      }),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ p_id: randomUUID() }),
+  });
+  assert.ok(denied(wrongLeaseRegistration.status),
+    "A wrong processing lease registered a canonical media row: " + wrongLeaseRegistration.status);
+
+  const mediaUpdateAttempt = await fetch(mediaQuery, {
+    method: "PATCH",
+    headers: {
+      apikey: apiKey,
+      Authorization: "Bearer " + await issueToken({ ...finalTokenArgs, operation: "select" }),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ status: "deleted" }),
+  });
+  assert.ok(denied(mediaUpdateAttempt.status),
+    "Processing role unexpectedly updated a canonical media row: " + mediaUpdateAttempt.status);
+
   const wrongJobRead = await fetch(finalUrl, {
     headers: {
       apikey: apiKey,
@@ -214,10 +290,13 @@ try {
   assert.equal(stillThere.status, 200, "Denied delete changed or removed the final object.");
   await stillThere.arrayBuffer();
 
-  console.log("Creator Library processing Storage passed: exact staging read, stale-lease denial, final MP4 create/read, wrong-job denial, member denial and no-delete boundary.");
+  console.log("Creator Library processing Storage passed: exact staging read, stale-lease denial, final MP4 create/read, canonical media registration, wrong-job and member denial, and no-update/delete boundary.");
 } finally {
   if (uploadUrl && user?.token) {
     await fetch(uploadUrl, { method: "DELETE", headers: authHeaders(user.token) }).catch(() => {});
+  }
+  if (mediaObjectId) {
+    await pool.query("DELETE FROM public.media_objects WHERE id = $1", [mediaObjectId]).catch(() => {});
   }
   if (finalCreated && user) {
     await fetch(objectUrl(finalBucket, videoKey(user.id)), {
