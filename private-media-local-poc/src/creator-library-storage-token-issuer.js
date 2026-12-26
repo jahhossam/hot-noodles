@@ -1,6 +1,7 @@
 import { createHmac, createPrivateKey, randomUUID, sign as cryptoSign } from "node:crypto";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SHA256 = /^[0-9a-f]{64}$/;
 const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 function loadSigner({ signingJwk, legacyJwtSecret }) {
