@@ -123,8 +123,12 @@ DROP POLICY IF EXISTS creator_library_tus_update_guard ON storage.objects;
 CREATE POLICY creator_library_tus_update_guard
   ON storage.objects AS RESTRICTIVE FOR UPDATE TO public
   USING (
-    bucket_id <> 'creator-library-staging'
-    OR private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
+    CASE
+      WHEN bucket_id <> 'creator-library-staging' THEN true
+      WHEN (SELECT auth.role()) = 'authenticated'
+        THEN private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
+      ELSE false
+    END
   )
   WITH CHECK (
     bucket_id <> 'creator-library-staging'
@@ -135,8 +139,12 @@ DROP POLICY IF EXISTS creator_library_tus_delete_guard ON storage.objects;
 CREATE POLICY creator_library_tus_delete_guard
   ON storage.objects AS RESTRICTIVE FOR DELETE TO public
   USING (
-    bucket_id <> 'creator-library-staging'
-    OR private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
+    CASE
+      WHEN bucket_id <> 'creator-library-staging' THEN true
+      WHEN (SELECT auth.role()) = 'authenticated'
+        THEN private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
+      ELSE false
+    END
   );
 
 CREATE OR REPLACE FUNCTION private_media.protect_creator_library_staging_object()
