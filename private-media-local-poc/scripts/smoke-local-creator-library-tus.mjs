@@ -117,6 +117,7 @@ try {
     body: bytes.subarray(1024),
   });
   assert.equal(second.status, 204, "Creator TUS resumed chunk failed: " + second.status);
+  storageObjectCreated = true;
 
   const complete = await fetch(uploadUrl, { method: "HEAD", headers: headers(owner.token) });
   assert.equal(complete.status, 200);
@@ -127,7 +128,6 @@ try {
   const ownerRead = await fetch(objectUrl, { headers: { apikey: apiKey, Authorization: "Bearer " + owner.token } });
   assert.equal(ownerRead.status, 200, "Creator cannot read own completed staging object.");
   assert.deepEqual(Buffer.from(await ownerRead.arrayBuffer()), bytes);
-  storageObjectCreated = true;
 
   const otherRead = await fetch(objectUrl, { headers: { apikey: apiKey, Authorization: "Bearer " + other.token } });
   assert.ok([400, 401, 403, 404].includes(otherRead.status),
