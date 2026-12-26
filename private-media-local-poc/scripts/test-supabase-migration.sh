@@ -10,6 +10,18 @@ CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE ROLE authenticator NOLOGIN;
 CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
+CREATE TABLE public.profiles (id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE);
+CREATE TABLE public.media_objects (
+  id uuid PRIMARY KEY,
+  owner_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  storage_provider text NOT NULL DEFAULT 'supabase',
+  storage_connection_id uuid,
+  bucket_name text NOT NULL DEFAULT 'private-media',
+  object_key text NOT NULL,
+  mime_type text NOT NULL,
+  size_bytes bigint NOT NULL CHECK (size_bytes > 0),
+  status text NOT NULL DEFAULT 'ready' CHECK (status IN ('uploading','ready','moving','missing','deleted'))
+);
 CREATE FUNCTION auth.uid() RETURNS uuid
   LANGUAGE sql STABLE
   AS $auth_uid$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $auth_uid$;
@@ -61,7 +73,8 @@ for migration_file in \
   supabase/migrations/20261225170000_view_once_moderation_decision_guard.sql \
   supabase/migrations/20261225180000_view_once_moderator_provisioning_audit.sql \
   supabase/migrations/20261225200000_creator_library_durable_access_state.sql \
-  supabase/migrations/20261225210000_creator_library_reports.sql
+  supabase/migrations/20261225210000_creator_library_reports.sql \
+  supabase/migrations/20261226200000_creator_library_video_pipeline.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
@@ -104,9 +117,12 @@ BEGIN
         'private_media.creator_library_download_grants'::regclass,
         'private_media.creator_library_access_audit'::regclass,
         'private_media.creator_library_reports'::regclass,
-        'private_media.creator_library_report_review_history'::regclass
-      ) AND relrowsecurity AND relforcerowsecurity) <> 16 THEN
-    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all sixteen private-media tables';
+        'private_media.creator_library_report_review_history'::regclass,
+        'private_media.creator_library_upload_sessions'::regclass,
+        'private_media.creator_library_processing_jobs'::regclass,
+        'private_media.creator_library_assets'::regclass
+      ) AND relrowsecurity AND relforcerowsecurity) <> 19 THEN
+    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all nineteen private-media tables';
   END IF;
 
   IF has_schema_privilege('anon', 'private_media', 'USAGE')
@@ -185,8 +201,47 @@ BEGIN
     RAISE EXCEPTION 'gateway table privileges do not match SELECT/INSERT/UPDATE only';
   END IF;
 
-  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 40 THEN
-    RAISE EXCEPTION 'expected forty scoped private-media RLS policies';
+
+  IF (SELECT rolcanlogin OR rolinherit OR rolbypassrls
+      FROM pg_roles WHERE rolname='private_media_creator_library_worker') IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'Creator Library worker role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_upload_sessions', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_upload_sessions', 'INSERT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_upload_sessions', 'UPDATE')
+     OR has_table_privilege('anon', 'private_media.creator_library_upload_sessions', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.creator_library_upload_sessions', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.creator_library_upload_sessions', 'SELECT') THEN
+    RAISE EXCEPTION 'Creator Library upload sessions are not gateway-only';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_processing_jobs', 'INSERT')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_processing_jobs', 'SELECT')
+     OR has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_processing_jobs', 'SELECT') IS NOT TRUE
+     OR has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_processing_jobs', 'INSERT')
+     OR has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_processing_jobs', 'DELETE') THEN
+    RAISE EXCEPTION 'Creator Library processing queue privileges are not isolated';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_assets', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_assets', 'UPDATE')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_assets', 'INSERT')
+     OR NOT has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_assets', 'INSERT')
+     OR has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_assets', 'UPDATE')
+     OR has_table_privilege('anon', 'private_media.creator_library_assets', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.creator_library_assets', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.creator_library_assets', 'SELECT') THEN
+    RAISE EXCEPTION 'Creator Library catalogue privileges are broader than intended';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='creator_library_asset_media_guard' AND NOT tgisinternal)
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='creator_library_asset_lifecycle_guard' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION 'Creator Library media ownership or lifecycle guard is missing';
+  END IF;
+
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 49 THEN
+    RAISE EXCEPTION 'expected forty-nine scoped private-media RLS policies';
   END IF;
 
   IF NOT EXISTS (
