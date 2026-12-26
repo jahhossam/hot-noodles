@@ -72,6 +72,7 @@ jobs:
       - name: Start disposable local Supabase stack for Creator Library cleanup
         run: |
           supabase start -x studio,imgproxy,analytics,vector,logflare,supavisor
+          supabase db reset --local
           supabase status -o env > /tmp/local-supabase.env
           set -a
           source /tmp/local-supabase.env
