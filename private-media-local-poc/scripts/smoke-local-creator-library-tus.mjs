@@ -44,6 +44,7 @@ let owner;
 let other;
 let uploadUrl;
 let objectUrl;
+let adminObjectUrl;
 let storageObjectCreated = false;
 let createdSession = false;
 try {
@@ -123,7 +124,9 @@ try {
   assert.equal(complete.status, 200);
   assert.equal(complete.headers.get("upload-offset"), String(bytes.length));
 
-  objectUrl = base + "/storage/v1/object/" + bucket + "/" +
+  objectUrl = base + "/storage/v1/object/authenticated/" + bucket + "/" +
+    key.split("/").map(encodeURIComponent).join("/");
+  adminObjectUrl = base + "/storage/v1/object/" + bucket + "/" +
     key.split("/").map(encodeURIComponent).join("/");
   const ownerRead = await fetch(objectUrl, { headers: { apikey: apiKey, Authorization: "Bearer " + owner.token } });
   assert.equal(ownerRead.status, 200, "Creator cannot read own completed staging object.");
@@ -166,8 +169,8 @@ try {
   if (uploadUrl && owner?.token) {
     await fetch(uploadUrl, { method: "DELETE", headers: headers(owner.token) }).catch(() => {});
   }
-  if (storageObjectCreated && objectUrl) {
-    const removed = await fetch(objectUrl, {
+  if (storageObjectCreated && adminObjectUrl) {
+    const removed = await fetch(adminObjectUrl, {
       method: "DELETE",
       headers: { apikey: serviceKey, Authorization: "Bearer " + serviceKey },
     }).catch(() => null);
