@@ -1006,4 +1006,75 @@ ROLLBACK;
 RESET ROLE;
 SQL
 
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+DO $processing_storage$
+BEGIN
+  IF (SELECT rolcanlogin OR rolinherit OR rolbypassrls
+      FROM pg_roles
+      WHERE rolname = 'private_media_creator_library_processing_storage_worker') IS DISTINCT FROM false
+     OR NOT pg_has_role('authenticator', 'private_media_creator_library_processing_storage_worker', 'MEMBER')
+     OR NOT has_table_privilege('private_media_creator_library_processing_storage_worker', 'storage.objects', 'SELECT')
+     OR NOT has_table_privilege('private_media_creator_library_processing_storage_worker', 'storage.objects', 'INSERT')
+     OR has_table_privilege('private_media_creator_library_processing_storage_worker', 'storage.objects', 'UPDATE')
+     OR has_table_privilege('private_media_creator_library_processing_storage_worker', 'storage.objects', 'DELETE')
+     OR NOT has_table_privilege('private_media_creator_library_processing_storage_worker', 'storage.buckets', 'SELECT')
+     OR has_table_privilege('private_media_creator_library_processing_storage_worker', 'private_media.creator_library_upload_sessions', 'SELECT')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker', 'auth.jwt()', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker', 'storage.allow_any_operation(text[])', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker', 'storage.allow_only_operation(text)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
+       'private_media.creator_library_processing_storage_allows(text,text,jsonb)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
+       'private_media.view_once_upload_session_allows(text,text,jsonb)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
+       'private_media.view_once_cleanup_storage_delete_allows(text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Creator Library processing Storage worker grants are broader or narrower than intended';
+  END IF;
+
+  IF NOT EXISTS (
+       SELECT 1 FROM storage.buckets
+       WHERE id = 'creator-library-private' AND public = false
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname = 'creator_library_processing_worker_select_exact'
+         AND roles @> ARRAY['private_media_creator_library_processing_storage_worker']::name[]
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname = 'creator_library_processing_worker_insert_exact'
+         AND roles @> ARRAY['private_media_creator_library_processing_storage_worker']::name[]
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname = 'creator_library_final_media_select_guard'
+         AND permissive = 'RESTRICTIVE'
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname = 'creator_library_final_media_insert_guard'
+         AND permissive = 'RESTRICTIVE'
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname = 'creator_library_final_media_update_guard'
+         AND permissive = 'RESTRICTIVE'
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname = 'creator_library_final_media_delete_guard'
+         AND permissive = 'RESTRICTIVE'
+     ) THEN
+    RAISE EXCEPTION 'Creator Library final-media bucket or exact-lease Storage policies are missing';
+  END IF;
+END
+$processing_storage$;
+SQL
+
 echo "PASS: clean PostgreSQL migration install, RLS, role grants, approval gate and default ACLs"
