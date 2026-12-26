@@ -72,14 +72,17 @@ test("production service mounts only the independent Creator Library API with he
       body: JSON.stringify({ contentType: "video/mp4", sizeBytes: 10 }),
     });
     assert.equal(unauthorized.status, 401);
+    await unauthorized.text();
 
     const unknown = await fetch(base + "/not-a-production-route");
     assert.equal(unknown.status, 404);
+    await unknown.text();
 
     const deniedOrigin = await fetch(base + "/healthz", {
       headers: { Origin: "https://attacker.example" },
     });
     assert.equal(deniedOrigin.status, 403);
+    await deniedOrigin.text();
   } finally {
     await app.close();
   }
