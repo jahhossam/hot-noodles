@@ -150,3 +150,19 @@ test("upload lookup is scoped to both upload and creator", async () => {
   const query = pool.calls.find(call => call.sql.includes("FROM private_media.creator_library_upload_sessions"));
   assert.deepEqual(query.values, [upload, creator, now]);
 });
+
+test("exhausted processing retries reject the upload session", async () => {
+  const pool = poolFor(sql => {
+    if (sql.includes("UPDATE private_media.creator_library_processing_jobs")) return {
+      rows: [{ ...jobRow, state: "dead", lease_token: null, leased_until: null }], rowCount: 1,
+    };
+    if (sql.includes("UPDATE private_media.creator_library_upload_sessions")) return { rows: [{ id: upload }], rowCount: 1 };
+    return { rows: [], rowCount: 0 };
+  });
+  const repo = new PostgresCreatorLibraryVideoRepository({ pool });
+  const result = await repo.failProcessingJob({ jobId, leaseToken: lease, errorCode: "transcode_failed", now });
+  assert.equal(result.state, "dead");
+  const reject = pool.calls.find(call => call.sql.includes("SET state = 'rejected'"));
+  assert.ok(reject);
+  assert.deepEqual(reject.values, [jobId, "transcode_failed", now]);
+});
