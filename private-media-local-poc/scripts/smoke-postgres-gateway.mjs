@@ -133,6 +133,17 @@ try {
     ALTER ROLE private_media_gateway_login LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'ci-only-private-media-gateway-password';
     GRANT private_media_gateway TO private_media_gateway_login;
   `);
+  const visibleMembership = await viewOnceGatewayPool.query(
+    `SELECT status, started_at, expires_at
+     FROM private_media.creator_memberships
+     WHERE member_id = $1 AND creator_id = $2`,
+    [memberId, creatorId],
+  );
+  assert.equal(visibleMembership.rows.length, 1,
+    "Gateway login must be able to read the test membership through its RLS policy.");
+  assert.equal(visibleMembership.rows[0].status, "active");
+  assert.ok(new Date(visibleMembership.rows[0].started_at).getTime() <= Date.now());
+  assert.ok(new Date(visibleMembership.rows[0].expires_at).getTime() > Date.now());
   await pool.query("DELETE FROM private_media.playback_sessions WHERE viewer_id = $1 AND creator_id = $2", [memberId, creatorId]);
 
   const now = new Date();
