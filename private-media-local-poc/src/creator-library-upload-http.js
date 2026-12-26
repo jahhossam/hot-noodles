@@ -114,7 +114,7 @@ export function createCreatorLibraryUploadHandler({
   return async function handleCreatorLibraryUpload(request, response) {
     const url = new URL(request.url, "http://creator-library.invalid");
     const createMatch = /^\/api\/creators\/([^/]+)\/library\/uploads$/.exec(url.pathname);
-    const uploadMatch = /^\/api\/creator-library\/uploads\/([^/]+)$/.exec(url.pathname);
+    const uploadMatch = /^\/api\/creator-library\/uploads\/([^/]+)(?:\/(complete))?$/.exec(url.pathname);
     if (!(createMatch && request.method === "POST") &&
         !(uploadMatch && ((request.method === "GET" && !uploadMatch[2]) || (request.method === "POST" && uploadMatch[2] === "complete")))) return false;
 
