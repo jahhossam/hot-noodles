@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import net from "node:net";
 import { createHash, randomUUID } from "node:crypto";
-import { storageSeed } from "../src/fixtures.js";
+import { FIXED_NOW, storageSeed } from "../src/fixtures.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
 import { PostgresViewOnceRepository } from "../src/postgres-view-once-repository.js";
@@ -121,7 +121,16 @@ try {
     "INSERT INTO private_media.view_once_moderators (user_id, active) VALUES ($1, true)",
     [moderatorId],
   );
-  await pool.query("INSERT INTO private_media.creator_memberships (member_id, creator_id, status, started_at, expires_at) VALUES ($1, $2, 'active', now() - interval '3 days', now() + interval '30 days') ON CONFLICT (member_id, creator_id) DO UPDATE SET status='active', started_at=EXCLUDED.started_at, expires_at=EXCLUDED.expires_at", [memberId, creatorId]);
+  const membershipStart = new Date(FIXED_NOW.getTime() - 3 * 24 * 60 * 60 * 1000);
+  const membershipExpiry = new Date(FIXED_NOW.getTime() + 30 * 24 * 60 * 60 * 1000);
+  await pool.query(
+    `INSERT INTO private_media.creator_memberships
+       (member_id, creator_id, status, started_at, expires_at)
+     VALUES ($1, $2, 'active', $3, $4)
+     ON CONFLICT (member_id, creator_id) DO UPDATE
+       SET status='active', started_at=EXCLUDED.started_at, expires_at=EXCLUDED.expires_at`,
+    [memberId, creatorId, membershipStart, membershipExpiry],
+  );
   await pool.query(`
     DO $login_role$
     BEGIN
@@ -142,8 +151,8 @@ try {
   assert.equal(visibleMembership.rows.length, 1,
     "Gateway login must be able to read the test membership through its RLS policy.");
   assert.equal(visibleMembership.rows[0].status, "active");
-  assert.ok(new Date(visibleMembership.rows[0].started_at).getTime() <= Date.now());
-  assert.ok(new Date(visibleMembership.rows[0].expires_at).getTime() > Date.now());
+  assert.ok(new Date(visibleMembership.rows[0].started_at).getTime() <= FIXED_NOW.getTime());
+  assert.ok(new Date(visibleMembership.rows[0].expires_at).getTime() > FIXED_NOW.getTime());
   await pool.query("DELETE FROM private_media.playback_sessions WHERE viewer_id = $1 AND creator_id = $2", [memberId, creatorId]);
 
   const now = new Date();
