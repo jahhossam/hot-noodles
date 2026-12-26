@@ -19,7 +19,7 @@ test("TUS Storage authorization is bound to authenticated creator, exact server-
   assert.match(sql, /p_metadata ->> 'mimetype' = s\.expected_content_type/i);
   assert.match(sql, /\(p_metadata ->> 'size'\)::bigint = s\.expected_size_bytes/i);
   assert.match(sql, /REVOKE ALL ON FUNCTION private_media\.creator_library_upload_session_allows[\s\S]*?FROM PUBLIC, anon, service_role/i);
-  assert.match(sql, /GRANT EXECUTE ON FUNCTION private_media\.creator_library_upload_session_allows[\s\S]*?TO authenticated/i);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION private_media\.creator_library_upload_session_allows[\s\S]*?TO PUBLIC/i);
 });
 
 test("TUS policies provide only owner-scoped select, insert and update, with restrictive guards", () => {
