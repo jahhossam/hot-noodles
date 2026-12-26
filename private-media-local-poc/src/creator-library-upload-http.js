@@ -77,7 +77,13 @@ function validateTusResult(result, upload) {
       bucketName: result.metadata.bucketName,
       objectName: result.metadata.objectName,
       contentType: result.metadata.contentType,
+      ...(result.metadata.cacheControl ? { cacheControl: result.metadata.cacheControl } : {}),
     },
+    headers: {
+      "Tus-Resumable": "1.0.0",
+      "x-upsert": "false",
+    },
+    maxUploadBytes: result.maxUploadBytes,
     expiresAt: result.expiresAt,
   };
 }
