@@ -82,8 +82,8 @@ test("Creator Library video repository runs its full lifecycle against real Post
     assert.equal(completed.job.state, "completed");
 
     const persisted = await pool.query(
-      `SELECT session.state AS session_state, job.state AS job_state,
-              asset.lifecycle, asset.moderation_status, asset.video_media_id
+      `SELECT session.state AS session_state, session.uploaded_sha256,
+              job.state AS job_state, asset.lifecycle, asset.moderation_status, asset.video_media_id
        FROM private_media.creator_library_upload_sessions session
        JOIN private_media.creator_library_processing_jobs job
          ON job.upload_session_id = session.id
