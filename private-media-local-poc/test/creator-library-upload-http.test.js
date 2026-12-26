@@ -64,6 +64,13 @@ function dependencies(overrides = {}) {
       current = upload({ state: "processing", uploadedAt: nowValue.toISOString() });
       return { upload: current, job: { id: jobId, state: "queued" } };
     },
+    async cancelUploadSession(input) {
+      calls.push(["cancelUploadSession", input]);
+      return {
+        uploadState: "cancelled",
+        cleanupJob: { id: "55555555-5555-4555-8555-555555555555", state: "queued" },
+      };
+    },
   };
   const tusUploads = {
     async createUpload(input) {
@@ -184,6 +191,29 @@ test("repeated completion of a processing upload is idempotent", async () => {
   assert.equal(res.status, 202);
   assert.equal(res.json().processing, true);
   assert.equal(deps.calls.some(call => call[0] === "verifyStagingObject"), false);
+});
+
+test("creator cancellation immediately revokes upload and returns queued exact-object cleanup status", async () => {
+  const deps = dependencies();
+  const res = response();
+  await deps.handler(request("DELETE", "/api/creator-library/uploads/" + uploadId), res);
+  assert.equal(res.status, 202);
+  assert.equal(res.json().upload.state, "cancelled");
+  assert.equal(res.json().cleanup.state, "queued");
+  assert.equal(deps.calls.some(call => call[0] === "cancelUploadSession"), true);
+  assert.equal(deps.calls.some(call => call[0] === "getUploadSession"), false);
+});
+
+test("processed uploads cannot be cancelled", async () => {
+  const deps = dependencies({
+    repository: undefined,
+  });
+  deps.repository.cancelUploadSession = async () => ({
+    uploadState: "processed", cleanupJob: null,
+  });
+  const res = response();
+  await deps.handler(request("DELETE", "/api/creator-library/uploads/" + uploadId), res);
+  assert.equal(res.status, 409);
 });
 
 test("unknown routes are left for the parent server", async () => {
