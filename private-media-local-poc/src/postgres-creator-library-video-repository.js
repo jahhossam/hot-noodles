@@ -198,7 +198,7 @@ export class PostgresCreatorLibraryVideoRepository {
          RETURNING ${JOB_COLUMNS}`,
         [jobId, leaseToken, at, new Date(new Date(at).getTime() + leaseMs).toISOString()],
       );
-      return jobFromRow(result.rows[0]);
+      return jobFromRow(result.rows[0]) ?? null;
     });
   }
 
