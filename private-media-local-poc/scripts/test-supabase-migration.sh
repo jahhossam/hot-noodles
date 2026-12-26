@@ -286,7 +286,8 @@ BEGIN
       FROM pg_roles WHERE rolname='private_media_creator_library_cleanup_worker') IS DISTINCT FROM false
      OR NOT pg_has_role('authenticator', 'private_media_creator_library_cleanup_worker', 'MEMBER')
      OR NOT has_table_privilege('private_media_creator_library_cleanup_worker', 'storage.objects', 'DELETE')
-     OR has_table_privilege('private_media_creator_library_cleanup_worker', 'storage.objects', 'SELECT')
+     OR NOT has_table_privilege('private_media_creator_library_cleanup_worker', 'storage.objects', 'SELECT')
+     OR NOT has_table_privilege('private_media_creator_library_cleanup_worker', 'storage.buckets', 'SELECT')
      OR has_table_privilege('private_media_creator_library_cleanup_worker', 'storage.objects', 'INSERT')
      OR has_table_privilege('private_media_creator_library_cleanup_worker', 'storage.objects', 'UPDATE')
      OR has_table_privilege('private_media_creator_library_cleanup_worker', 'private_media.creator_library_upload_sessions', 'SELECT')
@@ -298,6 +299,13 @@ BEGIN
        'private_media.view_once_upload_session_allows(text,text,jsonb)', 'EXECUTE')
      OR NOT has_function_privilege('private_media_creator_library_cleanup_worker',
        'private_media.view_once_cleanup_storage_delete_allows(text,text)', 'EXECUTE')
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname='storage' AND tablename='objects'
+         AND policyname='creator_library_cleanup_worker_select_guard'
+         AND permissive='RESTRICTIVE'
+         AND roles @> ARRAY['private_media_creator_library_cleanup_worker']::name[]
+     )
      OR NOT EXISTS (
        SELECT 1 FROM pg_policies
        WHERE schemaname='storage' AND tablename='objects'
