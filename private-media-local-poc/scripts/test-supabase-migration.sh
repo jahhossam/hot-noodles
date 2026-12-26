@@ -260,6 +260,10 @@ BEGIN
      OR has_table_privilege('private_media_creator_library_storage_worker', 'private_media.creator_library_upload_sessions', 'SELECT')
      OR NOT has_function_privilege('private_media_creator_library_storage_worker',
        'private_media.creator_library_storage_worker_allows(text,text)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_storage_worker',
+       'private_media.view_once_upload_session_allows(text,text,jsonb)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_storage_worker',
+       'private_media.view_once_cleanup_storage_delete_allows(text,text)', 'EXECUTE')
      OR NOT EXISTS (
        SELECT 1 FROM pg_policies
        WHERE schemaname='storage' AND tablename='objects'
