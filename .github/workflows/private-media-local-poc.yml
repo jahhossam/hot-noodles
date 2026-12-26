@@ -49,6 +49,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
       # Fail fast on the live Auth boundary before installing media/database test dependencies.
       - name: Verify live Supabase Auth rejects invalid tokens and fails closed
         run: node scripts/smoke-supabase-auth.mjs
@@ -65,6 +68,23 @@ jobs:
         run: bash private-media-local-poc/scripts/test-supabase-migration.sh
       - name: Install pinned PostgreSQL test driver
         run: npm install --no-save pg@8.16.3
+        working-directory: private-media-local-poc
+      - name: Start disposable local Supabase stack for Creator Library cleanup
+        run: |
+          supabase start -x studio,imgproxy,analytics,vector,logflare,supavisor
+          supabase status -o env > /tmp/local-supabase.env
+          set -a
+          source /tmp/local-supabase.env
+          set +a
+          {
+            echo "LOCAL_SUPABASE_URL=$API_URL"
+            echo "LOCAL_SUPABASE_DB_URL=$DB_URL"
+            echo "LOCAL_SUPABASE_PUBLISHABLE_KEY=${PUBLISHABLE_KEY:-$ANON_KEY}"
+            echo "LOCAL_SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+            echo "LOCAL_SUPABASE_JWT_SECRET=$JWT_SECRET"
+          } >> "$GITHUB_ENV"
+      - name: Verify live Creator Library cleanup against disposable Supabase Storage
+        run: npm run creator-library:cleanup-smoke
         working-directory: private-media-local-poc
       - name: Verify hosted dedicated gateway login and restricted SET ROLE
         if: env.PEOPLEKNOW_GATEWAY_DATABASE_URL != ''
@@ -100,3 +120,6 @@ jobs:
       - name: Verify native browser playback and seeking with HttpOnly cookie
         run: node scripts/smoke-browser-player.mjs
         working-directory: private-media-local-poc
+      - name: Stop disposable local Supabase stack
+        if: always()
+        run: supabase stop --no-backup || true
