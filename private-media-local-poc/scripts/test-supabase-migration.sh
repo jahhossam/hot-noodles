@@ -1083,4 +1083,51 @@ END
 $processing_storage$;
 SQL
 
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+DO $media_registry$
+BEGIN
+  IF NOT has_table_privilege('private_media_creator_library_processing_storage_worker', 'public.media_objects', 'SELECT')
+     OR NOT has_table_privilege('private_media_creator_library_processing_storage_worker', 'public.media_objects', 'INSERT')
+     OR has_table_privilege('private_media_creator_library_processing_storage_worker', 'public.media_objects', 'UPDATE')
+     OR has_table_privilege('private_media_creator_library_processing_storage_worker', 'public.media_objects', 'DELETE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
+       'private_media.creator_library_processing_media_registry_allows(uuid,text,text,text,text,text,text,bigint,text,text,uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
+       'public.register_creator_library_media_object(uuid)', 'EXECUTE')
+     OR has_table_privilege('anon', 'public.media_objects', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.media_objects', 'INSERT') THEN
+    RAISE EXCEPTION 'Creator Library media registry grants are broader or narrower than intended';
+  END IF;
+
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.media_objects'::regclass)
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'media_objects'
+         AND policyname = 'creator_library_processing_media_select_exact'
+         AND roles @> ARRAY['private_media_creator_library_processing_storage_worker']::name[]
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'media_objects'
+         AND policyname = 'creator_library_processing_media_insert_exact'
+         AND roles @> ARRAY['private_media_creator_library_processing_storage_worker']::name[]
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'media_objects'
+         AND policyname = 'creator_library_processing_media_select_guard'
+         AND permissive = 'RESTRICTIVE'
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'media_objects'
+         AND policyname = 'creator_library_processing_media_insert_guard'
+         AND permissive = 'RESTRICTIVE'
+     ) THEN
+    RAISE EXCEPTION 'Creator Library media registry RLS policies are missing';
+  END IF;
+END
+$media_registry$;
+SQL
+
 echo "PASS: clean PostgreSQL migration install, RLS, role grants, approval gate and default ACLs"
