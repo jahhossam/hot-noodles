@@ -14,6 +14,8 @@ on:
     paths:
       - "supabase/migrations/**"
       - "private-media-local-poc/scripts/smoke-local-supabase-tus.mjs"
+      - "private-media-local-poc/scripts/smoke-local-creator-library-tus.mjs"
+      - "private-media-local-poc/sql/creator_library_tus_ci_fixture.sql"
       - ".github/workflows/view-once-local-supabase-tus.yml"
 
 permissions:
@@ -80,7 +82,7 @@ jobs:
             20261224170000_view_once_tus_upload_rls.sql \
             20261225120000_view_once_upload_cleanup_queue.sql \
             20261225130000_view_once_upload_cleanup_storage.sql \
-            20261225140000_view_once_publication_approval_gate.sql
+            20261225140000_view_once_publication_approval_gate.sql \\
             20261225200000_creator_library_durable_access_state.sql
             20261225210000_creator_library_reports.sql
             20261226200000_creator_library_video_pipeline.sql
