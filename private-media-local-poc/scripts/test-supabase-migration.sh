@@ -243,7 +243,8 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='creator_library_asset_media_guard' AND NOT tgisinternal)
-     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='creator_library_asset_lifecycle_guard' AND NOT tgisinternal) THEN
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='creator_library_asset_lifecycle_guard' AND NOT tgisinternal)
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='creator_library_upload_session_transition_guard' AND NOT tgisinternal) THEN
     RAISE EXCEPTION 'Creator Library media ownership or lifecycle guard is missing';
   END IF;
 
