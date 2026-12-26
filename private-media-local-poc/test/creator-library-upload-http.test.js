@@ -76,6 +76,8 @@ function dependencies(overrides = {}) {
           contentType: input.contentType,
         },
         expiresAt: input.expiresAt,
+        authMode: "supabase-user",
+        maxUploadBytes: 2_000_000_000,
       };
     },
   };
