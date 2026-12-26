@@ -44,6 +44,7 @@ test("Creator Library video repository runs its full lifecycle against real Post
       uploadId, creatorId, uploadedAt: now, actualSizeBytes: 1024, actualSha256: sha256,
     });
     assert.equal(uploaded.state, "uploaded");
+    assert.equal(uploaded.uploadedSha256, sha256);
 
     const queued = await repo.enqueueProcessing({ uploadId, creatorId, jobId, now });
     assert.equal(queued.upload.state, "processing");
@@ -53,6 +54,15 @@ test("Creator Library video repository runs its full lifecycle against real Post
     assert.equal(claimed.id, jobId);
     assert.equal(claimed.state, "processing");
     assert.ok(claimed.leaseToken);
+
+    const processingInput = await repo.loadProcessingInput({
+      uploadSessionId: uploadId, jobId, leaseToken: claimed.leaseToken,
+      now: new Date().toISOString(),
+    });
+    assert.equal(processingInput.sessionId, uploadId);
+    assert.equal(processingInput.creatorId, creatorId);
+    assert.equal(processingInput.expectedSha256, sha256);
+    assert.equal(processingInput.expectedSizeBytes, 1024);
 
     const heartbeat = await repo.heartbeatProcessingJob({
       jobId, leaseToken: claimed.leaseToken, now: new Date().toISOString(), leaseMs: 120_000,
@@ -83,13 +93,17 @@ test("Creator Library video repository runs its full lifecycle against real Post
       [uploadId],
     );
     assert.deepEqual(persisted.rows[0], {
-      session_state: "processed", job_state: "completed",
+      session_state: "processed", uploaded_sha256: sha256, job_state: "completed",
       lifecycle: "draft", moderation_status: "pending", video_media_id: mediaId,
     });
 
     assert.equal(await repo.heartbeatProcessingJob({
       jobId, leaseToken: claimed.leaseToken, now: new Date().toISOString(),
     }), null, "completed jobs must reject stale worker heartbeats");
+    assert.equal(await repo.loadProcessingInput({
+      uploadSessionId: uploadId, jobId, leaseToken: claimed.leaseToken,
+      now: new Date().toISOString(),
+    }), null, "completed jobs must not expose processing input to stale workers");
   } finally {
     await pool.query("DELETE FROM private_media.creator_library_assets WHERE id = $1", [assetId]).catch(() => {});
     await pool.query("DELETE FROM private_media.creator_library_processing_jobs WHERE id = $1", [jobId]).catch(() => {});
