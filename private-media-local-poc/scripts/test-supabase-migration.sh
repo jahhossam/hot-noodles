@@ -76,7 +76,8 @@ for migration_file in \
   supabase/migrations/20261225210000_creator_library_reports.sql \
   supabase/migrations/20261226200000_creator_library_video_pipeline.sql \
   supabase/migrations/20261226205000_creator_library_storage_worker.sql \
-  supabase/migrations/20261226210000_creator_library_tus_storage_rls.sql
+  supabase/migrations/20261226210000_creator_library_tus_storage_rls.sql \
+  supabase/migrations/20261226220000_creator_library_upload_cleanup.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
@@ -122,9 +123,10 @@ BEGIN
         'private_media.creator_library_report_review_history'::regclass,
         'private_media.creator_library_upload_sessions'::regclass,
         'private_media.creator_library_processing_jobs'::regclass,
-        'private_media.creator_library_assets'::regclass
-      ) AND relrowsecurity AND relforcerowsecurity) <> 19 THEN
-    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all nineteen private-media tables';
+        'private_media.creator_library_assets'::regclass,
+        'private_media.creator_library_upload_cleanup_jobs'::regclass
+      ) AND relrowsecurity AND relforcerowsecurity) <> 20 THEN
+    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all twenty private-media tables';
   END IF;
 
   IF has_schema_privilege('anon', 'private_media', 'USAGE')
@@ -280,8 +282,8 @@ BEGIN
     RAISE EXCEPTION 'Creator Library Storage worker must have exact-object SELECT-only capability';
   END IF;
 
-  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 51 THEN
-    RAISE EXCEPTION 'expected fifty-one scoped private-media RLS policies';
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 55 THEN
+    RAISE EXCEPTION 'expected fifty-five scoped private-media RLS policies';
   END IF;
 
   IF NOT EXISTS (
