@@ -75,7 +75,7 @@ export class PostgresCreatorLibraryVideoRepository {
            expected_size_bytes, expected_sha256, expires_at, created_at, updated_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)
          RETURNING ${UPLOAD_COLUMNS}`,
-        [id, creatorId, createdBy, objectKey, contentType.toLowerCase(), sizeBytes, sha256, expires, created],
+        [id, creatorId, createdBy, objectKey, contentType.toLowerCase(), sizeBytes, sha256?.toLowerCase() ?? null, expires, created],
       );
       return uploadFromRow(result.rows[0]);
     });
@@ -146,7 +146,7 @@ export class PostgresCreatorLibraryVideoRepository {
          WHERE (state = 'queued' AND available_at <= $1)
             OR (state = 'processing' AND leased_until <= $1 AND attempts < max_attempts)
          ORDER BY available_at, created_at
-         FOR UPDATE SKIP LOCKED LIMIT 1`,
+         LIMIT 1 FOR UPDATE SKIP LOCKED`,
         [at],
       );
       const row = selected.rows[0];
@@ -195,7 +195,18 @@ export class PostgresCreatorLibraryVideoRepository {
          RETURNING ${JOB_COLUMNS}`,
         [jobId, leaseToken, new Date(new Date(at).getTime() + retryDelayMs).toISOString(), errorCode],
       );
-      return jobFromRow(result.rows[0]);
+      const job = jobFromRow(result.rows[0]);
+      if (job?.state === "dead") {
+        await client.query(
+          `UPDATE private_media.creator_library_upload_sessions
+           SET state = 'rejected', failure_code = $2, updated_at = $3
+           WHERE id = (SELECT upload_session_id
+             FROM private_media.creator_library_processing_jobs WHERE id = $1)
+             AND state = 'processing'`,
+          [jobId, errorCode, at],
+        );
+      }
+      return job;
     });
   }
 
