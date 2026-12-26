@@ -8,6 +8,7 @@ on:
       - "private-media-local-poc/scripts/smoke-local-supabase-tus.mjs"
       - "private-media-local-poc/scripts/smoke-local-creator-library-tus.mjs"
       - "private-media-local-poc/scripts/smoke-local-creator-library-cleanup.mjs"
+      - "private-media-local-poc/scripts/smoke-local-creator-library-processing-storage.mjs"
       - "private-media-local-poc/src/creator-library-storage-verifier.js"
       - "private-media-local-poc/src/creator-library-storage-token-issuer.js"
       - "private-media-local-poc/src/creator-library-tus-upload-provider.js"
@@ -20,6 +21,7 @@ on:
       - "private-media-local-poc/scripts/smoke-local-supabase-tus.mjs"
       - "private-media-local-poc/scripts/smoke-local-creator-library-tus.mjs"
       - "private-media-local-poc/scripts/smoke-local-creator-library-cleanup.mjs"
+      - "private-media-local-poc/scripts/smoke-local-creator-library-processing-storage.mjs"
       - "private-media-local-poc/sql/creator_library_tus_ci_fixture.sql"
       - ".github/workflows/view-once-local-supabase-tus.yml"
 
@@ -105,6 +107,7 @@ jobs:
           -- Disposable integration-test login only; never part of hosted migrations.
           GRANT private_media_gateway TO postgres;
           GRANT private_media_creator_library_cleanup_worker TO postgres;
+          GRANT private_media_creator_library_worker TO postgres;
           SQL
 
           echo "LOCAL_SUPABASE_WORKDIR=$workdir" >> "$GITHUB_ENV"
@@ -145,6 +148,9 @@ jobs:
         working-directory: private-media-local-poc
       - name: Verify exact-job Creator Library Storage cleanup and lease denial
         run: node scripts/smoke-local-creator-library-cleanup.mjs
+        working-directory: private-media-local-poc
+      - name: Verify exact-lease Creator Library processing Storage and final-media isolation
+        run: node scripts/smoke-local-creator-library-processing-storage.mjs
         working-directory: private-media-local-poc
 
       - name: Stop the disposable local Supabase stack
