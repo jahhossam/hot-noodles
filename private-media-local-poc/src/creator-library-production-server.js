@@ -38,7 +38,7 @@ function parseConfig(env) {
     configError("CREATOR_LIBRARY_DATABASE_URL must use PostgreSQL.");
   }
   const databaseUser = decodeURIComponent(databaseUrl.username || "").toLowerCase();
-  if (!databaseUser || !databaseUrl.password || ["postgres", "service_role", "supabase_admin", "authenticator"].includes(databaseUser)) {
+  if (!databaseUser || !databaseUrl.password || ["postgres", "service_role", "supabase_admin", "authenticator", "private_media_gateway", "private_media_creator_library_worker", "private_media_creator_library_storage_worker"].includes(databaseUser)) {
     configError("Use a dedicated backend login role that is a member of private_media_gateway; never connect as postgres or service_role.");
   }
   const loopbackDatabase = ["localhost", "127.0.0.1", "::1"].includes(databaseUrl.hostname);
