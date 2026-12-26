@@ -97,6 +97,7 @@ jobs:
             20261226210000_creator_library_tus_storage_rls.sql \
             20261226220000_creator_library_upload_cleanup.sql \
             20261226240000_creator_library_processing_storage.sql \
+            20261226250000_creator_library_media_registry_registration.sql \
             20261226250000_creator_library_media_registry_registration.sql
           do
             cp "supabase/migrations/$migration" "$workdir/supabase/migrations/"
