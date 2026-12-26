@@ -239,8 +239,15 @@ BEGIN
        OR NEW.moderation_reviewed_by IS DISTINCT FROM OLD.moderation_reviewed_by
        OR NEW.moderation_reviewed_at IS DISTINCT FROM OLD.moderation_reviewed_at
        OR NEW.published_at IS DISTINCT FROM OLD.published_at
-       OR (NEW.lifecycle = 'published' AND OLD.lifecycle <> 'published') THEN
+       OR NEW.lifecycle IN ('published', 'rejected', 'removed') AND NEW.lifecycle IS DISTINCT FROM OLD.lifecycle THEN
       RAISE EXCEPTION 'Creator Library moderation and publication require the protected review function'
+        USING ERRCODE = '23514';
+    END IF;
+    IF NEW.lifecycle IS DISTINCT FROM OLD.lifecycle AND NOT (
+         (OLD.lifecycle = 'draft' AND NEW.lifecycle = 'pending_review')
+      OR (OLD.lifecycle IN ('draft', 'pending_review', 'published') AND NEW.lifecycle = 'archived')
+    ) THEN
+      RAISE EXCEPTION 'Creator Library lifecycle transition requires an allowed creator action or protected review function'
         USING ERRCODE = '23514';
     END IF;
     IF NEW.creator_id IS DISTINCT FROM OLD.creator_id
@@ -309,7 +316,10 @@ GRANT SELECT ON TABLE private_media.creator_library_upload_sessions TO private_m
 GRANT UPDATE (state, failure_code, updated_at, processed_at)
   ON TABLE private_media.creator_library_upload_sessions TO private_media_creator_library_worker;
 GRANT INSERT ON TABLE private_media.creator_library_processing_jobs TO private_media_gateway;
-GRANT SELECT, UPDATE ON TABLE private_media.creator_library_processing_jobs TO private_media_creator_library_worker;
+GRANT SELECT ON TABLE private_media.creator_library_processing_jobs TO private_media_creator_library_worker;
+GRANT UPDATE (state, attempts, available_at, lease_token, leased_until, heartbeat_at,
+              last_error_code, updated_at, completed_at)
+  ON TABLE private_media.creator_library_processing_jobs TO private_media_creator_library_worker;
 GRANT SELECT, UPDATE ON TABLE private_media.creator_library_assets TO private_media_gateway;
 GRANT INSERT ON TABLE private_media.creator_library_assets TO private_media_creator_library_worker;
 
