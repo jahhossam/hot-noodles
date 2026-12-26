@@ -9,7 +9,7 @@
 - React source tree and `react/src/hooks/useMemberProfile.js`.
 - `react/src/lib/viewOnceApi.js`, which is explicitly a View Once client and must not be repurposed as the Creator Library client.
 
-The Creator Library routes listed below are implemented in the local mock server. The inspected React source does not currently expose a Creator Library API module/hook or call these routes. The current member-profile hook reads the ordinary social `post_feed` and profile tables; that is not the Creator Library catalogue. Treat the local routes as a prototype contract to preserve and formalize, not evidence that a production client or production gateway exists.
+The Creator Library routes listed below are implemented in the local mock server. A separate production service now mounts only the new authenticated upload lifecycle routes (`POST /api/creators/:creatorId/library/uploads`, `GET /api/creator-library/uploads/:uploadId`, and `POST /api/creator-library/uploads/:uploadId/complete`). It does not mount the local catalogue, audit, download, membership or playback routes listed here. The inspected React source still does not expose a Creator Library API module/hook or call either route family. The current member-profile hook reads ordinary social `post_feed` and profile tables; that is not the Creator Library catalogue. Treat the routes below as the local prototype contract to preserve and formalize; they are not evidence that the full production Creator Library client or catalogue is connected.
 
 ## Existing local Creator Library routes
 
