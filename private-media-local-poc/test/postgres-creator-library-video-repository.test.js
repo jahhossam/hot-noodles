@@ -166,3 +166,18 @@ test("exhausted processing retries reject the upload session", async () => {
   assert.ok(reject);
   assert.deepEqual(reject.values, [jobId, "transcode_failed", now]);
 });
+
+test("expired final worker lease is dead-lettered and rejects its upload", async () => {
+  const exhausted = { ...jobRow, state: "processing", attempts: 5, max_attempts: 5, leased_until: "2026-12-26T09:59:00.000Z" };
+  const pool = poolFor(sql => {
+    if (sql.includes("FOR UPDATE SKIP LOCKED")) return { rows: [exhausted], rowCount: 1 };
+    if (sql.includes("UPDATE private_media.creator_library_processing_jobs")) return { rows: [{ ...exhausted, state: "dead", lease_token: null, leased_until: null, last_error_code: "lease_exhausted" }], rowCount: 1 };
+    if (sql.includes("UPDATE private_media.creator_library_upload_sessions")) return { rows: [{ id: upload }], rowCount: 1 };
+    return { rows: [], rowCount: 0 };
+  });
+  const repo = new PostgresCreatorLibraryVideoRepository({ pool });
+  const result = await repo.claimNextProcessingJob({ now });
+  assert.equal(result.state, "dead");
+  assert.ok(pool.calls.some(call => call.sql.includes("SET state = 'rejected'")));
+  assert.ok(!pool.calls.some(call => call.sql.includes("SET state = 'processing', attempts = attempts + 1")));
+});
