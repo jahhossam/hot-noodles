@@ -50,7 +50,7 @@ export function createCreatorLibraryStorageVerifier({
       !Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 30 * 60 * 1000) {
     throw new TypeError("Creator Library Storage verifier configuration is invalid.");
   }
-  const issueToken = createCreatorLibraryStorageTokenIssuer({ bucketId, ...tokenIssuerOptions });
+  const issueToken = createCreatorLibraryStorageTokenIssuer({ ...tokenIssuerOptions, bucketId });
 
   return {
     async verifyStagingObject({
