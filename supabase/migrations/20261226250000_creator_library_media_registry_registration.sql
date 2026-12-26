@@ -2,6 +2,7 @@
 -- associated with its current processing lease. This uses the existing
 -- public.media_objects registry; it does not create a parallel object table.
 
+GRANT USAGE ON SCHEMA public TO private_media_creator_library_processing_storage_worker;
 GRANT SELECT, INSERT ON TABLE public.media_objects
   TO private_media_creator_library_processing_storage_worker;
 
