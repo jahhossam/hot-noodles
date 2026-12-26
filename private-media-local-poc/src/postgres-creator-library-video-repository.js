@@ -24,6 +24,17 @@ const jobFromRow = row => row && ({
   heartbeatAt: row.heartbeat_at ? iso(row.heartbeat_at) : null,
   lastErrorCode: row.last_error_code, completedAt: row.completed_at ? iso(row.completed_at) : null,
 });
+const cleanupFromRow = row => row && ({
+  id: row.id, uploadSessionId: row.upload_session_id, creatorId: row.creator_id,
+  stagingBucket: row.staging_bucket, stagingObjectKey: row.staging_object_key,
+  state: row.state, attempts: row.attempts, maxAttempts: row.max_attempts,
+  availableAt: iso(row.available_at), leaseToken: row.lease_token,
+  leasedUntil: row.leased_until ? iso(row.leased_until) : null,
+  heartbeatAt: row.heartbeat_at ? iso(row.heartbeat_at) : null,
+  lastErrorCode: row.last_error_code,
+  completedAt: row.completed_at ? iso(row.completed_at) : null,
+});
+const CLEANUP_COLUMNS = "id, upload_session_id, creator_id, staging_bucket, staging_object_key, state, attempts, max_attempts, available_at, lease_token, leased_until, heartbeat_at, last_error_code, completed_at";
 const UPLOAD_COLUMNS = "id, creator_id, created_by, staging_bucket, staging_object_key, expected_content_type, expected_size_bytes, expected_sha256, state, expires_at, failure_code, created_at, updated_at, uploaded_at, processed_at";
 const JOB_COLUMNS = "id, upload_session_id, state, attempts, max_attempts, available_at, lease_token, leased_until, heartbeat_at, last_error_code, completed_at";
 
@@ -286,4 +297,163 @@ export class PostgresCreatorLibraryVideoRepository {
       return { asset: registeredAsset, job: jobFromRow(job.rows[0]) };
     });
   }
+  async cancelUploadSession({ uploadId, creatorId, now = new Date().toISOString() }) {
+    const at = iso(now);
+    if (!UUID.test(uploadId || "") || !UUID.test(creatorId || "")) {
+      throw new TypeError("Valid upload and creator IDs are required.");
+    }
+    return this.#tx(this.gatewayRole, async client => {
+      const changed = await client.query(
+        `UPDATE private_media.creator_library_upload_sessions
+         SET state = 'cancelled', updated_at = $3
+         WHERE id = $1 AND creator_id = $2
+           AND state IN ('created', 'uploading', 'uploaded')
+           AND expires_at > $3
+         RETURNING id, creator_id, staging_bucket, staging_object_key, state`,
+        [uploadId, creatorId, at],
+      );
+      let session = changed.rows[0] ?? null;
+      if (!session) {
+        const existing = await client.query(
+          `SELECT id, creator_id, staging_bucket, staging_object_key, state
+           FROM private_media.creator_library_upload_sessions
+           WHERE id = $1 AND creator_id = $2`,
+          [uploadId, creatorId],
+        );
+        session = existing.rows[0] ?? null;
+      }
+      if (!session) return null;
+      if (!["cancelled", "expired"].includes(session.state)) {
+        return { uploadState: session.state, cleanupJob: null };
+      }
+      await client.query(
+        `INSERT INTO private_media.creator_library_upload_cleanup_jobs
+          (upload_session_id, creator_id, staging_bucket, staging_object_key, state, attempts, available_at)
+         VALUES ($1,$2,$3,$4,'queued',0,$5)
+         ON CONFLICT (upload_session_id) DO NOTHING`,
+        [session.id, session.creator_id, session.staging_bucket, session.staging_object_key, at],
+      );
+      const queued = await client.query(
+        `SELECT ${CLEANUP_COLUMNS}
+         FROM private_media.creator_library_upload_cleanup_jobs
+         WHERE upload_session_id = $1`,
+        [session.id],
+      );
+      return { uploadState: session.state, cleanupJob: cleanupFromRow(queued.rows[0]) ?? null };
+    });
+  }
+
+  async expireUploadSessions({ now = new Date().toISOString(), batchSize = 100 }) {
+    const at = iso(now);
+    if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 500) {
+      throw new TypeError("Expiry batch size must be between 1 and 500.");
+    }
+    return this.#tx(this.gatewayRole, async client => {
+      const result = await client.query(
+        `WITH candidates AS (
+           SELECT id FROM private_media.creator_library_upload_sessions
+           WHERE state IN ('created', 'uploading', 'uploaded') AND expires_at <= $1
+           ORDER BY expires_at, created_at
+           FOR UPDATE SKIP LOCKED
+           LIMIT $2
+         ),
+         expired AS (
+           UPDATE private_media.creator_library_upload_sessions AS s
+           SET state = 'expired', updated_at = $1
+           FROM candidates AS c
+           WHERE s.id = c.id
+           RETURNING s.id, s.creator_id, s.staging_bucket, s.staging_object_key
+         )
+         INSERT INTO private_media.creator_library_upload_cleanup_jobs
+           (upload_session_id, creator_id, staging_bucket, staging_object_key, state, attempts, available_at)
+         SELECT id, creator_id, staging_bucket, staging_object_key, 'queued', 0, $1
+         FROM expired
+         ON CONFLICT (upload_session_id) DO NOTHING
+         RETURNING id`,
+        [at, batchSize],
+      );
+      return { queued: result.rowCount ?? result.rows.length };
+    });
+  }
+
+  async claimNextCleanupJob({ now = new Date().toISOString(), leaseMs = 60_000 }) {
+    const at = iso(now);
+    if (!Number.isInteger(leaseMs) || leaseMs < 5_000 || leaseMs > 300_000) {
+      throw new TypeError("Cleanup lease duration is outside the permitted range.");
+    }
+    return this.#tx("private_media_creator_library_cleanup_worker", async client => {
+      const selected = await client.query(
+        `SELECT ${CLEANUP_COLUMNS}
+         FROM private_media.creator_library_upload_cleanup_jobs
+         WHERE (state = 'queued' AND available_at <= $1)
+            OR (state = 'processing' AND leased_until <= $1)
+         ORDER BY available_at, created_at
+         LIMIT 1 FOR UPDATE SKIP LOCKED`,
+        [at],
+      );
+      const row = selected.rows[0];
+      if (!row) return null;
+      if (row.state === "processing" && row.attempts >= row.max_attempts) {
+        const dead = await client.query(
+          `UPDATE private_media.creator_library_upload_cleanup_jobs
+           SET state = 'dead', lease_token = NULL, leased_until = NULL,
+               heartbeat_at = NULL, last_error_code = 'lease_exhausted', updated_at = $2
+           WHERE id = $1 RETURNING ${CLEANUP_COLUMNS}`,
+          [row.id, at],
+        );
+        return cleanupFromRow(dead.rows[0]);
+      }
+      const leaseToken = randomUUID();
+      const updated = await client.query(
+        `UPDATE private_media.creator_library_upload_cleanup_jobs
+         SET state = 'processing', attempts = attempts + 1, lease_token = $2,
+             leased_until = $3, heartbeat_at = $1, updated_at = $1
+         WHERE id = $4 RETURNING ${CLEANUP_COLUMNS}`,
+        [at, leaseToken, new Date(new Date(at).getTime() + leaseMs).toISOString(), row.id],
+      );
+      return cleanupFromRow(updated.rows[0]);
+    });
+  }
+
+  async completeCleanupJob({ jobId, leaseToken, now = new Date().toISOString() }) {
+    const at = iso(now);
+    if (!UUID.test(jobId || "") || !UUID.test(leaseToken || "")) {
+      throw new TypeError("Cleanup job and lease IDs are required.");
+    }
+    return this.#tx("private_media_creator_library_cleanup_worker", async client => {
+      const result = await client.query(
+        `UPDATE private_media.creator_library_upload_cleanup_jobs
+         SET state = 'completed', lease_token = NULL, leased_until = NULL,
+             heartbeat_at = NULL, completed_at = $3, updated_at = $3
+         WHERE id = $1 AND lease_token = $2 AND state = 'processing'
+           AND leased_until > $3
+         RETURNING ${CLEANUP_COLUMNS}`,
+        [jobId, leaseToken, at],
+      );
+      return cleanupFromRow(result.rows[0]) ?? null;
+    });
+  }
+
+  async failCleanupJob({ jobId, leaseToken, errorCode, now = new Date().toISOString(), retryDelayMs = 30_000 }) {
+    const at = iso(now);
+    if (!UUID.test(jobId || "") || !UUID.test(leaseToken || "") ||
+        typeof errorCode !== "string" || !/^[a-z0-9_]{1,100}$/i.test(errorCode) ||
+        !Number.isInteger(retryDelayMs) || retryDelayMs < 0 || retryDelayMs > 86_400_000) {
+      throw new TypeError("Cleanup failure details are invalid.");
+    }
+    return this.#tx("private_media_creator_library_cleanup_worker", async client => {
+      const result = await client.query(
+        `UPDATE private_media.creator_library_upload_cleanup_jobs
+         SET state = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'queued' END,
+             available_at = $3, lease_token = NULL, leased_until = NULL,
+             heartbeat_at = NULL, last_error_code = $4, updated_at = $3
+         WHERE id = $1 AND lease_token = $2 AND state = 'processing'
+           AND leased_until > $5
+         RETURNING ${CLEANUP_COLUMNS}`,
+        [jobId, leaseToken, new Date(new Date(at).getTime() + retryDelayMs).toISOString(), errorCode, at],
+      );
+      return cleanupFromRow(result.rows[0]) ?? null;
+    });
+  }
+
 }
