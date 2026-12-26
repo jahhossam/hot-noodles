@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 const sql = await readFile(new URL("../../supabase/migrations/20261226210000_creator_library_tus_storage_rls.sql", import.meta.url), "utf8");
 
 test("Creator Library staging bucket is private and constrained to the configured video size and MIME types", () => {
-  assert.match(sql, /'creator-library-staging',[\s\S]*?false,[\s\S]*?2147483648,[\s\S]*?video\/mp4[\s\S]*?video\/quicktime[\s\S]*?video\/webm/i);
+  assert.match(sql, /'creator-library-staging',[\s\S]*?false,[\s\S]*?2000000000,[\s\S]*?video\/mp4[\s\S]*?video\/quicktime[\s\S]*?video\/webm/i);
 });
 
 test("TUS Storage authorization is bound to authenticated creator, exact server-generated session key and expiry", () => {
@@ -15,7 +15,7 @@ test("TUS Storage authorization is bound to authenticated creator, exact server-
   assert.match(sql, /s\.staging_object_key = p_name/i);
   assert.match(sql, /s\.state IN \('created', 'uploading'\)/i);
   assert.match(sql, /s\.expires_at > statement_timestamp\(\)/i);
-  assert.match(sql, /s\.expected_size_bytes BETWEEN 1 AND 2147483648/i);
+  assert.match(sql, /s\.expected_size_bytes BETWEEN 1 AND 2000000000/i);
   assert.match(sql, /p_metadata ->> 'mimetype' = s\.expected_content_type/i);
   assert.match(sql, /\(p_metadata ->> 'size'\)::bigint <= s\.expected_size_bytes/i);
   assert.match(sql, /REVOKE ALL ON FUNCTION storage\.creator_library_upload_session_allows[\s\S]*?FROM PUBLIC, anon, service_role/i);
