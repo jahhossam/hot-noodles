@@ -199,6 +199,8 @@ export function createCreatorLibraryUploadHandler({
       }
 
       const observed = await storageVerifier.verifyStagingObject({
+        creatorId: actorId,
+        uploadSessionId: upload.id,
         bucketId: upload.stagingBucket,
         objectKey: upload.stagingObjectKey,
         expectedContentType: upload.expectedContentType,
