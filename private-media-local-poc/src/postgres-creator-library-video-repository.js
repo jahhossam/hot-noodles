@@ -12,7 +12,8 @@ const uploadFromRow = row => row && ({
   id: row.id, creatorId: row.creator_id, createdBy: row.created_by,
   stagingBucket: row.staging_bucket, stagingObjectKey: row.staging_object_key,
   expectedContentType: row.expected_content_type, expectedSizeBytes: Number(row.expected_size_bytes),
-  expectedSha256: row.expected_sha256, state: row.state, expiresAt: iso(row.expires_at),
+  expectedSha256: row.expected_sha256, uploadedSha256: row.uploaded_sha256 ?? null,
+  state: row.state, expiresAt: iso(row.expires_at),
   failureCode: row.failure_code, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
   uploadedAt: row.uploaded_at ? iso(row.uploaded_at) : null,
   processedAt: row.processed_at ? iso(row.processed_at) : null,
@@ -35,7 +36,7 @@ const cleanupFromRow = row => row && ({
   completedAt: row.completed_at ? iso(row.completed_at) : null,
 });
 const CLEANUP_COLUMNS = "id, upload_session_id, creator_id, staging_bucket, staging_object_key, state, attempts, max_attempts, available_at, lease_token, leased_until, heartbeat_at, last_error_code, completed_at";
-const UPLOAD_COLUMNS = "id, creator_id, created_by, staging_bucket, staging_object_key, expected_content_type, expected_size_bytes, expected_sha256, state, expires_at, failure_code, created_at, updated_at, uploaded_at, processed_at";
+const UPLOAD_COLUMNS = "id, creator_id, created_by, staging_bucket, staging_object_key, expected_content_type, expected_size_bytes, expected_sha256, uploaded_sha256, state, expires_at, failure_code, created_at, updated_at, uploaded_at, processed_at";
 const JOB_COLUMNS = "id, upload_session_id, state, attempts, max_attempts, available_at, lease_token, leased_until, heartbeat_at, last_error_code, completed_at";
 
 /** Durable Creator Library upload and processing state. It never writes Storage objects itself. */
@@ -114,7 +115,7 @@ export class PostgresCreatorLibraryVideoRepository {
     return this.#tx(this.gatewayRole, async client => {
       const result = await client.query(
         `UPDATE private_media.creator_library_upload_sessions
-         SET state = 'uploaded', uploaded_at = $3, updated_at = $3
+         SET state = 'uploaded', uploaded_sha256 = $5, uploaded_at = $3, updated_at = $3
          WHERE id = $1 AND creator_id = $2 AND state IN ('created','uploading')
            AND expires_at > $3 AND expected_size_bytes = $4
            AND (expected_sha256 IS NULL OR expected_sha256 = $5)
@@ -194,6 +195,44 @@ export class PostgresCreatorLibraryVideoRepository {
         [at, leaseToken, new Date(new Date(at).getTime() + leaseMs).toISOString(), row.id],
       );
       return jobFromRow(updated.rows[0]);
+    });
+  }
+
+  async loadProcessingInput({ uploadSessionId, jobId, leaseToken, now = new Date().toISOString() }) {
+    const at = iso(now);
+    if (!UUID.test(uploadSessionId || "") || !UUID.test(jobId || "") || !UUID.test(leaseToken || "")) {
+      throw new TypeError("A valid upload session and active processing lease are required.");
+    }
+    return this.#tx(this.workerRole, async client => {
+      const result = await client.query(
+        `SELECT session.id, session.creator_id, session.staging_bucket,
+                session.staging_object_key, session.expected_content_type,
+                session.expected_size_bytes, session.uploaded_sha256,
+                session.state, session.expires_at
+         FROM private_media.creator_library_upload_sessions AS session
+         JOIN private_media.creator_library_processing_jobs AS job
+           ON job.upload_session_id = session.id
+         WHERE session.id = $1 AND job.id = $2 AND job.lease_token = $3
+           AND job.state = 'processing' AND job.leased_until > $4
+           AND session.state = 'processing'
+         LIMIT 1`,
+        [uploadSessionId, jobId, leaseToken, at],
+      );
+      const row = result.rows[0];
+      if (!row || !SHA256.test(row.uploaded_sha256 || "") ||
+          !Number.isSafeInteger(Number(row.expected_size_bytes)) ||
+          Number(row.expected_size_bytes) < 1 || !MIME.test(row.expected_content_type || "")) return null;
+      return {
+        sessionId: row.id,
+        creatorId: row.creator_id,
+        state: row.state,
+        stagingBucket: row.staging_bucket,
+        stagingObjectKey: row.staging_object_key,
+        contentType: row.expected_content_type,
+        expectedSizeBytes: Number(row.expected_size_bytes),
+        expectedSha256: row.uploaded_sha256,
+        expiresAt: iso(row.expires_at),
+      };
     });
   }
 
