@@ -144,13 +144,29 @@ export class PostgresCreatorLibraryVideoRepository {
       const selected = await client.query(
         `SELECT ${JOB_COLUMNS} FROM private_media.creator_library_processing_jobs
          WHERE (state = 'queued' AND available_at <= $1)
-            OR (state = 'processing' AND leased_until <= $1 AND attempts < max_attempts)
+            OR (state = 'processing' AND leased_until <= $1)
          ORDER BY available_at, created_at
          LIMIT 1 FOR UPDATE SKIP LOCKED`,
         [at],
       );
       const row = selected.rows[0];
       if (!row) return null;
+      if (row.state === "processing" && row.attempts >= row.max_attempts) {
+        const dead = await client.query(
+          `UPDATE private_media.creator_library_processing_jobs
+           SET state = 'dead', lease_token = NULL, leased_until = NULL,
+               heartbeat_at = NULL, last_error_code = 'lease_exhausted', updated_at = $2
+           WHERE id = $1 RETURNING ${JOB_COLUMNS}`,
+          [row.id, at],
+        );
+        await client.query(
+          `UPDATE private_media.creator_library_upload_sessions
+           SET state = 'rejected', failure_code = 'lease_exhausted', updated_at = $2
+           WHERE id = $1 AND state = 'processing'`,
+          [row.upload_session_id, at],
+        );
+        return jobFromRow(dead.rows[0]);
+      }
       const leaseToken = randomUUID();
       const updated = await client.query(
         `UPDATE private_media.creator_library_processing_jobs
