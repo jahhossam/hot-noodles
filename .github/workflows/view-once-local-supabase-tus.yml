@@ -1,4 +1,4 @@
-name: View Once local Supabase TUS integration
+name: Private media local Supabase TUS integration
 
 on:
   pull_request:
@@ -99,7 +99,7 @@ jobs:
         run: supabase start
         working-directory: ${{ runner.temp }}/hot-noodles-tus-supabase
 
-      - name: Apply only the View Once migration chain locally
+      - name: Apply View Once and Creator Library migrations locally
         run: supabase db reset
         working-directory: ${{ runner.temp }}/hot-noodles-tus-supabase
 
