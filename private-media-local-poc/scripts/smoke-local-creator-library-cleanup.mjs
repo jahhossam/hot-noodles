@@ -155,10 +155,9 @@ try {
     publishableKey: apiKey,
     tokenIssuerOptions: { legacyJwtSecret: jwtSecret, subject: workerSubject },
   });
-  let expiredLeaseResult = null;
   let expiredLeaseError = null;
   try {
-    expiredLeaseResult = await storage.deleteStagingObject({ cleanupJob: job });
+    await storage.deleteStagingObject({ cleanupJob: job });
   } catch (error) {
     expiredLeaseError = error;
   }
