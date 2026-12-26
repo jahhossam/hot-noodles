@@ -7,6 +7,9 @@ on:
       - "supabase/migrations/**"
       - "private-media-local-poc/scripts/smoke-local-supabase-tus.mjs"
       - "private-media-local-poc/scripts/smoke-local-creator-library-tus.mjs"
+      - "private-media-local-poc/src/creator-library-storage-verifier.js"
+      - "private-media-local-poc/src/creator-library-storage-token-issuer.js"
+      - "private-media-local-poc/src/creator-library-tus-upload-provider.js"
       - "private-media-local-poc/sql/creator_library_tus_ci_fixture.sql"
       - ".github/workflows/view-once-local-supabase-tus.yml"
   push:
