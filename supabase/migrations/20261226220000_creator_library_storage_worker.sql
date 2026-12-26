@@ -29,7 +29,6 @@ USING (
     FROM private_media.creator_library_upload_sessions AS s
     WHERE s.id::text = auth.jwt() ->> 'creator_library_upload_session_id'
       AND s.creator_id::text = auth.jwt() ->> 'creator_id'
-      AND s.creator_id = (auth.jwt() ->> 'creator_id')::uuid
       AND s.staging_bucket = bucket_id
       AND s.staging_object_key = name
       AND name = s.creator_id::text || '/' || s.id::text || '/source'
