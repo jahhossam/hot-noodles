@@ -132,6 +132,16 @@ REVOKE ALL ON FUNCTION private_media.creator_library_cleanup_storage_delete_allo
 GRANT EXECUTE ON FUNCTION private_media.creator_library_cleanup_storage_delete_allows(text, text)
   TO PUBLIC;
 
+DROP POLICY IF EXISTS creator_library_cleanup_worker_bucket_select ON storage.buckets;
+CREATE POLICY creator_library_cleanup_worker_bucket_select
+  ON storage.buckets FOR SELECT TO private_media_creator_library_cleanup_worker
+  USING (id = 'creator-library-staging');
+
+DROP POLICY IF EXISTS creator_library_cleanup_worker_bucket_select_guard ON storage.buckets;
+CREATE POLICY creator_library_cleanup_worker_bucket_select_guard
+  ON storage.buckets AS RESTRICTIVE FOR SELECT TO private_media_creator_library_cleanup_worker
+  USING (id = 'creator-library-staging');
+
 -- Supabase Storage DELETE first reads the target object. The worker's
 -- SELECT is therefore available only for the same exact live delete lease.
 DROP POLICY IF EXISTS creator_library_cleanup_worker_select_for_delete ON storage.objects;
