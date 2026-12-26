@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { createCreatorLibraryStorageVerifier } from "../src/creator-library-storage-verifier.js";
 import pg from "pg";
 
 const { Pool } = pg;
 const base = process.env.SUPABASE_URL?.replace(/\/$/, "");
 const apiKey = process.env.SUPABASE_PUBLISHABLE_KEY;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const jwtSecret = process.env.SUPABASE_JWT_SECRET;
 const databaseUrl = process.env.SUPABASE_DB_URL;
 for (const [name, value] of Object.entries({
   SUPABASE_URL: base,
   SUPABASE_PUBLISHABLE_KEY: apiKey,
   SUPABASE_SERVICE_ROLE_KEY: serviceKey,
+  SUPABASE_JWT_SECRET: jwtSecret,
   SUPABASE_DB_URL: databaseUrl,
 })) if (!value) throw new Error(name + " is required.");
 
@@ -131,6 +134,36 @@ try {
   const ownerRead = await fetch(objectUrl, { headers: { apikey: apiKey, Authorization: "Bearer " + owner.token } });
   assert.equal(ownerRead.status, 200, "Creator cannot read own completed staging object.");
   assert.deepEqual(Buffer.from(await ownerRead.arrayBuffer()), bytes);
+
+  const expectedSha256 = createHash("sha256").update(bytes).digest("hex");
+  const workerVerifier = createCreatorLibraryStorageVerifier({
+    projectUrl: base,
+    bucketId: bucket,
+    publishableKey: apiKey,
+    tokenIssuerOptions: { legacyJwtSecret: jwtSecret, subject: randomUUID() },
+  });
+  const workerObserved = await workerVerifier.verifyStagingObject({
+    creatorId: owner.id,
+    uploadSessionId: uploadId,
+    bucketId: bucket,
+    objectKey: key,
+    expectedContentType: "video/mp4",
+    expectedSizeBytes: bytes.length,
+    expectedSha256,
+  });
+  assert.equal(workerObserved.actualSizeBytes, bytes.length);
+  assert.equal(workerObserved.actualSha256, expectedSha256);
+
+  const wrongWorkerScope = workerVerifier.verifyStagingObject({
+    creatorId: other.id,
+    uploadSessionId: uploadId,
+    bucketId: bucket,
+    objectKey: other.id + "/" + uploadId + "/source",
+    expectedContentType: "video/mp4",
+    expectedSizeBytes: bytes.length,
+  });
+  await assert.rejects(wrongWorkerScope, error =>
+    ["creator_library_storage_read_failed", "creator_library_storage_unavailable"].includes(error.code));
 
   const otherRead = await fetch(objectUrl, { headers: { apikey: apiKey, Authorization: "Bearer " + other.token } });
   assert.ok([400, 401, 403, 404].includes(otherRead.status),
