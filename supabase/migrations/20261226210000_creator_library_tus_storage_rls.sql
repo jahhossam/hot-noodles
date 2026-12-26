@@ -16,7 +16,7 @@ SET name = EXCLUDED.name,
     file_size_limit = EXCLUDED.file_size_limit,
     allowed_mime_types = EXCLUDED.allowed_mime_types;
 
-CREATE OR REPLACE FUNCTION storage.creator_library_upload_session_allows(
+CREATE OR REPLACE FUNCTION private_media.creator_library_upload_session_allows(
   p_bucket_id text,
   p_name text,
   p_metadata jsonb DEFAULT '{}'::jsonb
@@ -57,9 +57,9 @@ AS $function$
   );
 $function$;
 
-REVOKE ALL ON FUNCTION storage.creator_library_upload_session_allows(text, text, jsonb)
+REVOKE ALL ON FUNCTION private_media.creator_library_upload_session_allows(text, text, jsonb)
   FROM PUBLIC, anon, service_role;
-GRANT EXECUTE ON FUNCTION storage.creator_library_upload_session_allows(text, text, jsonb)
+GRANT EXECUTE ON FUNCTION private_media.creator_library_upload_session_allows(text, text, jsonb)
   TO authenticated;
 
 DROP POLICY IF EXISTS creator_library_authenticated_tus_select ON storage.objects;
@@ -67,7 +67,7 @@ CREATE POLICY creator_library_authenticated_tus_select
   ON storage.objects FOR SELECT TO authenticated
   USING (
     bucket_id = 'creator-library-staging'
-    AND storage.creator_library_upload_session_allows(bucket_id, name, metadata)
+    AND private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
   );
 
 DROP POLICY IF EXISTS creator_library_authenticated_tus_insert ON storage.objects;
@@ -75,7 +75,7 @@ CREATE POLICY creator_library_authenticated_tus_insert
   ON storage.objects FOR INSERT TO authenticated
   WITH CHECK (
     bucket_id = 'creator-library-staging'
-    AND storage.creator_library_upload_session_allows(bucket_id, name, metadata)
+    AND private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
   );
 
 DROP POLICY IF EXISTS creator_library_authenticated_tus_update ON storage.objects;
@@ -83,11 +83,11 @@ CREATE POLICY creator_library_authenticated_tus_update
   ON storage.objects FOR UPDATE TO authenticated
   USING (
     bucket_id = 'creator-library-staging'
-    AND storage.creator_library_upload_session_allows(bucket_id, name, metadata)
+    AND private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
   )
   WITH CHECK (
     bucket_id = 'creator-library-staging'
-    AND storage.creator_library_upload_session_allows(bucket_id, name, metadata)
+    AND private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
   );
 
 -- Restrictive guards make unrelated broad Storage policies unable to widen
@@ -98,7 +98,7 @@ CREATE POLICY creator_library_tus_select_guard
   ON storage.objects AS RESTRICTIVE FOR SELECT TO public
   USING (
     bucket_id <> 'creator-library-staging'
-    OR storage.creator_library_upload_session_allows(bucket_id, name, metadata)
+    OR private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
   );
 
 DROP POLICY IF EXISTS creator_library_tus_insert_guard ON storage.objects;
@@ -106,7 +106,7 @@ CREATE POLICY creator_library_tus_insert_guard
   ON storage.objects AS RESTRICTIVE FOR INSERT TO public
   WITH CHECK (
     bucket_id <> 'creator-library-staging'
-    OR storage.creator_library_upload_session_allows(bucket_id, name, metadata)
+    OR private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
   );
 
 DROP POLICY IF EXISTS creator_library_tus_update_guard ON storage.objects;
@@ -114,11 +114,11 @@ CREATE POLICY creator_library_tus_update_guard
   ON storage.objects AS RESTRICTIVE FOR UPDATE TO public
   USING (
     bucket_id <> 'creator-library-staging'
-    OR storage.creator_library_upload_session_allows(bucket_id, name, metadata)
+    OR private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
   )
   WITH CHECK (
     bucket_id <> 'creator-library-staging'
-    OR storage.creator_library_upload_session_allows(bucket_id, name, metadata)
+    OR private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
   );
 
 DROP POLICY IF EXISTS creator_library_tus_delete_guard ON storage.objects;
@@ -126,10 +126,10 @@ CREATE POLICY creator_library_tus_delete_guard
   ON storage.objects AS RESTRICTIVE FOR DELETE TO public
   USING (
     bucket_id <> 'creator-library-staging'
-    OR storage.creator_library_upload_session_allows(bucket_id, name, metadata)
+    OR private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
   );
 
-CREATE OR REPLACE FUNCTION storage.protect_creator_library_staging_object()
+CREATE OR REPLACE FUNCTION private_media.protect_creator_library_staging_object()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -145,7 +145,7 @@ BEGIN
       RAISE EXCEPTION 'Creator Library staging object paths are immutable'
         USING ERRCODE = '42501';
     END IF;
-    IF NOT storage.creator_library_upload_session_allows(NEW.bucket_id, NEW.name, NEW.metadata) THEN
+    IF NOT private_media.creator_library_upload_session_allows(NEW.bucket_id, NEW.name, NEW.metadata) THEN
       RAISE EXCEPTION 'Creator Library upload session is no longer active'
         USING ERRCODE = '42501';
     END IF;
@@ -154,10 +154,10 @@ BEGIN
 END;
 $trigger$;
 
-REVOKE ALL ON FUNCTION storage.protect_creator_library_staging_object()
+REVOKE ALL ON FUNCTION private_media.protect_creator_library_staging_object()
   FROM PUBLIC, anon, authenticated, service_role;
 DROP TRIGGER IF EXISTS protect_creator_library_staging_object ON storage.objects;
 CREATE TRIGGER protect_creator_library_staging_object
   BEFORE UPDATE ON storage.objects
   FOR EACH ROW
-  EXECUTE FUNCTION storage.protect_creator_library_staging_object();
+  EXECUTE FUNCTION private_media.protect_creator_library_staging_object();
