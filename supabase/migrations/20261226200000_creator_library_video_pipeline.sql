@@ -37,6 +37,7 @@ CREATE TABLE private_media.creator_library_upload_sessions (
   updated_at timestamptz NOT NULL DEFAULT now(),
   uploaded_at timestamptz,
   processed_at timestamptz,
+  CHECK (created_by = creator_id),
   CHECK (expires_at > created_at),
   CHECK (staging_object_key LIKE creator_id::text || '/' || id::text || '/%'),
   CHECK ((state IN ('uploaded', 'processing', 'processed') AND uploaded_at IS NOT NULL)
@@ -130,6 +131,8 @@ CREATE INDEX creator_library_assets_published_idx
 CREATE OR REPLACE FUNCTION private_media.guard_creator_library_asset_media()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private_media
 AS $function$
 DECLARE
   video_owner uuid;
@@ -181,6 +184,8 @@ CREATE TRIGGER creator_library_asset_media_guard
 CREATE OR REPLACE FUNCTION private_media.guard_creator_library_asset_lifecycle()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private_media
 AS $function$
 BEGIN
   IF TG_OP = 'INSERT' THEN
@@ -211,6 +216,9 @@ BEGIN
 END
 $function$;
 
+REVOKE ALL ON FUNCTION private_media.guard_creator_library_asset_media() FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_media_creator_library_worker;
+REVOKE ALL ON FUNCTION private_media.guard_creator_library_asset_lifecycle() FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_media_creator_library_worker;
+
 DROP TRIGGER IF EXISTS creator_library_asset_lifecycle_guard ON private_media.creator_library_assets;
 CREATE TRIGGER creator_library_asset_lifecycle_guard
   BEFORE INSERT OR UPDATE ON private_media.creator_library_assets
@@ -240,8 +248,6 @@ CREATE POLICY creator_library_processing_jobs_worker_update
 
 CREATE POLICY creator_library_assets_gateway_select
   ON private_media.creator_library_assets FOR SELECT TO private_media_gateway USING (true);
-CREATE POLICY creator_library_assets_gateway_insert
-  ON private_media.creator_library_assets FOR INSERT TO private_media_gateway WITH CHECK (lifecycle = 'draft');
 CREATE POLICY creator_library_assets_gateway_update
   ON private_media.creator_library_assets FOR UPDATE TO private_media_gateway USING (true) WITH CHECK (true);
 CREATE POLICY creator_library_assets_worker_insert
@@ -256,7 +262,7 @@ FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_m
 GRANT SELECT, INSERT, UPDATE ON TABLE private_media.creator_library_upload_sessions TO private_media_gateway;
 GRANT INSERT ON TABLE private_media.creator_library_processing_jobs TO private_media_gateway;
 GRANT SELECT, UPDATE ON TABLE private_media.creator_library_processing_jobs TO private_media_creator_library_worker;
-GRANT SELECT, INSERT, UPDATE ON TABLE private_media.creator_library_assets TO private_media_gateway;
+GRANT SELECT, UPDATE ON TABLE private_media.creator_library_assets TO private_media_gateway;
 GRANT INSERT ON TABLE private_media.creator_library_assets TO private_media_creator_library_worker;
 
 COMMENT ON TABLE private_media.creator_library_upload_sessions IS
