@@ -134,7 +134,8 @@ export function createCreatorLibraryProcessingStorageTokenIssuer({
 
   return async function issueCreatorLibraryProcessingStorageToken({
     operation, requestedBucketId, creatorId, uploadSessionId, processingJobId,
-    leaseToken, objectKey, contentType, expectedSizeBytes, expiresInSeconds = 60,
+    leaseToken, objectKey, contentType, expectedSizeBytes, expectedSha256,
+    storageProjectRef = process.env.SUPABASE_PROJECT_REF, expiresInSeconds = 60,
   }) {
     const sourceKey = creatorId + "/" + uploadSessionId + "/source";
     const videoKey = creatorId + "/" + uploadSessionId + "/video.mp4";
@@ -157,6 +158,8 @@ export function createCreatorLibraryProcessingStorageTokenIssuer({
     if (!["select", "insert"].includes(operation) ||
         !UUID.test(creatorId || "") || !UUID.test(uploadSessionId || "") ||
         !UUID.test(processingJobId || "") || !UUID.test(leaseToken || "") ||
+        !/^[a-z0-9][a-z0-9-]{4,62}$/.test(storageProjectRef || "") ||
+        !SHA256.test(expectedSha256 || "") ||
         !(isSourceRead || isFinalOperation) ||
         !Number.isInteger(expiresInSeconds) || expiresInSeconds < 1 || expiresInSeconds > 60) {
       throw Object.assign(new Error("Creator Library processing Storage token request is outside its exact active-job scope."), {
@@ -179,6 +182,8 @@ export function createCreatorLibraryProcessingStorageTokenIssuer({
       storage_object_key: objectKey,
       storage_content_type: contentType,
       storage_expected_size_bytes: String(expectedSizeBytes),
+      storage_expected_sha256: expectedSha256,
+      storage_project_ref: storageProjectRef,
       creator_id: creatorId,
       creator_library_upload_session_id: uploadSessionId,
       creator_library_processing_job_id: processingJobId,
