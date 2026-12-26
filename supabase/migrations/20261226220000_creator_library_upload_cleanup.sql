@@ -11,7 +11,9 @@ END
 $role$;
 ALTER ROLE private_media_creator_library_cleanup_worker NOLOGIN NOINHERIT NOBYPASSRLS;
 GRANT private_media_creator_library_cleanup_worker TO authenticator;
-GRANT USAGE ON SCHEMA storage TO private_media_creator_library_cleanup_worker;
+GRANT USAGE ON SCHEMA storage, private_media, auth TO private_media_creator_library_cleanup_worker;
+GRANT EXECUTE ON FUNCTION auth.jwt() TO private_media_creator_library_cleanup_worker;
+GRANT EXECUTE ON FUNCTION storage.allow_only_operation(text) TO private_media_creator_library_cleanup_worker;
 GRANT SELECT, DELETE ON TABLE storage.objects TO private_media_creator_library_cleanup_worker;
 GRANT SELECT ON TABLE storage.buckets TO private_media_creator_library_cleanup_worker;
 GRANT USAGE ON SCHEMA private_media TO private_media_creator_library_cleanup_worker;
