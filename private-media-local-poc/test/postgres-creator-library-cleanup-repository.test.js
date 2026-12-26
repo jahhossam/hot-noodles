@@ -55,7 +55,7 @@ test("a session already past expiry is atomically expired and queued by a cancel
         staging_object_key: creator + "/" + upload + "/source", state: "expired" }], rowCount: 1 };
     }
     if (sql.includes("INSERT INTO private_media.creator_library_upload_cleanup_jobs")) return { rows: [], rowCount: 1 };
-    if (sql.includes("SELECT id, upload_session_id")) return { rows: [cleanupRow], rowCount: 1 };
+    if (sql.includes("SELECT id, upload_session_id")) return { rows: [{ ...cleanupRow, state: "queued", lease_token: null, leased_until: null }], rowCount: 1 };
     return { rows: [], rowCount: 0 };
   });
   const repo = new PostgresCreatorLibraryVideoRepository({ pool });
