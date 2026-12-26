@@ -112,6 +112,7 @@ export function createCreatorLibraryUploadHandler({
       typeof repository.getUploadSession !== "function" ||
       typeof repository.markUploadComplete !== "function" ||
       typeof repository.enqueueProcessing !== "function" ||
+      typeof repository.cancelUploadSession !== "function" ||
       !tusUploads || typeof tusUploads.createUpload !== "function" ||
       !storageVerifier || typeof storageVerifier.verifyStagingObject !== "function" ||
       typeof now !== "function" ||
@@ -125,7 +126,9 @@ export function createCreatorLibraryUploadHandler({
     const createMatch = /^\/api\/creators\/([^/]+)\/library\/uploads$/.exec(url.pathname);
     const uploadMatch = /^\/api\/creator-library\/uploads\/([^/]+)(?:\/(complete))?$/.exec(url.pathname);
     if (!(createMatch && request.method === "POST") &&
-        !(uploadMatch && ((request.method === "GET" && !uploadMatch[2]) || (request.method === "POST" && uploadMatch[2] === "complete")))) return false;
+        !(uploadMatch && ((request.method === "GET" && !uploadMatch[2]) ||
+          (request.method === "DELETE" && !uploadMatch[2]) ||
+          (request.method === "POST" && uploadMatch[2] === "complete")))) return false;
 
     try {
       const token = readSupabaseBearerToken(request);
@@ -177,6 +180,20 @@ export function createCreatorLibraryUploadHandler({
       let uploadId;
       try { uploadId = decodeURIComponent(uploadMatch[1]); } catch { throw new HttpError(400, "Upload ID is invalid."); }
       if (!UUID.test(uploadId)) throw new HttpError(400, "Upload ID is invalid.");
+      if (request.method === "DELETE") {
+        const cancelled = await repository.cancelUploadSession({
+          uploadId, creatorId: actorId, now: now().toISOString(),
+        });
+        if (!cancelled) throw new HttpError(404, "Upload session not found.");
+        if (!cancelled.cleanupJob) {
+          throw new HttpError(409, "Only an unprocessed upload can be cancelled.");
+        }
+        send(response, cancelled.cleanupJob.state === "completed" ? 200 : 202, {
+          upload: { uploadId, state: cancelled.uploadState },
+          cleanup: { jobId: cancelled.cleanupJob.id, state: cancelled.cleanupJob.state },
+        });
+        return true;
+      }
       const upload = await repository.getUploadSession({ uploadId, creatorId: actorId, now: now().toISOString() });
       if (!upload) throw new HttpError(404, "Upload session not found.");
       if (request.method === "GET") {
