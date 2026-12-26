@@ -250,18 +250,6 @@ BEGIN
     RAISE EXCEPTION 'Creator Library media ownership or lifecycle guard is missing';
   END IF;
 
-  RAISE NOTICE 'Creator Library Storage worker diagnostics: flags=% membership=% storage_select=% storage_insert=% storage_update=% storage_delete=% session_select=% helper_exec=% exact_policy=% guard_policy=%',
-    (SELECT concat_ws('/', rolcanlogin, rolinherit, rolbypassrls) FROM pg_roles WHERE rolname='private_media_creator_library_storage_worker'),
-    pg_has_role('authenticator', 'private_media_creator_library_storage_worker', 'MEMBER'),
-    has_table_privilege('private_media_creator_library_storage_worker', 'storage.objects', 'SELECT'),
-    has_table_privilege('private_media_creator_library_storage_worker', 'storage.objects', 'INSERT'),
-    has_table_privilege('private_media_creator_library_storage_worker', 'storage.objects', 'UPDATE'),
-    has_table_privilege('private_media_creator_library_storage_worker', 'storage.objects', 'DELETE'),
-    has_table_privilege('private_media_creator_library_storage_worker', 'private_media.creator_library_upload_sessions', 'SELECT'),
-    has_function_privilege('private_media_creator_library_storage_worker', 'private_media.creator_library_storage_worker_allows(text,text)', 'EXECUTE'),
-    EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname='creator_library_storage_worker_select_exact' AND roles @> ARRAY['private_media_creator_library_storage_worker']::name[]),
-    EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname='creator_library_storage_worker_select_guard' AND permissive='RESTRICTIVE' AND roles @> ARRAY['private_media_creator_library_storage_worker']::name[]);
-
   IF (SELECT rolcanlogin OR rolinherit OR rolbypassrls
       FROM pg_roles WHERE rolname='private_media_creator_library_storage_worker') IS DISTINCT FROM false
      OR NOT pg_has_role('authenticator', 'private_media_creator_library_storage_worker', 'MEMBER')
