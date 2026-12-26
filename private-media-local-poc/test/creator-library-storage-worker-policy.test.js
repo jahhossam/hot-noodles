@@ -21,7 +21,7 @@ test("worker Storage read is bound to one creator, session, exact key and active
   assert.match(sql, /s\.creator_id::text = auth\.jwt\(\) ->> 'creator_id'/i);
   assert.match(sql, /s\.staging_bucket = p_bucket_id/i);
   assert.match(sql, /s\.staging_object_key = p_name/i);
-  assert.match(sql, /p_name = s\.creator_id::text \|\| '\\/' \|\| s\.id::text \|\| '\\/source'/i);
+  assert.ok(sql.includes("p_name = s.creator_id::text || '/' || s.id::text || '/source'"));
   assert.match(sql, /s\.state IN \('created', 'uploading'\)/i);
   assert.match(sql, /s\.expires_at > statement_timestamp\(\)/i);
   assert.match(sql, /SECURITY DEFINER[\s\S]*?private_media\.creator_library_upload_sessions/i);
