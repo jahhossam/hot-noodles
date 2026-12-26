@@ -11,6 +11,8 @@ const subject = "55555555-5555-4555-8555-555555555555";
 const sourceKey = creatorId + "/" + uploadSessionId + "/source";
 const videoKey = creatorId + "/" + uploadSessionId + "/video.mp4";
 const posterKey = creatorId + "/" + uploadSessionId + "/poster.jpg";
+const storageProjectRef = "hot-noodles-tus-ci";
+const digest = "ab".repeat(32);
 
 function signingJwk() {
   const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -30,6 +32,7 @@ test("processing token scopes source reads to the active job and verified source
     operation: "select", requestedBucketId: "creator-library-staging",
     creatorId, uploadSessionId, processingJobId, leaseToken,
     objectKey: sourceKey, contentType: "video/mp4", expectedSizeBytes: 12_345,
+    expectedSha256: digest, storageProjectRef,
   });
   const claims = payload(token);
   assert.equal(claims.role, "private_media_creator_library_processing_storage_worker");
@@ -38,6 +41,8 @@ test("processing token scopes source reads to the active job and verified source
   assert.equal(claims.storage_object_key, sourceKey);
   assert.equal(claims.storage_content_type, "video/mp4");
   assert.equal(claims.storage_expected_size_bytes, "12345");
+  assert.equal(claims.storage_expected_sha256, digest);
+  assert.equal(claims.storage_project_ref, storageProjectRef);
   assert.equal(claims.creator_library_processing_job_id, processingJobId);
   assert.equal(claims.creator_library_processing_lease_token, leaseToken);
   assert.equal(claims.exp - claims.iat, 60);
@@ -51,6 +56,7 @@ test("processing token scopes final video and poster create/read to deterministi
         operation, requestedBucketId: "creator-library-private",
         creatorId, uploadSessionId, processingJobId, leaseToken,
         objectKey: key, contentType: type, expectedSizeBytes: size,
+        expectedSha256: digest, storageProjectRef,
       });
       const claims = payload(token);
       assert.equal(claims.storage_bucket, "creator-library-private");
@@ -68,6 +74,7 @@ test("processing token rejects wrong paths, buckets, operations, metadata and le
     operation: "insert", requestedBucketId: "creator-library-private",
     creatorId, uploadSessionId, processingJobId, leaseToken,
     objectKey: videoKey, contentType: "video/mp4", expectedSizeBytes: 50_000,
+    expectedSha256: digest, storageProjectRef,
   };
   for (const patch of [
     { requestedBucketId: "public" },
@@ -77,6 +84,8 @@ test("processing token rejects wrong paths, buckets, operations, metadata and le
     { objectKey: posterKey, contentType: "video/mp4" },
     { objectKey: videoKey, contentType: "image/jpeg" },
     { expectedSizeBytes: 2_000_000_001 },
+    { expectedSha256: "bad" },
+    { storageProjectRef: "bad ref" },
     { objectKey: posterKey, contentType: "image/jpeg", expectedSizeBytes: 2_000_001 },
     { processingJobId: "not-a-uuid" },
     { leaseToken: "not-a-uuid" },
