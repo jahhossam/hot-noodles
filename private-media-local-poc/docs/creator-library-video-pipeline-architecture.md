@@ -162,3 +162,42 @@ Use `NOLOGIN NOINHERIT NOBYPASSRLS` capability roles with exact table/column gra
 - No use of the existing View Once 10-second processor for long-form videos.
 - No public Storage bucket, signed URL delivery, service-role browser access or client-selected object keys.
 - No production deployment, hosted migration, bucket creation or worker startup as part of this design increment.
+
+
+## Branch implementation status (2026-12-26)
+
+A branch-only first database implementation now exists in
+`supabase/migrations/20261226200000_creator_library_video_pipeline.sql`
+and `private-media-local-poc/src/postgres-creator-library-video-repository.js`.
+
+The migration adds durable upload sessions, a dedicated processing queue, and
+catalogue metadata referencing the canonical `public.media_objects` table.
+It does not add a second storage-object registry. Upload and final-media bucket
+names are constrained to separate private buckets. The asset insert trigger
+checks that the final video and optional poster media rows are ready, belong to
+the same creator, use Supabase Storage, and point to the dedicated private
+final-media bucket.
+
+The repository currently implements:
+- creator-bound upload session creation and lookup;
+- verified upload completion using expected byte count and SHA-256;
+- atomic transition to processing plus queue insertion;
+- worker claiming with `FOR UPDATE SKIP LOCKED`, bounded leases and lease tokens;
+- lease heartbeat, retry scheduling and dead-letter handling;
+- atomic asset registration, upload completion and job completion under the
+  current lease fence.
+
+The worker role is NOLOGIN/NOINHERIT/NOBYPASSRLS and receives column-scoped
+queue/session updates plus draft-asset insertion only. It cannot update
+moderation decisions or publish catalogue assets. Gateway updates cannot
+directly approve moderation or publish/reject/remove assets. Creator lifecycle
+changes are limited to requesting review or archiving.
+
+The repository has focused unit tests. CI is still required to verify the
+latest commits, including the disposable PostgreSQL migration test and the
+broader local gateway suite. These files are not wired to production HTTP
+routes, no TUS bucket or final-media bucket has been created, and no hosted
+migration or Storage policy has been applied. Do not use this implementation
+for production uploads until the route integration, direct TUS transport,
+hosted Storage policy verification, worker runtime and moderation/rights gates
+are complete.
