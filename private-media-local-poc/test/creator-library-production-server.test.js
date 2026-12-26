@@ -65,6 +65,7 @@ test("production service mounts only the independent Creator Library API with he
     });
     assert.equal(preflight.status, 204);
     assert.equal(preflight.headers.get("access-control-allow-origin"), "https://app.example.com");
+    assert.match(preflight.headers.get("access-control-allow-methods"), /DELETE/);
 
     const unauthorized = await fetch(base + "/api/creators/" + creatorId + "/library/uploads", {
       method: "POST",
