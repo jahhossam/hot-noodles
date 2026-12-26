@@ -102,9 +102,10 @@ export function createCreatorLibraryStorageVerifier({
         throw scopedError(503, "creator_library_storage_unavailable", "Private Storage could not be reached.");
       }
       if (!response.ok) {
-        if (response.body) await response.body.cancel().catch(() => {});
+        const detail = (await response.text().catch(() => "")).slice(0, 300);
         throw scopedError(response.status === 404 ? 422 : 503,
-          "creator_library_storage_read_failed", "Private staging object could not be read.");
+          "creator_library_storage_read_failed",
+          "Private staging object could not be read (HTTP " + response.status + "): " + detail);
       }
 
       const contentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
