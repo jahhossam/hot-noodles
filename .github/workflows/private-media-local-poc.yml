@@ -115,6 +115,11 @@ jobs:
           do
             cp "supabase/migrations/$migration" "$WORKDIR/supabase/migrations/$migration"
           done
+          cat > "$WORKDIR/supabase/migrations/20261226230000_cleanup_smoke_role_grants.sql" <<'SQL'
+          -- Disposable integration-test login only; never part of hosted migrations.
+          GRANT private_media_gateway TO postgres;
+          GRANT private_media_creator_library_cleanup_worker TO postgres;
+          SQL
           supabase --workdir "$WORKDIR" start -x studio,imgproxy,analytics,vector,logflare,supavisor
           supabase --workdir "$WORKDIR" db reset --local
           supabase --workdir "$WORKDIR" status -o env > /tmp/local-supabase.env
