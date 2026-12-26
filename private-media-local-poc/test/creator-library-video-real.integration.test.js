@@ -32,7 +32,7 @@ test("Creator Library video repository runs its full lifecycle against real Post
 
     const created = await repo.createUploadSession({
       id: uploadId, creatorId, createdBy: creatorId, contentType: "video/mp4",
-      sizeBytes: 1024, sha256, expiresAt, now,
+      sizeBytes: 1024, sha256: null, expiresAt, now,
     });
     assert.equal(created.state, "created");
     assert.equal(created.stagingObjectKey, `${creatorId}/${uploadId}/source`);
