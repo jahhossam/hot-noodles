@@ -205,9 +205,7 @@ test("creator cancellation immediately revokes upload and returns queued exact-o
 });
 
 test("processed uploads cannot be cancelled", async () => {
-  const deps = dependencies({
-    repository: undefined,
-  });
+  const deps = dependencies();
   deps.repository.cancelUploadSession = async () => ({
     uploadState: "processed", cleanupJob: null,
   });
