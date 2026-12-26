@@ -16,7 +16,8 @@
     "pretest": "npm run fixtures:media",
     "view-once:cleanup-worker": "node scripts/run-view-once-upload-cleanup-worker.mjs",
     "view-once:processing-worker": "node scripts/run-view-once-processing-worker.mjs",
-    "view-once:validation-worker": "node scripts/run-view-once-validation-worker.mjs"
+    "view-once:validation-worker": "node scripts/run-view-once-validation-worker.mjs",
+    "creator-library:gateway": "node scripts/run-creator-library-gateway.mjs"
   },
   "dependencies": {
     "pg": "8.16.3"
