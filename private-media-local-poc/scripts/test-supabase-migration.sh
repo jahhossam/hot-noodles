@@ -75,8 +75,8 @@ for migration_file in \
   supabase/migrations/20261225200000_creator_library_durable_access_state.sql \
   supabase/migrations/20261225210000_creator_library_reports.sql \
   supabase/migrations/20261226200000_creator_library_video_pipeline.sql \
-  supabase/migrations/20261226210000_creator_library_tus_storage_rls.sql \
-  supabase/migrations/20261226220000_creator_library_storage_worker.sql
+  supabase/migrations/20261226205000_creator_library_storage_worker.sql \
+  supabase/migrations/20261226210000_creator_library_tus_storage_rls.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
