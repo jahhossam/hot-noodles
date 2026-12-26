@@ -29,13 +29,13 @@ SET search_path = ''
 AS $function$
   SELECT COALESCE(
     p_bucket_id = 'creator-library-staging'
-    AND p_name ~ '^[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}/source$'
     AND EXISTS (
       SELECT 1
       FROM private_media.creator_library_upload_sessions AS s
       WHERE s.creator_id = (SELECT auth.uid())
         AND s.staging_bucket = p_bucket_id
         AND s.staging_object_key = p_name
+        AND p_name = s.creator_id::text || '/' || s.id::text || '/source'
         AND s.state IN ('created', 'uploading')
         AND s.expires_at > statement_timestamp()
         AND s.expected_size_bytes BETWEEN 1 AND 2147483648
