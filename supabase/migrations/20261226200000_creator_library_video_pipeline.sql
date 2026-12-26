@@ -54,6 +54,45 @@ CREATE INDEX creator_library_upload_sessions_expiry_idx
   ON private_media.creator_library_upload_sessions (expires_at)
   WHERE state IN ('created', 'uploading', 'uploaded');
 
+
+CREATE OR REPLACE FUNCTION private_media.guard_creator_library_upload_session_transition()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+  IF NEW.id IS DISTINCT FROM OLD.id
+     OR NEW.creator_id IS DISTINCT FROM OLD.creator_id
+     OR NEW.created_by IS DISTINCT FROM OLD.created_by
+     OR NEW.staging_bucket IS DISTINCT FROM OLD.staging_bucket
+     OR NEW.staging_object_key IS DISTINCT FROM OLD.staging_object_key
+     OR NEW.expected_content_type IS DISTINCT FROM OLD.expected_content_type
+     OR NEW.expected_size_bytes IS DISTINCT FROM OLD.expected_size_bytes
+     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'Creator Library upload identity and expected object metadata are immutable'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF NEW.state IS DISTINCT FROM OLD.state AND NOT (
+       (OLD.state = 'created' AND NEW.state IN ('uploading', 'uploaded', 'cancelled', 'expired'))
+    OR (OLD.state = 'uploading' AND NEW.state IN ('uploaded', 'cancelled', 'expired'))
+    OR (OLD.state = 'uploaded' AND NEW.state IN ('processing', 'rejected', 'cancelled', 'expired'))
+    OR (OLD.state = 'processing' AND NEW.state IN ('processed', 'rejected'))
+  ) THEN
+    RAISE EXCEPTION 'Invalid Creator Library upload session state transition'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END
+$function$;
+
+REVOKE ALL ON FUNCTION private_media.guard_creator_library_upload_session_transition()
+  FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_media_creator_library_worker;
+DROP TRIGGER IF EXISTS creator_library_upload_session_transition_guard
+  ON private_media.creator_library_upload_sessions;
+CREATE TRIGGER creator_library_upload_session_transition_guard
+  BEFORE UPDATE ON private_media.creator_library_upload_sessions
+  FOR EACH ROW EXECUTE FUNCTION private_media.guard_creator_library_upload_session_transition();
+
 CREATE TABLE private_media.creator_library_processing_jobs (
   id uuid PRIMARY KEY,
   upload_session_id uuid NOT NULL UNIQUE
@@ -237,6 +276,12 @@ CREATE POLICY creator_library_upload_sessions_gateway_insert
   ON private_media.creator_library_upload_sessions FOR INSERT TO private_media_gateway WITH CHECK (true);
 CREATE POLICY creator_library_upload_sessions_gateway_update
   ON private_media.creator_library_upload_sessions FOR UPDATE TO private_media_gateway USING (true) WITH CHECK (true);
+CREATE POLICY creator_library_upload_sessions_worker_select
+  ON private_media.creator_library_upload_sessions FOR SELECT TO private_media_creator_library_worker USING (true);
+CREATE POLICY creator_library_upload_sessions_worker_update
+  ON private_media.creator_library_upload_sessions FOR UPDATE TO private_media_creator_library_worker
+  USING (state IN ('uploaded', 'processing'))
+  WITH CHECK (state IN ('processing', 'processed', 'rejected'));
 
 CREATE POLICY creator_library_processing_jobs_gateway_insert
   ON private_media.creator_library_processing_jobs FOR INSERT TO private_media_gateway
@@ -260,6 +305,9 @@ REVOKE ALL ON TABLE
 FROM PUBLIC, anon, authenticated, service_role, private_media_gateway, private_media_creator_library_worker;
 
 GRANT SELECT, INSERT, UPDATE ON TABLE private_media.creator_library_upload_sessions TO private_media_gateway;
+GRANT SELECT ON TABLE private_media.creator_library_upload_sessions TO private_media_creator_library_worker;
+GRANT UPDATE (state, failure_code, updated_at, processed_at)
+  ON TABLE private_media.creator_library_upload_sessions TO private_media_creator_library_worker;
 GRANT INSERT ON TABLE private_media.creator_library_processing_jobs TO private_media_gateway;
 GRANT SELECT, UPDATE ON TABLE private_media.creator_library_processing_jobs TO private_media_creator_library_worker;
 GRANT SELECT, UPDATE ON TABLE private_media.creator_library_assets TO private_media_gateway;
