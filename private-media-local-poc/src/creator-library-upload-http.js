@@ -116,7 +116,7 @@ export function createCreatorLibraryUploadHandler({
     const createMatch = /^\/api\/creators\/([^/]+)\/library\/uploads$/.exec(url.pathname);
     const uploadMatch = /^\/api\/creator-library\/uploads\/([^/]+)$/.exec(url.pathname);
     if (!(createMatch && request.method === "POST") &&
-        !(uploadMatch && ["GET", "POST"].includes(request.method))) return false;
+        !(uploadMatch && ((request.method === "GET" && !uploadMatch[2]) || (request.method === "POST" && uploadMatch[2] === "complete")))) return false;
 
     try {
       const token = readSupabaseBearerToken(request);
