@@ -97,16 +97,26 @@ DROP POLICY IF EXISTS creator_library_tus_select_guard ON storage.objects;
 CREATE POLICY creator_library_tus_select_guard
   ON storage.objects AS RESTRICTIVE FOR SELECT TO public
   USING (
-    bucket_id <> 'creator-library-staging'
-    OR private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
+    CASE
+      WHEN bucket_id <> 'creator-library-staging' THEN true
+      WHEN (SELECT auth.role()) = 'authenticated'
+        THEN private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
+      WHEN (SELECT auth.role()) = 'private_media_creator_library_storage_worker'
+        THEN private_media.creator_library_storage_worker_allows(bucket_id, name)
+      ELSE false
+    END
   );
 
 DROP POLICY IF EXISTS creator_library_tus_insert_guard ON storage.objects;
 CREATE POLICY creator_library_tus_insert_guard
   ON storage.objects AS RESTRICTIVE FOR INSERT TO public
   WITH CHECK (
-    bucket_id <> 'creator-library-staging'
-    OR private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
+    CASE
+      WHEN bucket_id <> 'creator-library-staging' THEN true
+      WHEN (SELECT auth.role()) = 'authenticated'
+        THEN private_media.creator_library_upload_session_allows(bucket_id, name, metadata)
+      ELSE false
+    END
   );
 
 DROP POLICY IF EXISTS creator_library_tus_update_guard ON storage.objects;
