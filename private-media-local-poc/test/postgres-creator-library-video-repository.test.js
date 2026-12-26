@@ -65,9 +65,12 @@ test("upload completion is accepted only when size and checksum match the expect
   const repo = new PostgresCreatorLibraryVideoRepository({ pool });
   const result = await repo.markUploadComplete({ uploadId: upload, creatorId: creator, uploadedAt: now, actualSizeBytes: 1024, actualSha256: sha });
   assert.equal(result.state, "uploaded");
+  assert.equal(result.uploadedSha256, sha);
   const update = pool.calls.find(call => call.sql.includes("UPDATE private_media.creator_library_upload_sessions"));
+  assert.match(update.sql, /uploaded_sha256 = \$5/);
   assert.match(update.sql, /expected_size_bytes = \$4/);
   assert.match(update.sql, /expected_sha256 IS NULL OR expected_sha256 = \$5/);
+  assert.equal(update.values[4], sha);
 });
 
 test("processing enqueue atomically moves an uploaded session and creates a queued job", async () => {
