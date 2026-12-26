@@ -15,13 +15,18 @@ CREATE TABLE public.media_objects (
   id uuid PRIMARY KEY,
   owner_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   storage_provider text NOT NULL DEFAULT 'supabase',
+  storage_account_ref text,
+  storage_project_ref text,
   storage_connection_id uuid,
   bucket_name text NOT NULL DEFAULT 'private-media',
   object_key text NOT NULL,
   mime_type text NOT NULL,
   size_bytes bigint NOT NULL CHECK (size_bytes > 0),
-  status text NOT NULL DEFAULT 'ready' CHECK (status IN ('uploading','ready','moving','missing','deleted'))
+  checksum_sha256 text,
+  status text NOT NULL DEFAULT 'ready' CHECK (status IN ('uploading','ready','moving','missing','deleted')),
+  UNIQUE (storage_provider, storage_project_ref, bucket_name, object_key)
 );
+ALTER TABLE public.media_objects ENABLE ROW LEVEL SECURITY;
 CREATE FUNCTION auth.uid() RETURNS uuid
   LANGUAGE sql STABLE
   AS $auth_uid$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $auth_uid$;
