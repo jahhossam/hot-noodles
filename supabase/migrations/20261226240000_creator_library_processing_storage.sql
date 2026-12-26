@@ -96,7 +96,11 @@ AS $function$
               (p_name = s.creator_id::text || '/' || s.id::text || '/poster.jpg'
                 AND auth.jwt() ->> 'storage_content_type' = 'image/jpeg')
             )
-            AND auth.jwt() ->> 'storage_expected_sha256' ~ '^[0-9a-f]{64}
+            AND auth.jwt() ->> 'storage_expected_sha256' ~ '^[0-9a-f]{64}$'
+            AND (
+              auth.jwt() ->> 'storage_operation' = 'select'
+              OR (
+                auth.jwt() ->> 'storage_operation' = 'insert'
                 AND (
                   NOT COALESCE(p_metadata ? 'mimetype', false)
                   OR p_metadata ->> 'mimetype' = auth.jwt() ->> 'storage_content_type'
