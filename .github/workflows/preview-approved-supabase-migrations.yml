@@ -18,6 +18,7 @@ jobs:
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: uqtrujlkxkvercdcdwml
     steps:
       - name: Check out approved source branch
         uses: actions/checkout@v4
@@ -75,6 +76,9 @@ jobs:
             cp "supabase/migrations/$file" /tmp/hot-noodles-approved/supabase/migrations/
           done
           echo "Prepared ${#files[@]} approved migrations. Unrelated profile migrations are excluded."
+
+      - name: Link temporary workdir to the Hot-noodles project
+        run: supabase link --workdir /tmp/hot-noodles-approved --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
 
       - name: Preview database changes without applying them
         run: supabase db push --workdir /tmp/hot-noodles-approved --linked --include-all --dry-run
