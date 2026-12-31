@@ -126,7 +126,7 @@ The initial output target should be MP4 with H.264/AVC video and AAC-LC audio, n
 
 ### Stage C — malware and parser-risk screening
 
-**PoC status:** the processing path runs ClamAV against the downloaded, checksum-verified source before invoking FFprobe or FFmpeg. All three tools run inside a Bubblewrap namespace with network isolation, a read-only toolchain/signature database, a single per-job working directory, a cleared environment and `prlimit` caps for CPU time, address space, process count and individual file size. Missing sandbox prerequisites, signature data, scanner errors, infections or timeouts fail closed. This is a first isolation layer only: it does not establish that the file is safe, lawful or free of parser exploits, and it does not yet provide aggregate cgroup quotas or a reviewed seccomp/AppArmor policy.
+**PoC status:** the processing path runs ClamAV against the downloaded, checksum-verified source before invoking FFprobe or FFmpeg. All three tools run inside a Bubblewrap namespace with seccomp-denied network syscalls, a read-only toolchain/signature database, a single per-job working directory, a cleared environment and `prlimit` caps for CPU time, address space, process count and individual file size. Missing sandbox prerequisites, signature data, scanner errors, infections or timeouts fail closed. This is a first isolation layer only: it does not establish that the file is safe, lawful or free of parser exploits, and it does not yet provide aggregate cgroup quotas or a reviewed seccomp/AppArmor policy.
 
 Treat media parsers and uploaded bytes as hostile:
 - run in an ephemeral, non-root, sandboxed worker with no inbound network and no general outbound network;
