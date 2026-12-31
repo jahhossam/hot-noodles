@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useCreatorLibraryCatalogue, useCreatorLibraryMembership, useCreatorLibraryUpload, useCreatorLibraryUploadStatus } from '../hooks/useCreatorLibrary'
-import { isCreatorLibraryEnabled } from '../lib/creatorLibraryApi'
+import { creatorLibraryApi, isCreatorLibraryEnabled } from '../lib/creatorLibraryApi'
 
 function formatDuration(seconds) {
   if (!Number.isFinite(seconds) || seconds < 1) return 'Video'
@@ -15,6 +15,10 @@ export default function CreatorLibraryPage({ creatorId, viewerId }) {
   const [uploadId, setUploadId] = useState(null)
   const [message, setMessage] = useState('')
   const [selectedFile, setSelectedFile] = useState(null)
+  const [activeAsset, setActiveAsset] = useState(null)
+  const [playbackUrl, setPlaybackUrl] = useState('')
+  const [playbackLoading, setPlaybackLoading] = useState(false)
+  const [playbackError, setPlaybackError] = useState('')
   const membership = useCreatorLibraryMembership(creatorId, { enabled: !isOwner })
   const catalogue = useCreatorLibraryCatalogue(creatorId, {
     enabled: isOwner || membership.data?.active === true,
@@ -31,6 +35,37 @@ export default function CreatorLibraryPage({ creatorId, viewerId }) {
       setMessage('Processing failed. Your upload is retained for diagnosis; try again after reviewing the file.')
     }
   }, [uploadStatus.data?.upload?.state])
+
+  useEffect(() => {
+    if (!activeAsset) return undefined
+    const controller = new AbortController()
+    let objectUrl = ''
+    let current = true
+    setPlaybackLoading(true)
+    setPlaybackError('')
+    setPlaybackUrl('')
+    creatorLibraryApi.playbackResponse(creatorId, activeAsset.id, { signal: controller.signal })
+      .then(response => response.blob())
+      .then(blob => {
+        if (!current) return
+        if (!blob.size || (blob.type && !blob.type.startsWith('video/'))) {
+          throw new Error('The protected playback response was not a valid video.')
+        }
+        objectUrl = URL.createObjectURL(blob)
+        setPlaybackUrl(objectUrl)
+      })
+      .catch(error => {
+        if (current && error.name !== 'AbortError') setPlaybackError(error.message || 'The private video could not be loaded.')
+      })
+      .finally(() => {
+        if (current) setPlaybackLoading(false)
+      })
+    return () => {
+      current = false
+      controller.abort()
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [creatorId, activeAsset?.id])
 
   async function submitUpload(event) {
     event.preventDefault()
@@ -69,7 +104,7 @@ export default function CreatorLibraryPage({ creatorId, viewerId }) {
 
   return <section className="creator-library-page">
     <div className="creator-library-heading">
-      <div><p className="creator-library-kicker">HOT-NOODLES / CREATOR</p><h1>Creator Library</h1><p>Private videos shared by this creator. Protected playback is the next connection step.</p></div>
+      <div><p className="creator-library-kicker">HOT-NOODLES / CREATOR</p><h1>Creator Library</h1><p>Private videos shared by this creator.</p></div>
       {isOwner && <span className="creator-library-owner-tag">Your library</span>}
     </div>
 
@@ -96,8 +131,20 @@ export default function CreatorLibraryPage({ creatorId, viewerId }) {
       : catalogue.isError ? <p role="alert">{catalogue.error.message || 'Could not load this library.'}</p>
         : assets.length === 0 ? <div className="creator-library-empty"><strong>No videos yet</strong><span>{isOwner ? 'Your uploaded videos will appear here after processing.' : 'This creator has not published any videos yet.'}</span></div>
           : <div className="creator-library-grid">{assets.map(asset => <article className="creator-library-item" key={asset.id}>
-              <div className="creator-library-poster">🍜</div>
+              <button type="button" className="creator-library-play" onClick={() => setActiveAsset(asset)} aria-label={'Play ' + (asset.title || 'video')}>
+                <span aria-hidden="true">▶</span>
+              </button>
               <div className="creator-library-item-copy"><strong>{asset.title || 'Untitled video'}</strong><span>{formatDuration(asset.durationSeconds)}</span><small>{asset.lifecycle === 'published' ? 'Published' : 'Draft'}{asset.moderationStatus ? ' · ' + asset.moderationStatus : ''}</small></div>
             </article>)}</div>}
+
+    {activeAsset && <div className="creator-library-player-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setActiveAsset(null) }}>
+      <section className="creator-library-player" role="dialog" aria-modal="true" aria-label={activeAsset.title || 'Video player'}>
+        <div className="creator-library-player-heading"><strong>{activeAsset.title || 'Untitled video'}</strong><button type="button" onClick={() => setActiveAsset(null)} aria-label="Close video">×</button></div>
+        {playbackLoading && <p role="status">Loading protected video…</p>}
+        {playbackError && <p className="creator-library-playback-error" role="alert">{playbackError}</p>}
+        {playbackUrl && <video key={playbackUrl} src={playbackUrl} controls playsInline preload="metadata" />}
+        <p className="creator-library-player-note">Playback is authorized by the private library gateway. Closing this player clears the temporary video URL.</p>
+      </section>
+    </div>}
   </section>
 }
