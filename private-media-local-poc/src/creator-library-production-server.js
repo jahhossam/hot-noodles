@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { Readable } from "node:stream";
 import { Pool } from "pg";
 import { createSupabaseAuthVerifier } from "./supabase-auth.js";
 import { PostgresCreatorLibraryVideoRepository } from "./postgres-creator-library-video-repository.js";
@@ -9,6 +10,8 @@ import { readSupabaseBearerToken } from "./supabase-auth.js";
 import { PostgresCreatorLibraryAccessRepository } from "./postgres-creator-library-access-repository.js";
 import { PostgresCreatorLibraryMembershipRepository } from "./postgres-creator-library-membership-repository.js";
 import { PostgresCreatorLibraryCatalogueRepository } from "./postgres-creator-library-catalogue-repository.js";
+import { PostgresCreatorLibraryPlaybackRepository } from "./postgres-creator-library-playback-repository.js";
+import { createCreatorLibraryDeliveryTokenIssuer } from "./creator-library-delivery-token-issuer.js";
 
 const MAX_UPLOAD_BYTES = 2_000_000_000;
 const DEFAULT_PORT = 4180;
@@ -24,6 +27,7 @@ function parseConfig(env) {
     "SUPABASE_URL",
     "SUPABASE_PUBLISHABLE_KEY",
     "SUPABASE_CREATOR_LIBRARY_STORAGE_WORKER_SUBJECT",
+    "SUPABASE_PROJECT_REF",
   ];
   for (const key of required) {
     if (typeof env[key] !== "string" || !env[key].trim()) configError(key + " is required.");
@@ -78,6 +82,8 @@ function parseConfig(env) {
     supabaseUrl: supabaseUrl.origin,
     publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
     workerSubject: env.SUPABASE_CREATOR_LIBRARY_STORAGE_WORKER_SUBJECT,
+    projectRef: env.SUPABASE_PROJECT_REF,
+    deliverySigningJwk: env.SUPABASE_CREATOR_LIBRARY_DELIVERY_SIGNING_JWK || env.SUPABASE_CREATOR_LIBRARY_STORAGE_WORKER_SIGNING_JWK || null,
     signingJwk: env.SUPABASE_CREATOR_LIBRARY_STORAGE_WORKER_SIGNING_JWK || null,
     legacyJwtSecret: env.SUPABASE_LEGACY_JWT_SECRET || null,
     port, host, poolMax,
@@ -142,6 +148,12 @@ export function createCreatorLibraryProductionServer({
   const accessRepository = new PostgresCreatorLibraryAccessRepository({ pool, databaseRole: "private_media_gateway" });
   const membershipRepository = new PostgresCreatorLibraryMembershipRepository({ pool, databaseRole: "private_media_gateway" });
   const catalogueRepository = new PostgresCreatorLibraryCatalogueRepository({ pool, databaseRole: "private_media_gateway" });
+  const playbackRepository = new PostgresCreatorLibraryPlaybackRepository({ pool, databaseRole: "private_media_gateway" });
+  const issueDeliveryToken = createCreatorLibraryDeliveryTokenIssuer({
+    signingJwk: config.deliverySigningJwk,
+    legacyJwtSecret: config.legacyJwtSecret,
+    storageProjectRef: config.projectRef,
+  });
   const repository = new PostgresCreatorLibraryVideoRepository({
     pool,
     gatewayRole: "private_media_gateway",
@@ -319,6 +331,106 @@ export function createCreatorLibraryProductionServer({
             endsAt: membership.endsAt,
           } : null,
         });
+        return;
+      }
+
+      const playbackMatch = /^\\/api\\/creators\\/([^/]+)\\/library\\/assets\\/([^/]+)\\/playback$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
+      if (playbackMatch && request.method === "GET") {
+        const token = readSupabaseBearerToken(request);
+        if (!token) {
+          sendJson(response, 401, { error: "A valid Supabase access token is required." });
+          return;
+        }
+        let viewerId;
+        try { viewerId = await verifyAccessToken(token); }
+        catch (error) {
+          const status = Number.isInteger(error?.status) ? error.status : 401;
+          sendJson(response, status, { error: status === 503
+            ? "Authentication verification is temporarily unavailable."
+            : "Supabase access token is invalid or expired." });
+          return;
+        }
+        let creatorId, assetId;
+        try {
+          creatorId = decodeURIComponent(playbackMatch[1]);
+          assetId = decodeURIComponent(playbackMatch[2]);
+        } catch {
+          sendJson(response, 400, { error: "Creator or asset ID is invalid." });
+          return;
+        }
+        const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (!uuid.test(creatorId) || !uuid.test(assetId) || !uuid.test(viewerId || "")) {
+          sendJson(response, 400, { error: "Creator, asset or viewer ID is invalid." });
+          return;
+        }
+        const range = request.headers.range;
+        if (range !== undefined && (typeof range !== "string" || !/^bytes=(?:[0-9]+-[0-9]*|-[0-9]+)$/.test(range))) {
+          sendJson(response, 416, { error: "A single valid byte range is required." });
+          return;
+        }
+        const target = await playbackRepository.getPlaybackTarget({
+          creatorId, assetId, viewerId, projectRef: config.projectRef,
+        });
+        if (!target) {
+          sendJson(response, 404, { error: "Video is unavailable or access is not authorized." });
+          return;
+        }
+        const deliveryToken = await issueDeliveryToken({
+          viewerId, creatorId, assetId,
+          uploadSessionId: target.uploadSessionId,
+          objectKey: target.objectKey,
+          expiresInSeconds: 30,
+        });
+        const encodedKey = target.objectKey.split("/").map(encodeURIComponent).join("/");
+        const storageUrl = config.supabaseUrl + "/storage/v1/object/authenticated/creator-library-private/" + encodedKey;
+        let upstream;
+        try {
+          upstream = await fetchImpl(storageUrl, {
+            method: "GET",
+            headers: {
+              Authorization: "Bearer " + deliveryToken,
+              apikey: config.publishableKey,
+              ...(range ? { Range: range } : {}),
+            },
+            redirect: "error",
+          });
+        } catch {
+          sendJson(response, 502, { error: "Private video delivery is temporarily unavailable." });
+          return;
+        }
+        if (![200, 206].includes(upstream.status) || !upstream.body) {
+          const status = upstream.status === 401 || upstream.status === 403 ? 403
+            : upstream.status === 404 ? 404 : 502;
+          try { await upstream.body?.cancel(); } catch {}
+          sendJson(response, status, { error: status === 403
+            ? "Video access is no longer authorized."
+            : status === 404 ? "Video is unavailable." : "Private video delivery failed." });
+          return;
+        }
+        const headers = {
+          "Content-Type": "video/mp4",
+          "Content-Disposition": "inline",
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Accept-Ranges": "bytes",
+          "Referrer-Policy": "no-referrer",
+        };
+        for (const name of ["content-length", "content-range", "etag", "last-modified"]) {
+          const value = upstream.headers.get(name);
+          if (value) headers[name] = value;
+        }
+        response.writeHead(upstream.status, headers);
+        try {
+          await new Promise((resolve, reject) => {
+            const stream = Readable.fromWeb(upstream.body);
+            stream.once("error", reject);
+            response.once("error", reject);
+            response.once("finish", resolve);
+            stream.pipe(response);
+          });
+        } catch {
+          if (!response.destroyed) response.destroy();
+        }
         return;
       }
 
