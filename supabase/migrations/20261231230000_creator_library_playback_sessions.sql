@@ -173,5 +173,30 @@ CREATE TRIGGER creator_library_membership_revoke_playback_sessions
   AFTER UPDATE OF state, starts_at, ends_at ON private_media.creator_library_memberships
   FOR EACH ROW EXECUTE FUNCTION private_media.revoke_creator_library_sessions_on_membership_change();
 
+
+-- Removing, archiving, rejecting or unapproving an asset permanently revokes its sessions.
+CREATE OR REPLACE FUNCTION private_media.revoke_creator_library_sessions_on_asset_change()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF NEW.lifecycle <> 'published' OR NEW.moderation_status <> 'approved' THEN
+    UPDATE private_media.creator_library_playback_sessions
+    SET state = 'revoked', revoked_at = statement_timestamp()
+    WHERE asset_id = NEW.id AND state = 'active';
+  END IF;
+  RETURN NEW;
+END
+$function$;
+REVOKE ALL ON FUNCTION private_media.revoke_creator_library_sessions_on_asset_change()
+  FROM PUBLIC, anon, authenticated, service_role, private_media_gateway;
+DROP TRIGGER IF EXISTS creator_library_asset_revoke_playback_sessions
+  ON private_media.creator_library_assets;
+CREATE TRIGGER creator_library_asset_revoke_playback_sessions
+  AFTER UPDATE OF lifecycle, moderation_status ON private_media.creator_library_assets
+  FOR EACH ROW EXECUTE FUNCTION private_media.revoke_creator_library_sessions_on_asset_change();
+
 COMMENT ON TABLE private_media.creator_library_playback_sessions IS
   'Durable viewer-bound native video sessions. Only hashes of HttpOnly cookie secrets are stored; every media request rechecks membership and asset publication.';
