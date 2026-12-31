@@ -9,6 +9,7 @@ import { createDockerSandboxSpawn } from "../src/creator-library-docker-sandbox.
 import { createCreatorLibraryProcessingOutputRegistry } from "../src/creator-library-processing-output-registry.js";
 import { createCreatorLibraryProcessingWorker } from "../src/creator-library-processing-worker.js";
 import { PostgresCreatorLibraryVideoRepository } from "../src/postgres-creator-library-video-repository.js";
+import { verifyCreatorLibraryXfsProjectQuota } from "../src/creator-library-xfs-quota-preflight.js";
 
 function required(env, key) {
   if (typeof env[key] !== "string" || !env[key].trim()) throw new Error(key + " is required.");
@@ -47,11 +48,16 @@ function configuration(env) {
   if (!Number.isInteger(pollMs) || pollMs < 250 || pollMs > 60_000) throw new Error("Processing poll interval must be between 250 and 60000 ms.");
   const workspaceRoot = required(env, "CREATOR_LIBRARY_PROCESSING_WORKSPACE");
   if (!isAbsolute(workspaceRoot)) throw new Error("CREATOR_LIBRARY_PROCESSING_WORKSPACE must be an absolute path on the dedicated quota-controlled volume.");
+  const projectId = Number(required(env, "CREATOR_LIBRARY_XFS_PROJECT_ID"));
+  const hardLimitBlocks = Number(required(env, "CREATOR_LIBRARY_XFS_HARD_LIMIT_BLOCKS"));
+  if (!Number.isSafeInteger(projectId) || projectId < 1 || !Number.isSafeInteger(hardLimitBlocks) || hardLimitBlocks < 1) {
+    throw new Error("CREATOR_LIBRARY_XFS_PROJECT_ID and CREATOR_LIBRARY_XFS_HARD_LIMIT_BLOCKS must be positive integers.");
+  }
   return {
     databaseUrl: databaseUrl.toString(),
     supabaseUrl: supabaseUrl.origin,
     publishableKey: required(env, "SUPABASE_PUBLISHABLE_KEY"),
-    projectRef, signingJwk, legacyJwtSecret, workerSubject, pollMs, workspaceRoot,
+    projectRef, signingJwk, legacyJwtSecret, workerSubject, pollMs, workspaceRoot, projectId, hardLimitBlocks,
   };
 }
 
@@ -86,6 +92,12 @@ try {
   if (!workspace || !workspace.isDirectory() || workspace.isSymbolicLink()) {
     throw new Error("Creator Library processing workspace must already exist as a real directory on the dedicated quota-controlled volume.");
   }
+  await verifyCreatorLibraryXfsProjectQuota({
+    workspaceRoot: config.workspaceRoot,
+    projectId: config.projectId,
+    hardLimitBlocks: config.hardLimitBlocks,
+  });
+  process.stdout.write("Creator Library XFS project hard quota verified.\\n");
   await verifyDatabaseRole(pool);
   const issueStorageToken = createCreatorLibraryProcessingStorageTokenIssuer({
     signingJwk: config.signingJwk,
