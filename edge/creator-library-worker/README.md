@@ -17,6 +17,9 @@ Implemented:
 - Authenticated `GET /api/creators/:creatorId/membership`, including owner
   self-identification, member-state lookup, expiry evaluation and explicit
   `private_media_gateway` role switching.
+- Authenticated `GET /api/creators/:creatorId/library/catalogue`, with active
+  membership enforcement, creator/member visibility rules, approved-publication
+  filtering, and keyset pagination.
 - Wrangler dry-run validation and automated tests for readiness and Auth.
 
 Not implemented yet:
