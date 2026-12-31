@@ -63,3 +63,68 @@ test("application routes remain closed until implemented", async () => {
   assert.equal(response.status, 501);
   assert.match((await response.json()).error, /not implemented/);
 });
+
+const creatorId = "123e4567-e89b-42d3-a456-426614174000";
+const memberId = "123e4567-e89b-42d3-a456-426614174001";
+const authRequest = (creator, authorization = "Bearer " + "a".repeat(32)) =>
+  new Request("https://worker.test/api/creators/" + creator + "/membership", {
+    headers: { Authorization: authorization },
+  });
+
+test("membership lookup requires a bearer token", async () => {
+  const worker = createCreatorLibraryWorker();
+  const response = await worker.fetch(authRequest(creatorId, ""), hyperdrive);
+  assert.equal(response.status, 401);
+});
+
+test("membership lookup rejects invalid Supabase identity", async () => {
+  const worker = createCreatorLibraryWorker({ verifyAccessToken: async () => { const e = Error("bad"); e.status = 401; throw e; } });
+  const response = await worker.fetch(authRequest(creatorId), hyperdrive);
+  assert.equal(response.status, 401);
+});
+
+test("creator reads own membership as owner without a database query", async () => {
+  let connected = false;
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => creatorId,
+    createClient: () => ({ connect: async () => { connected = true; }, query: async () => ({ rows: [] }), end: async () => {} }),
+  });
+  const response = await worker.fetch(authRequest(creatorId), hyperdrive);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { creator: true, membership: null, active: true });
+  assert.equal(connected, false);
+});
+
+test("member membership lookup switches to gateway role and queries only the verified actor", async () => {
+  const calls = [];
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => memberId,
+    createClient: () => ({
+      connect: async () => {},
+      query: async (sql, values) => {
+        calls.push({ sql, values });
+        if (sql.startsWith("SELECT")) return { rows: [{
+          id: "223e4567-e89b-42d3-a456-426614174000",
+          state: "active",
+          starts_at: new Date(Date.now() - 60000),
+          ends_at: null,
+        }] };
+        return { rows: [] };
+      },
+      end: async () => {},
+    }),
+  });
+  const response = await worker.fetch(authRequest(creatorId), hyperdrive);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.creator, false);
+  assert.equal(body.active, true);
+  assert.equal(calls[0].sql, "SET ROLE private_media_gateway");
+  assert.deepEqual(calls[1].values, [creatorId, memberId]);
+});
+
+test("membership lookup fails closed when Hyperdrive is missing", async () => {
+  const worker = createCreatorLibraryWorker({ verifyAccessToken: async () => memberId });
+  const response = await worker.fetch(authRequest(creatorId), {});
+  assert.equal(response.status, 503);
+});
