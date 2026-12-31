@@ -96,7 +96,7 @@ export function createBubblewrapSandboxSpawn({
       child?.kill?.("SIGKILL");
       throw new Error("Sandbox seccomp channel could not be established.");
     }
-    child.stdio[3].end(networkSyscallFilter());
+    child.stdio[3].on("error", () => {});\n    child.stdio[3].end(networkSyscallFilter());
     return child;
   };
 }
