@@ -1,0 +1,8 @@
+name = "hot-noodles-creator-library"
+main = "worker.js"
+compatibility_date = "2026-12-31"
+compatibility_flags = ["nodejs_compat"]
+
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "0bbcf5d2f5b94d82a93337bab08a8a8a"
