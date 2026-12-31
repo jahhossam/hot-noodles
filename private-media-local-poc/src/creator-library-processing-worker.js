@@ -81,7 +81,6 @@ export function createCreatorLibraryProcessingWorker({
     const heartbeatTimer = setInterval(() => {
       heartbeat().catch(() => {});
     }, heartbeatIntervalMs);
-    heartbeatTimer.unref?.();
 
     try {
       const input = await repository.loadProcessingInput({
