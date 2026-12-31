@@ -178,7 +178,7 @@ export function createCreatorLibraryVideoProcessor({
         "-v", "error", "-show_entries",
         "format=duration:stream=codec_type,codec_name,width,height,pix_fmt,avg_frame_rate,r_frame_rate,duration",
         "-of", "json", videoPath,
-      ], { signal, timeoutMs: commandTimeoutMs });
+      ], { signal, cwd: directory, spawnProcess, timeoutMs: commandTimeoutMs });
       let outputProbe;
       try { outputProbe = JSON.parse(outputProbeText); } catch { throw processorError("media_output_probe_invalid"); }
       const outputProfile = validateProbe(outputProbe, { output: true });
@@ -190,7 +190,7 @@ export function createCreatorLibraryVideoProcessor({
         "-i", videoPath, "-frames:v", "1",
         "-vf", "scale=720:720:force_original_aspect_ratio=decrease:force_divisible_by=2",
         "-q:v", "3", "-map_metadata", "-1", "-y", posterPath,
-      ], { signal, timeoutMs: commandTimeoutMs, maxStdoutBytes: 64 * 1024 });
+      ], { signal, cwd: directory, spawnProcess, timeoutMs: commandTimeoutMs, maxStdoutBytes: 64 * 1024 });
       ensureLease?.();
 
       const video = await facts(videoPath, maxOutputBytes);
