@@ -4,6 +4,7 @@ import { createCreatorLibraryProcessingSourceDownloader } from "../src/creator-l
 import { createCreatorLibraryVideoProcessor } from "../src/creator-library-video-processor.js";
 import { createCreatorLibraryProcessingOutputRegistry } from "../src/creator-library-processing-output-registry.js";
 import { createCreatorLibraryProcessingWorker } from "../src/creator-library-processing-worker.js";
+import { PostgresCreatorLibraryVideoRepository } from "../src/postgres-creator-library-video-repository.js";
 
 function required(env, key) {
   if (typeof env[key] !== "string" || !env[key].trim()) throw new Error(key + " is required.");
@@ -94,8 +95,7 @@ try {
     projectRef: config.projectRef,
     issueToken: issueStorageToken,
   });
-  const repository = new (await import("../src/postgres-creator-library-video-repository.js"))
-    .PostgresCreatorLibraryVideoRepository({
+  const repository = new PostgresCreatorLibraryVideoRepository({
       pool, gatewayRole: null, workerRole: "private_media_creator_library_worker",
     });
   const worker = createCreatorLibraryProcessingWorker({
