@@ -67,7 +67,7 @@ jobs:
       - name: Build immutable Creator Library media sandbox image
         run: docker build --file scripts/Dockerfile.creator-library-sandbox --tag hot-noodles-creator-library-sandbox:ci .
         working-directory: private-media-local-poc
-      - name: Verify Docker sandbox blocks outbound network access
+      - name: Verify Docker sandbox network, identity and filesystem isolation
         run: node scripts/smoke-creator-library-docker-sandbox.mjs
         working-directory: private-media-local-poc
       - name: Validate versioned Supabase migration on a clean PostgreSQL database
