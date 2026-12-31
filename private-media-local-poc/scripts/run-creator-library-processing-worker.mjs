@@ -2,7 +2,7 @@ import { Pool } from "pg";
 import { createCreatorLibraryProcessingStorageTokenIssuer } from "../src/creator-library-storage-token-issuer.js";
 import { createCreatorLibraryProcessingSourceDownloader } from "../src/creator-library-processing-source-downloader.js";
 import { createCreatorLibraryVideoProcessor } from "../src/creator-library-video-processor.js";
-import { createClamAvMalwareScanner } from "../src/creator-library-malware-scanner.js";
+import { createClamAvMalwareScanner } from "../src/creator-library-malware-scanner.js";\nimport { createBubblewrapSandboxSpawn } from "../src/creator-library-bubblewrap-sandbox.js";
 import { createCreatorLibraryProcessingOutputRegistry } from "../src/creator-library-processing-output-registry.js";
 import { createCreatorLibraryProcessingWorker } from "../src/creator-library-processing-worker.js";
 import { PostgresCreatorLibraryVideoRepository } from "../src/postgres-creator-library-video-repository.js";
@@ -89,13 +89,13 @@ try {
     projectRef: config.projectRef,
     issueToken: issueStorageToken,
   });
-  const malwareScanner = createClamAvMalwareScanner({
+  const sandboxSpawn = createBubblewrapSandboxSpawn({\n    bubblewrapPath: process.env.CREATOR_LIBRARY_BWRAP_PATH || "/usr/bin/bwrap",\n    prlimitPath: process.env.CREATOR_LIBRARY_PRLIMIT_PATH || "/usr/bin/prlimit",\n  });\n  const malwareScanner = createClamAvMalwareScanner({\n    spawnProcess: sandboxSpawn,
     binary: process.env.CREATOR_LIBRARY_CLAMSCAN_PATH || "clamscan",
     timeoutMs: 120_000,
   });
   const processor = createCreatorLibraryVideoProcessor({
     downloadSource,
-    scanSource: ({ filePath, signal }) => malwareScanner.scan({ filePath, signal }),
+    scanSource: ({ filePath, signal }) => malwareScanner.scan({ filePath, signal }),\n    spawnProcess: sandboxSpawn,
   });
   const outputRegistry = createCreatorLibraryProcessingOutputRegistry({
     supabaseUrl: config.supabaseUrl,
