@@ -327,6 +327,15 @@ test("playback endpoint proxies authenticated byte-range video without exposing 
     assert.equal(payload.storage_object_key, objectKey);
     assert.equal(payload.exp - payload.iat, 30);
     assert.ok(calls.some(call => call.sql.includes("get_creator_library_playback_target")));
+    const auditCall = calls.find(call => call.sql.includes("INSERT INTO private_media.creator_library_access_audit"));
+    assert.ok(auditCall, "successful playback must be durably audited before streaming");
+    assert.equal(auditCall.values[2], assetId);
+    assert.equal(auditCall.values[3], viewerId);
+    assert.equal(auditCall.values[4], "video_playback");
+    assert.equal(auditCall.values[5], "allow");
+    assert.equal(auditCall.values[6], "video_stream_authorized");
+    assert.equal(auditCall.values[7], 206);
+    assert.equal(auditCall.values[9], true);
   } finally {
     await app.close();
   }
