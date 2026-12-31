@@ -4,7 +4,8 @@
 CREATE OR REPLACE FUNCTION private_media.get_creator_library_playback_target(
   p_creator_id uuid,
   p_asset_id uuid,
-  p_viewer_id uuid
+  p_viewer_id uuid,
+  p_project_ref text
 )
 RETURNS TABLE (
   asset_id uuid,
@@ -27,7 +28,7 @@ AS $function$
     AND m.owner_id = a.creator_id
     AND m.storage_provider = 'supabase'
     AND m.storage_account_ref IS NULL
-    AND m.storage_project_ref = current_setting('app.settings.supabase_project_ref', true)
+    AND m.storage_project_ref = p_project_ref
     AND m.bucket_name = 'creator-library-private'
     AND m.object_key = a.creator_id::text || '/' || a.upload_session_id::text || '/video.mp4'
     AND m.mime_type = 'video/mp4'
@@ -54,7 +55,7 @@ AS $function$
   LIMIT 1;
 $function$;
 
-REVOKE ALL ON FUNCTION private_media.get_creator_library_playback_target(uuid, uuid, uuid)
+REVOKE ALL ON FUNCTION private_media.get_creator_library_playback_target(uuid, uuid, uuid, text)
   FROM PUBLIC, anon, authenticated, service_role,
        private_media_creator_library_worker,
        private_media_creator_library_storage_worker,
