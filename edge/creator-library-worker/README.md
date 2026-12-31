@@ -14,6 +14,9 @@ Implemented:
   or cannot assume the narrowly scoped `private_media_gateway` role.
 - Supabase Auth bearer-token parsing and server-side `/auth/v1/user`
   verification helper, with timeout and fail-closed error mapping.
+- Authenticated `GET /api/creators/:creatorId/membership`, including owner
+  self-identification, member-state lookup, expiry evaluation and explicit
+  `private_media_gateway` role switching.
 - Wrangler dry-run validation and automated tests for readiness and Auth.
 
 Not implemented yet:
