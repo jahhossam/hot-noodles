@@ -16,6 +16,20 @@ GRANT private_media_storage_worker TO authenticator;
 GRANT USAGE ON SCHEMA storage TO private_media_storage_worker;
 GRANT SELECT, INSERT ON TABLE storage.objects TO private_media_storage_worker;
 
+-- Bucket metadata is RLS-protected too. The worker needs to resolve only
+-- the private-media bucket when serving exact-object operations.
+GRANT SELECT ON TABLE storage.buckets TO private_media_storage_worker;
+
+DROP POLICY IF EXISTS view_once_storage_worker_bucket_select ON storage.buckets;
+CREATE POLICY view_once_storage_worker_bucket_select
+  ON storage.buckets FOR SELECT TO private_media_storage_worker
+  USING (id = 'private-media');
+
+DROP POLICY IF EXISTS view_once_storage_worker_bucket_select_guard ON storage.buckets;
+CREATE POLICY view_once_storage_worker_bucket_select_guard
+  ON storage.buckets AS RESTRICTIVE FOR SELECT TO private_media_storage_worker
+  USING (id = 'private-media');
+
 DROP POLICY IF EXISTS view_once_worker_select_exact_object ON storage.objects;
 CREATE POLICY view_once_worker_select_exact_object
 ON storage.objects FOR SELECT TO private_media_storage_worker
