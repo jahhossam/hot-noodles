@@ -114,6 +114,7 @@ export function createCreatorLibraryVideoProcessor({
   maxDurationSeconds = MAX_DURATION_SECONDS,
   commandTimeoutMs = 5 * 60 * 1000,
   run = runCommand,
+  spawnProcess = spawn,
 }) {
   if (typeof downloadSource !== "function" ||
       typeof scanSource !== "function" ||
