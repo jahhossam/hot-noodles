@@ -69,7 +69,7 @@ async function withGatewayRole(client, operation) {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export function createCreatorLibraryWorker({ createClient, verifyAccessToken: suppliedVerifier } = {}) {
+export function createCreatorLibraryWorker({ createClient, verifyAccessToken: suppliedVerifier, fetchImpl = fetch } = {}) {
   const makeClient = createClient ?? (connectionString => new Client({ connectionString }));
   return {
     async fetch(request, env) {
@@ -402,7 +402,7 @@ export function createCreatorLibraryWorker({ createClient, verifyAccessToken: su
             "/storage/v1/object/authenticated/creator-library-private/" + encodedKey;
           let upstream;
           try {
-            upstream = await fetch(storageUrl, {
+            upstream = await fetchImpl(storageUrl, {
               method: request.method,
               headers: {
                 Authorization: "Bearer " + deliveryToken,
