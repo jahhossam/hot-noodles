@@ -24,6 +24,16 @@ Implemented:
   `/api/creators/:creatorId/library/assets/:assetId/playback-session`; session
   secrets are random, only SHA-256 hashes are persisted, and cookies are scoped,
   Secure, HttpOnly and SameSite=Lax.
+- Protected `GET`/`HEAD` video playback at
+  `/api/creators/:creatorId/library/assets/:assetId/playback`, with session and
+  membership revalidation, exact-object ES256 Storage delivery tokens, streamed
+  MP4 responses, single byte-range support, and append-only access auditing.
+
+Playback delivery requires these Worker secrets/variables before deployment:
+`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_PROJECT_REF`, and
+`SUPABASE_CREATOR_LIBRARY_DELIVERY_SIGNING_JWK` (an ES256 P-256 private JWK
+with a non-empty `kid`). The private JWK must match the public key registered
+for the `private_media_creator_library_delivery_worker` role in Supabase.
 - Wrangler dry-run validation and automated tests for readiness and Auth.
 
 Not implemented yet:
