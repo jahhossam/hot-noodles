@@ -220,7 +220,9 @@ export default function App() {
             ? <SettingsPage profile={profile} displayName={displayName} onEditProfile={() => setProfileSettingsOpen(true)} onSignOut={handleSignOut} />
             : isModerationRoute
               ? <ModerationPage />
-              : <>
+              : isLibraryRoute
+                ? <CreatorLibraryPage creatorId={libraryCreatorId} viewerId={user.id} />
+                : <>
                 {freshnessNotice && <div className="hn-freshness-notice"><span>New activity may be available.</span><button type="button" onClick={handleRefreshCommunity}>Refresh feed</button></div>}
                 <CommunitySectionHeader view={view} loading={loading} onRefresh={handleRefreshCommunity} />
                 <ErrorBanner message={error} onDismiss={() => setError('')} />
