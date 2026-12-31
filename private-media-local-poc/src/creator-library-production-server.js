@@ -336,8 +336,8 @@ export function createCreatorLibraryProductionServer({
         return;
       }
 
-      const playbackMatch = /^\\/api\\/creators\\/([^/]+)\\/library\\/assets\\/([^/]+)\\/playback$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
-      const playbackSessionMatch = /^\\/api\\/creators\\/([^/]+)\\/library\\/assets\\/([^/]+)\\/playback-session$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
+      const playbackMatch = /^\/api\/creators\/([^/]+)\/library\/assets\/([^/]+)\/playback$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
+      const playbackSessionMatch = /^\/api\/creators\/([^/]+)\/library\/assets\/([^/]+)\/playback-session$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
       const readPlaybackCookie = () => {
         for (const part of (request.headers.cookie || "").split(";")) {
