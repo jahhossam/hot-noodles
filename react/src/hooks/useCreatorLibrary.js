@@ -28,9 +28,11 @@ export function useCreatorLibraryAccessAudit(creatorId, options = {}) {
 export function useCreatorLibraryUpload(creatorId) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: metadata => creatorLibraryApi.createUpload(creatorId, metadata),
+    mutationFn: ({ file, onProgress, options }) =>
+      creatorLibraryApi.uploadVideo(creatorId, file, onProgress, options),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['creator-library', creatorId, 'uploads'] })
+      queryClient.invalidateQueries({ queryKey: ['creator-library', creatorId, 'catalogue'] })
     },
   })
 }
