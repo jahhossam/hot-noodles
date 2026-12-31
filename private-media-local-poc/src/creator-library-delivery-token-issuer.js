@@ -30,13 +30,12 @@ function signerFrom({ signingJwk, legacyJwtSecret }) {
 export function createCreatorLibraryDeliveryTokenIssuer({
   signingJwk = process.env.SUPABASE_CREATOR_LIBRARY_DELIVERY_SIGNING_JWK,
   legacyJwtSecret = process.env.SUPABASE_CREATOR_LIBRARY_DELIVERY_LEGACY_JWT_SECRET,
-  subject = process.env.SUPABASE_CREATOR_LIBRARY_DELIVERY_SUBJECT,
   storageProjectRef = process.env.SUPABASE_PROJECT_REF,
   now = () => Math.floor(Date.now() / 1000),
 } = {}) {
-  if (!UUID.test(subject || "") || !/^[a-z0-9][a-z0-9-]{4,62}$/.test(storageProjectRef || "") ||
+  if (!/^[a-z0-9][a-z0-9-]{4,62}$/.test(storageProjectRef || "") ||
       typeof now !== "function") {
-    throw new TypeError("A dedicated delivery subject and valid Supabase project reference are required.");
+    throw new TypeError("A valid Supabase project reference is required.");
   }
   const signer = signerFrom({ signingJwk, legacyJwtSecret });
 
@@ -56,7 +55,7 @@ export function createCreatorLibraryDeliveryTokenIssuer({
     const header = { alg: signer.algorithm, typ: "JWT", ...(signer.kid ? { kid: signer.kid } : {}) };
     const payload = {
       role: "private_media_creator_library_delivery_worker",
-      sub: subject,
+      sub: viewerId,
       iat: issuedAt,
       exp: issuedAt + expiresInSeconds,
       jti: randomUUID(),
