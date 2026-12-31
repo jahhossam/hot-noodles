@@ -2,6 +2,7 @@ import { Pool } from "pg";
 import { createCreatorLibraryProcessingStorageTokenIssuer } from "../src/creator-library-storage-token-issuer.js";
 import { createCreatorLibraryProcessingSourceDownloader } from "../src/creator-library-processing-source-downloader.js";
 import { createCreatorLibraryVideoProcessor } from "../src/creator-library-video-processor.js";
+import { createClamAvMalwareScanner } from "../src/creator-library-malware-scanner.js";
 import { createCreatorLibraryProcessingOutputRegistry } from "../src/creator-library-processing-output-registry.js";
 import { createCreatorLibraryProcessingWorker } from "../src/creator-library-processing-worker.js";
 import { PostgresCreatorLibraryVideoRepository } from "../src/postgres-creator-library-video-repository.js";
@@ -88,7 +89,14 @@ try {
     projectRef: config.projectRef,
     issueToken: issueStorageToken,
   });
-  const processor = createCreatorLibraryVideoProcessor({ downloadSource });
+  const malwareScanner = createClamAvMalwareScanner({
+    binary: process.env.CREATOR_LIBRARY_CLAMSCAN_PATH || "clamscan",
+    timeoutMs: 120_000,
+  });
+  const processor = createCreatorLibraryVideoProcessor({
+    downloadSource,
+    scanSource: ({ filePath, signal }) => malwareScanner.scan({ filePath, signal }),
+  });
   const outputRegistry = createCreatorLibraryProcessingOutputRegistry({
     supabaseUrl: config.supabaseUrl,
     publishableKey: config.publishableKey,
