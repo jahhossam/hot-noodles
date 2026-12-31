@@ -115,6 +115,7 @@ async function uploadTus(upload, tus, file, onProgress, signal) {
     try { window.sessionStorage.setItem(resumeKey, uploadUrl) } catch {}
   }
   let offset = await readOffset(uploadUrl)
+  let retries = 0
   while (offset < file.size) {
     if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
     const end = Math.min(offset + TUS_CHUNK_BYTES, file.size)
@@ -125,6 +126,8 @@ async function uploadTus(upload, tus, file, onProgress, signal) {
       })
     } catch (error) {
       if (signal?.aborted) throw error
+      if (retries >= 4) throw error
+      await new Promise(resolve => window.setTimeout(resolve, [1000, 2500, 5000, 8000][retries++]))
       offset = await readOffset(uploadUrl)
       onProgress?.(offset, file.size)
       continue
@@ -142,6 +145,7 @@ async function uploadTus(upload, tus, file, onProgress, signal) {
       throw new Error('The upload service returned an invalid chunk offset.')
     }
     offset = nextOffset
+    retries = 0
     onProgress?.(offset, file.size)
   }
   onProgress?.(file.size, file.size)
