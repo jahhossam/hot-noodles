@@ -1,4 +1,5 @@
 import pg from "pg";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createSupabaseAuthVerifier, readSupabaseBearerToken } from "./supabase-auth.js";
 const { Client } = pg;
 const SECURITY_HEADERS = {
@@ -196,6 +197,92 @@ export function createCreatorLibraryWorker({ createClient, verifyAccessToken: su
           try { await client.end(); } catch {}
         }
       }
+
+      const playbackSessionMatch = /^\/api\/creators\/([^/]+)\/library\/assets\/([^/]+)\/playback-session$/.exec(url.pathname);
+      if (playbackSessionMatch && ["POST", "DELETE"].includes(request.method)) {
+        const token = readSupabaseBearerToken(request);
+        if (!token) return json(401, { error: "A valid Supabase access token is required." });
+        let viewerId;
+        try {
+          const verifier = suppliedVerifier ?? createSupabaseAuthVerifier({
+            supabaseUrl: env?.SUPABASE_URL,
+            publishableKey: env?.SUPABASE_PUBLISHABLE_KEY,
+          });
+          viewerId = await verifier(token);
+        } catch (error) {
+          const status = Number.isInteger(error?.status) ? error.status : 503;
+          return json(status === 401 ? 401 : 503, {
+            error: status === 401 ? "Supabase access token is invalid or expired." :
+              "Authentication verification is temporarily unavailable.",
+          });
+        }
+        let creatorId, assetId;
+        try {
+          creatorId = decodeURIComponent(playbackSessionMatch[1]);
+          assetId = decodeURIComponent(playbackSessionMatch[2]);
+        } catch { return json(400, { error: "Creator or asset ID is invalid." }); }
+        if (!UUID.test(creatorId) || !UUID.test(assetId) || !UUID.test(viewerId || "")) {
+          return json(400, { error: "Creator, asset or viewer ID is invalid." });
+        }
+        const cookiePath = url.pathname.replace(/\/playback-session$/, "/playback");
+        const clearCookie = "cl_playback=; Path=" + cookiePath + "; Max-Age=0; HttpOnly; Secure; SameSite=Lax";
+        const cookieToken = (() => {
+          for (const part of (request.headers.get("cookie") || "").split(";")) {
+            const separator = part.indexOf("=");
+            if (separator >= 0 && part.slice(0, separator).trim() === "cl_playback") {
+              try { return decodeURIComponent(part.slice(separator + 1).trim()); } catch { return null; }
+            }
+          }
+          return null;
+        })();
+        if (!validHyperdrive(env)) return json(503, { error: "Creator Library database is temporarily unavailable." });
+        const client = makeClient(env.HYPERDRIVE.connectionString);
+        try {
+          await client.connect();
+          await client.query("BEGIN");
+          await client.query("SET LOCAL ROLE private_media_gateway");
+          if (request.method === "POST") {
+            const now = new Date();
+            const sessionId = randomUUID();
+            const rawToken = randomBytes(32).toString("base64url");
+            const tokenHash = createHash("sha256").update(rawToken, "utf8").digest();
+            const idleExpiry = new Date(now.getTime() + 120000).toISOString();
+            const absoluteExpiry = new Date(now.getTime() + 14400000).toISOString();
+            const result = await client.query(
+              "SELECT private_media.create_creator_library_playback_session($1,$2,$3,$4,$5,$6,$7,$8,$9) AS created",
+              [sessionId, viewerId, creatorId, assetId, tokenHash, now.toISOString(), idleExpiry, absoluteExpiry, env.SUPABASE_PROJECT_REF],
+            );
+            if (result.rows?.[0]?.created !== true) {
+              await client.query("ROLLBACK");
+              return json(403, { error: "Playback access is no longer authorized." });
+            }
+            await client.query("COMMIT");
+            return new Response(JSON.stringify({ playbackUrl: cookiePath, expiresAt: absoluteExpiry }), {
+              status: 201,
+              headers: {
+                ...SECURITY_HEADERS,
+                "Content-Type": "application/json; charset=utf-8",
+                "Set-Cookie": "cl_playback=" + encodeURIComponent(rawToken) + "; Path=" + cookiePath + "; Max-Age=14400; HttpOnly; Secure; SameSite=Lax",
+              },
+            });
+          }
+          if (cookieToken && /^[A-Za-z0-9_-]{40,60}$/.test(cookieToken)) {
+            const tokenHash = createHash("sha256").update(cookieToken, "utf8").digest();
+            await client.query(
+              "SELECT private_media.revoke_creator_library_playback_session($1,$2,$3,$4,$5)",
+              [tokenHash, viewerId, creatorId, assetId, new Date().toISOString()],
+            );
+          }
+          await client.query("COMMIT");
+          return new Response(null, { status: 204, headers: { ...SECURITY_HEADERS, "Set-Cookie": clearCookie } });
+        } catch {
+          try { await client.query("ROLLBACK"); } catch {}
+          return json(503, { error: "Creator Library playback session service is temporarily unavailable." });
+        } finally {
+          try { await client.end(); } catch {}
+        }
+      }
+
       return json(501, { error: "Creator Library Worker route is not implemented yet." });
     },
   };
