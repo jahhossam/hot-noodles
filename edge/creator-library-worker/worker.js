@@ -15,6 +15,59 @@ function validHyperdrive(env) {
   return typeof env?.HYPERDRIVE?.connectionString === "string" &&
     env.HYPERDRIVE.connectionString.startsWith("postgres");
 }
+
+const b64url = bytes => {
+  let binary = "";
+  for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+};
+const utf8b64url = value => b64url(new TextEncoder().encode(value));
+async function signDeliveryJwt(env, { viewerId, creatorId, assetId, uploadSessionId, objectKey }) {
+  if (!env?.SUPABASE_CREATOR_LIBRARY_DELIVERY_SIGNING_JWK ||
+      !/^[a-z0-9][a-z0-9-]{4,62}$/.test(env?.SUPABASE_PROJECT_REF || "")) {
+    throw new Error("Creator Library delivery signing configuration is missing.");
+  }
+  const jwk = typeof env.SUPABASE_CREATOR_LIBRARY_DELIVERY_SIGNING_JWK === "string"
+    ? JSON.parse(env.SUPABASE_CREATOR_LIBRARY_DELIVERY_SIGNING_JWK)
+    : env.SUPABASE_CREATOR_LIBRARY_DELIVERY_SIGNING_JWK;
+  if (!jwk || jwk.kty !== "EC" || jwk.crv !== "P-256" || typeof jwk.d !== "string" ||
+      typeof jwk.kid !== "string" || !jwk.kid) throw new Error("Invalid Creator Library ES256 signing key.");
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const header = utf8b64url(JSON.stringify({ alg: "ES256", typ: "JWT", kid: jwk.kid }));
+  const payload = utf8b64url(JSON.stringify({
+    role: "private_media_creator_library_delivery_worker",
+    sub: viewerId, iat: issuedAt, exp: issuedAt + 30, jti: randomUUID(),
+    storage_operation: "select", storage_bucket: "creator-library-private",
+    storage_object_key: objectKey, storage_project_ref: env.SUPABASE_PROJECT_REF,
+    viewer_id: viewerId, creator_id: creatorId, creator_library_asset_id: assetId,
+  }));
+  const input = header + "." + payload;
+  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(input));
+  return input + "." + b64url(signature);
+}
+function readPlaybackCookie(request) {
+  for (const part of (request.headers.get("cookie") || "").split(";")) {
+    const separator = part.indexOf("=");
+    if (separator >= 0 && part.slice(0, separator).trim() === "cl_playback") {
+      try { return decodeURIComponent(part.slice(separator + 1).trim()); } catch { return null; }
+    }
+  }
+  return null;
+}
+async function withGatewayRole(client, operation) {
+  await client.query("BEGIN");
+  try {
+    await client.query("SET LOCAL ROLE private_media_gateway");
+    const result = await operation();
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch {}
+    throw error;
+  }
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function createCreatorLibraryWorker({ createClient, verifyAccessToken: suppliedVerifier } = {}) {
   const makeClient = createClient ?? (connectionString => new Client({ connectionString }));
@@ -278,6 +331,117 @@ export function createCreatorLibraryWorker({ createClient, verifyAccessToken: su
         } catch {
           try { await client.query("ROLLBACK"); } catch {}
           return json(503, { error: "Creator Library playback session service is temporarily unavailable." });
+        } finally {
+          try { await client.end(); } catch {}
+        }
+      }
+
+
+      const playbackMatch = /^\/api\/creators\/([^/]+)\/library\/assets\/([^/]+)\/playback$/.exec(url.pathname);
+      if (playbackMatch && ["GET", "HEAD"].includes(request.method)) {
+        let creatorId, assetId;
+        try {
+          creatorId = decodeURIComponent(playbackMatch[1]);
+          assetId = decodeURIComponent(playbackMatch[2]);
+        } catch { return json(400, { error: "Creator or asset ID is invalid." }); }
+        if (!UUID.test(creatorId) || !UUID.test(assetId)) {
+          return json(400, { error: "Creator or asset ID is invalid." });
+        }
+        const cookieToken = readPlaybackCookie(request);
+        if (!cookieToken || !/^[A-Za-z0-9_-]{40,60}$/.test(cookieToken)) {
+          return json(401, { error: "A valid playback session is required." });
+        }
+        const range = request.headers.get("range");
+        if (range !== null && !/^bytes=(?:[0-9]+-[0-9]*|-[0-9]+)$/.test(range)) {
+          return new Response(JSON.stringify({ error: "A single valid byte range is required." }), {
+            status: 416, headers: { ...SECURITY_HEADERS, "Content-Type": "application/json; charset=utf-8" },
+          });
+        }
+        if (!validHyperdrive(env)) return json(503, { error: "Creator Library database is temporarily unavailable." });
+        const client = makeClient(env.HYPERDRIVE.connectionString);
+        let viewerId, target;
+        const tokenHash = createHash("sha256").update(cookieToken, "utf8").digest();
+        const audit = async (actorId, decision, reasonCode, status) => withGatewayRole(client, async () => {
+          await client.query(
+            "INSERT INTO private_media.creator_library_access_audit (occurred_at, creator_id, asset_id, actor_id, action, decision, reason_code, http_status, method, range_requested) VALUES ($1,$2,$3,$4,'video_playback',$5,$6,$7,$8,$9)",
+            [new Date().toISOString(), creatorId, assetId, actorId, decision, reasonCode, status, request.method, range !== null],
+          );
+        });
+        try {
+          await client.connect();
+          const sessionResult = await withGatewayRole(client, () => client.query(
+            "SELECT viewer_id, session_id FROM private_media.authorize_creator_library_playback_session($1,$2,$3,$4,$5)",
+            [tokenHash, creatorId, assetId, new Date().toISOString(), 120],
+          ));
+          const session = sessionResult.rows?.[0];
+          if (!session) return json(403, { error: "Playback session expired or access is no longer authorized." });
+          viewerId = session.viewer_id;
+          const targetResult = await withGatewayRole(client, () => client.query(
+            "SELECT asset_id, creator_id, upload_session_id, object_key, mime_type, size_bytes FROM private_media.get_creator_library_playback_target($1,$2,$3,$4)",
+            [creatorId, assetId, viewerId, env.SUPABASE_PROJECT_REF],
+          ));
+          target = targetResult.rows?.[0];
+          if (!target || target.object_key !== target.creator_id + "/" + target.upload_session_id + "/video.mp4" ||
+              target.mime_type !== "video/mp4" || !Number.isSafeInteger(Number(target.size_bytes)) || Number(target.size_bytes) < 1) {
+            await audit(viewerId, "deny", "video_unavailable_or_access_denied", 404);
+            return json(404, { error: "Video is unavailable or access is not authorized." });
+          }
+          let deliveryToken;
+          try {
+            deliveryToken = await signDeliveryJwt(env, {
+              viewerId, creatorId, assetId,
+              uploadSessionId: target.upload_session_id,
+              objectKey: target.object_key,
+            });
+          } catch {
+            await audit(viewerId, "deny", "delivery_signing_unavailable", 503);
+            return json(503, { error: "Private video delivery is not configured." });
+          }
+          const encodedKey = target.object_key.split("/").map(encodeURIComponent).join("/");
+          const storageUrl = env.SUPABASE_URL.replace(/\/$/, "") +
+            "/storage/v1/object/authenticated/creator-library-private/" + encodedKey;
+          let upstream;
+          try {
+            upstream = await fetch(storageUrl, {
+              method: request.method,
+              headers: {
+                Authorization: "Bearer " + deliveryToken,
+                apikey: env.SUPABASE_PUBLISHABLE_KEY,
+                ...(range ? { Range: range } : {}),
+              },
+              redirect: "error",
+            });
+          } catch {
+            await audit(viewerId, "deny", "storage_delivery_unavailable", 502);
+            return json(502, { error: "Private video delivery is temporarily unavailable." });
+          }
+          if (![200, 206].includes(upstream.status) || (request.method !== "HEAD" && !upstream.body)) {
+            const status = upstream.status === 401 || upstream.status === 403 ? 403 :
+              upstream.status === 404 ? 404 : upstream.status === 416 ? 416 : 502;
+            try { await upstream.body?.cancel(); } catch {}
+            await audit(viewerId, "deny", status === 403 ? "storage_reauthorization_denied" :
+              status === 404 ? "storage_object_unavailable" : "storage_delivery_failed", status);
+            return new Response(JSON.stringify({ error: "Private video delivery failed." }), {
+              status, headers: { ...SECURITY_HEADERS, "Content-Type": "application/json; charset=utf-8" },
+            });
+          }
+          await audit(viewerId, "allow", "video_stream_authorized", upstream.status);
+          const headers = new Headers({
+            ...SECURITY_HEADERS,
+            "Content-Type": "video/mp4",
+            "Content-Disposition": "inline",
+            "Cache-Control": "private, no-store",
+            "Accept-Ranges": "bytes",
+          });
+          for (const name of ["content-length", "content-range", "etag", "last-modified"]) {
+            const value = upstream.headers.get(name);
+            if (value) headers.set(name, value);
+          }
+          return new Response(request.method === "HEAD" ? null : upstream.body, {
+            status: upstream.status, headers,
+          });
+        } catch {
+          return json(503, { error: "Creator Library playback authorization is temporarily unavailable." });
         } finally {
           try { await client.end(); } catch {}
         }
