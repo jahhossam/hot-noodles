@@ -2,7 +2,7 @@
 
 **Status:** design reference updated to reflect the local PoC implementation; not a production deployment.  
 **Implemented in the local PoC:** authenticated upload/finalization, durable processing jobs, lease-bound source download with SHA-256 verification, ClamAV fail-closed malware screening, bounded FFprobe/FFmpeg processing, verified MP4/poster output, private Storage registration adapter, worker orchestration and a dedicated runner.  
-**Still not production-ready:** media parsing and malware scanning are not yet OS/container sandboxed; the canonical media-registration RPC still needs live end-to-end verification; payment/provisioning, creator editing UI, full rights/moderation operations, deployment and hosted migrations remain outstanding.
+**Still not production-ready:** Bubblewrap isolation is now enforced for ClamAV/FFprobe/FFmpeg with per-process resource limits, but aggregate cgroup/container quotas, seccomp/AppArmor policy review and independent security review remain outstanding; the canonical media-registration RPC still needs live end-to-end verification; payment/provisioning, creator editing UI, full rights/moderation operations, deployment and hosted migrations remain outstanding.
 
 ## 1. Goals and non-goals
 
@@ -126,7 +126,7 @@ The initial output target should be MP4 with H.264/AVC video and AAC-LC audio, n
 
 ### Stage C — malware and parser-risk screening
 
-**PoC status:** the processing path now runs ClamAV against the downloaded, checksum-verified source before invoking FFprobe or FFmpeg. An infected result, scanner error, missing binary or timeout fails closed. This is a malware-screening gate only; it does not establish that the file is safe, lawful or free of parser exploits. The ClamAV process itself is not yet OS/container isolated.
+**PoC status:** the processing path runs ClamAV against the downloaded, checksum-verified source before invoking FFprobe or FFmpeg. All three tools run inside a Bubblewrap namespace with network isolation, a read-only toolchain/signature database, a single per-job working directory, a cleared environment and `prlimit` caps for CPU time, address space, process count and individual file size. Missing sandbox prerequisites, signature data, scanner errors, infections or timeouts fail closed. This is a first isolation layer only: it does not establish that the file is safe, lawful or free of parser exploits, and it does not yet provide aggregate cgroup quotas or a reviewed seccomp/AppArmor policy.
 
 Treat media parsers and uploaded bytes as hostile:
 - run in an ephemeral, non-root, sandboxed worker with no inbound network and no general outbound network;
