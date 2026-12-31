@@ -15,6 +15,20 @@ GRANT private_media_creator_library_storage_worker TO authenticator;
 GRANT USAGE ON SCHEMA storage TO private_media_creator_library_storage_worker;
 GRANT SELECT ON TABLE storage.objects TO private_media_creator_library_storage_worker;
 
+-- Bucket metadata is RLS-protected. Permit lookup of only the staging bucket
+-- used by this exact-object verification worker.
+GRANT SELECT ON TABLE storage.buckets TO private_media_creator_library_storage_worker;
+
+DROP POLICY IF EXISTS creator_library_storage_worker_bucket_select ON storage.buckets;
+CREATE POLICY creator_library_storage_worker_bucket_select
+  ON storage.buckets FOR SELECT TO private_media_creator_library_storage_worker
+  USING (id = 'creator-library-staging');
+
+DROP POLICY IF EXISTS creator_library_storage_worker_bucket_select_guard ON storage.buckets;
+CREATE POLICY creator_library_storage_worker_bucket_select_guard
+  ON storage.buckets AS RESTRICTIVE FOR SELECT TO private_media_creator_library_storage_worker
+  USING (id = 'creator-library-staging');
+
 GRANT USAGE ON SCHEMA private_media TO private_media_creator_library_storage_worker;
 -- Storage evaluates existing View Once restrictive policies for every bucket.
 -- These boolean helpers return false for this worker's non-owner subject and
