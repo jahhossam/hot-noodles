@@ -56,19 +56,19 @@ jobs:
       - name: Ensure FFmpeg and PostgreSQL client are available
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v psql >/dev/null 2>&1 || \
-             ! command -v bwrap >/dev/null 2>&1 || ! command -v prlimit >/dev/null 2>&1 || \
-             ! command -v clamscan >/dev/null 2>&1; then
+             ! command -v docker >/dev/null 2>&1 || ! command -v clamscan >/dev/null 2>&1; then
             sudo apt-get update
-            sudo apt-get install --yes ffmpeg postgresql-client bubblewrap util-linux clamav
+            sudo apt-get install --yes ffmpeg postgresql-client clamav
           fi
           ffmpeg -version | head -n 1
           psql --version
-          bwrap --version
-          prlimit --version
+          docker version --format '{{.Server.Version}}'
           clamscan --version
-      # Exercise the actual Bubblewrap/seccomp runner, not a mocked command launcher.
-      - name: Verify sandbox blocks network socket creation
-        run: node scripts/smoke-creator-library-sandbox.mjs
+      - name: Build immutable Creator Library media sandbox image
+        run: docker build --file scripts/Dockerfile.creator-library-sandbox --tag hot-noodles-creator-library-sandbox:ci .
+        working-directory: private-media-local-poc
+      - name: Verify Docker sandbox blocks outbound network access
+        run: node scripts/smoke-creator-library-docker-sandbox.mjs
         working-directory: private-media-local-poc
       - name: Validate versioned Supabase migration on a clean PostgreSQL database
         run: bash private-media-local-poc/scripts/test-supabase-migration.sh
