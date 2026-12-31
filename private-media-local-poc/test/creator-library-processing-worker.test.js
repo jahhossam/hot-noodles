@@ -127,7 +127,9 @@ test("aborts processing and avoids completion when the database lease is lost", 
       },
     },
   });
-  const result = await worker.runOnce();
+  const running = worker.runOnce();
+  await new Promise(resolve => setTimeout(resolve, 1_200));
+  const result = await running;
   assert.equal(result.completed, false);
   assert.equal(result.errorCode, "lease_lost");
   assert.equal(heartbeatCalls, 1);
