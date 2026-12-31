@@ -5,6 +5,8 @@ import { PostgresCreatorLibraryVideoRepository } from "./postgres-creator-librar
 import { createCreatorLibraryTusUploadProvider } from "./creator-library-tus-upload-provider.js";
 import { createCreatorLibraryStorageVerifier } from "./creator-library-storage-verifier.js";
 import { createCreatorLibraryUploadHandler } from "./creator-library-upload-http.js";
+import { readSupabaseBearerToken } from "./supabase-auth.js";
+import { PostgresCreatorLibraryAccessRepository } from "./postgres-creator-library-access-repository.js";
 
 const MAX_UPLOAD_BYTES = 2_000_000_000;
 const DEFAULT_PORT = 4180;
@@ -117,6 +119,7 @@ export function createCreatorLibraryProductionServer({
     fetchImpl,
     timeoutMs: 5000,
   });
+  const accessRepository = new PostgresCreatorLibraryAccessRepository({ pool, databaseRole: "private_media_gateway" });
   const repository = new PostgresCreatorLibraryVideoRepository({
     pool,
     gatewayRole: "private_media_gateway",
@@ -189,6 +192,48 @@ export function createCreatorLibraryProductionServer({
     }
 
     try {
+      const auditMatch = /^\/api\/creators\/([^/]+)\/access-audit$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
+      if (auditMatch && request.method === "GET") {
+        const token = readSupabaseBearerToken(request);
+        if (!token) {
+          sendJson(response, 401, { error: "A valid Supabase access token is required." });
+          return;
+        }
+        let actorId;
+        try { actorId = await verifyAccessToken(token); }
+        catch (error) {
+          const status = Number.isInteger(error?.status) ? error.status : 401;
+          sendJson(response, status, { error: status === 503
+            ? "Authentication verification is temporarily unavailable."
+            : "Supabase access token is invalid or expired." });
+          return;
+        }
+        let creatorId;
+        try { creatorId = decodeURIComponent(auditMatch[1]); } catch {
+          sendJson(response, 400, { error: "Creator ID is invalid." });
+          return;
+        }
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(creatorId) ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(actorId || "")) {
+          sendJson(response, 400, { error: "Creator ID is invalid." });
+          return;
+        }
+        if (actorId !== creatorId) {
+          sendJson(response, 403, { error: "Only the creator can view their access audit." });
+          return;
+        }
+        const limitValue = new URL(request.url, "http://creator-library.invalid").searchParams.get("limit");
+        const before = new URL(request.url, "http://creator-library.invalid").searchParams.get("before");
+        const limit = limitValue === null ? 50 : Number(limitValue);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100 ||
+            (before !== null && !/^[1-9][0-9]*$/.test(before))) {
+          sendJson(response, 400, { error: "Audit limit or cursor is invalid." });
+          return;
+        }
+        const page = await accessRepository.listAccessAudit({ creatorId, before, limit });
+        sendJson(response, 200, page);
+        return;
+      }
       if (await handleUpload(request, response)) return;
       sendJson(response, 404, { error: "Route not found." });
     } catch {
