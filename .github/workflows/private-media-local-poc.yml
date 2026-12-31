@@ -66,7 +66,7 @@ jobs:
           bwrap --version
           prlimit --version
           clamscan --version
-      - name: Verify sandbox blocks network socket creation
+      # Exercise the actual Bubblewrap/seccomp runner, not a mocked command launcher.\n      - name: Verify sandbox blocks network socket creation
         run: node scripts/smoke-creator-library-sandbox.mjs
         working-directory: private-media-local-poc
       - name: Validate versioned Supabase migration on a clean PostgreSQL database
