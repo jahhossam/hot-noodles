@@ -34,6 +34,7 @@ export default function CreatorLibraryPage({ creatorId, viewerId }) {
 
   async function submitUpload(event) {
     event.preventDefault()
+    const form = event.currentTarget
     if (!selectedFile || upload.isPending) return
     setMessage('')
     setProgress(0)
@@ -46,7 +47,7 @@ export default function CreatorLibraryPage({ creatorId, viewerId }) {
       setUploadId(result.uploadId)
       setMessage('Upload received. Processing has started.')
       setSelectedFile(null)
-      event.currentTarget.reset()
+      form.reset()
     } catch (error) {
       setMessage(error.message || 'The video could not be uploaded.')
     }
@@ -68,7 +69,7 @@ export default function CreatorLibraryPage({ creatorId, viewerId }) {
 
   return <section className="creator-library-page">
     <div className="creator-library-heading">
-      <div><p className="creator-library-kicker">HOT-NOODLES / CREATOR</p><h1>Creator Library</h1><p>Private videos shared by this creator.</p></div>
+      <div><p className="creator-library-kicker">HOT-NOODLES / CREATOR</p><h1>Creator Library</h1><p>Private videos shared by this creator. Protected playback is the next connection step.</p></div>
       {isOwner && <span className="creator-library-owner-tag">Your library</span>}
     </div>
 
