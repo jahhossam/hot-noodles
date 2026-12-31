@@ -369,6 +369,8 @@ export function createCreatorLibraryProductionServer({
         const session = await playbackSessionRepository.create({ viewerId, creatorId, assetId, projectRef: config.projectRef });
         if (!session) { sendJson(response, 403, { error: "Playback access is no longer authorized." }); return; }
         const requestPath = new URL(request.url, "http://creator-library.invalid").pathname;
+        const suffix = "/playback-session";
+        const cookiePath = requestPath.endsWith(suffix) ? requestPath.slice(0, -suffix.length) + "/playback" : requestPath;
         response.writeHead(201, {
           "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
           "Set-Cookie": "cl_playback=" + encodeURIComponent(session.token) + "; Path=" + cookiePath + "; Max-Age=14400; HttpOnly; Secure; SameSite=Lax",
@@ -392,6 +394,8 @@ export function createCreatorLibraryProductionServer({
         const cookieToken = readPlaybackCookie();
         if (cookieToken) await playbackSessionRepository.revoke({ token: cookieToken, viewerId, creatorId, assetId });
         const requestPath = new URL(request.url, "http://creator-library.invalid").pathname;
+        const suffix = "/playback-session";
+        const cookiePath = requestPath.endsWith(suffix) ? requestPath.slice(0, -suffix.length) + "/playback" : requestPath;
         response.writeHead(204, { "Cache-Control": "no-store", "Set-Cookie": "cl_playback=; Path=" + cookiePath + "; Max-Age=0; HttpOnly; Secure; SameSite=Lax" });
         response.end();
         return;
