@@ -4,7 +4,7 @@ import { isAbsolute, relative, sep } from "node:path";
 const NETWORK_SYSCALLS = {
   x64: [41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 288, 299, 307, 425],
   arm64: [198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 242, 243, 269, 425],
-  ia32: [102, 359, 368, 370,  socketcall: 102],
+
 };
 
 function networkSyscallFilter(architecture = process.arch) {
