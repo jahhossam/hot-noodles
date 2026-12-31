@@ -87,19 +87,21 @@ or the private key of a key already used to sign ordinary user sessions.
    output private; do not commit it, paste it into chat, or place it in a
    frontend variable.
 2. In Supabase Dashboard → Project Settings → JWT Keys, create/import a new
-   **standby** ES256 (P-256) signing key using the complete private JWK output.
-   Keep it in standby; do not rotate the project's active signing key. The
-   `kid` in the JWK must remain unchanged.
+   ES256 (P-256) signing key using the complete private JWK output. It starts
+   in standby. Keep the `kid` unchanged.
 3. In Cloudflare → Workers & Pages → `hot-noodles-creator-library` →
    Settings → Variables and Secrets, add a secret named
    `SUPABASE_CREATOR_LIBRARY_DELIVERY_SIGNING_JWK` with the exact same
    complete private JWK JSON. Do not add it to `wrangler.toml` or GitHub.
-4. Confirm the standby key's public JWK appears in
+4. Confirm the public JWK appears in
    `https://uqtrujlkxkvercdcdwml.supabase.co/auth/v1/.well-known/jwks.json`
    with the same `kid` and `alg: ES256`. Do not expose the private JWK.
-5. Only after those checks should a deployment be considered. A standby key
-   is trusted for verification without rotating the key used for normal user
-   sessions.
+5. Important: Supabase documents that a newly created standby key is not yet
+   accepted for JWT verification by its products. Activating it requires
+   rotating signing keys; that makes the new key current and retains the
+   previous key as trusted during transition. Do not rotate without an
+   explicit go-ahead after the key is prepared and checked. Deployment and
+   real Storage verification must wait until activation.
 
 The public Supabase URL, project reference and publishable key are configured
 as non-secret Worker variables in `wrangler.toml`. Hyperdrive is already
