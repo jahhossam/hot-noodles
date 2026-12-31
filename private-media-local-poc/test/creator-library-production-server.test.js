@@ -130,3 +130,83 @@ test("production service refuses to listen unless the DB login is a NOINHERIT, n
   await assert.rejects(app.listen(), /dedicated NOINHERIT, NOBYPASSRLS member/);
   await app.close();
 });
+
+test("membership changes require the authenticated creator and write an audited transition", async () => {
+  const now = new Date().toISOString();
+  const memberId = "22222222-2222-4222-8222-222222222222";
+  const calls = [];
+  const pool = {
+    async connect() {
+      return {
+        async query(sql, values = []) {
+          calls.push({ sql, values });
+          if (sql.includes("UPDATE private_media.creator_library_memberships")) {
+            return { rows: [{
+              id: "44444444-4444-4444-8444-444444444444",
+              creator_id: creatorId,
+              member_id: memberId,
+              state: values[3],
+              starts_at: new Date(Date.now() - 60_000),
+              ends_at: null,
+              suspended_at: values[3] === "suspended" ? new Date(now) : null,
+              created_at: new Date(now),
+              updated_at: new Date(now),
+            }], rowCount: 1 };
+          }
+          return { rows: [], rowCount: 1 };
+        },
+        release() {},
+      };
+    },
+    async query(sql) {
+      if (sql.includes("pg_has_role")) return { rows: [{
+        is_gateway_member: true, rolsuper: false, rolinherit: false, rolbypassrls: false,
+      }] };
+      return { rows: [] };
+    },
+  };
+  const app = createCreatorLibraryProductionServer({
+    env: env(),
+    pool,
+    fetchImpl: async () => new Response(JSON.stringify({ id: creatorId }), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    }),
+  });
+  try {
+    const address = await app.listen();
+    const url = "http://127.0.0.1:" + address.port + "/api/creators/" + creatorId + "/members/" + memberId + "/membership";
+    const denied = await fetch(url, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer valid-test-access-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "suspend" }),
+    });
+    assert.equal(denied.status, 200);
+    const deniedBody = await denied.json();
+    assert.equal(deniedBody.membership.state, "suspended");
+    assert.equal(deniedBody.active, false);
+    assert.ok(calls.some(call => call.sql.includes("INSERT INTO private_media.creator_library_access_audit")));
+
+    const outsiderApp = createCreatorLibraryProductionServer({
+      env: env(),
+      pool: fakePool(),
+      fetchImpl: async () => new Response(JSON.stringify({ id: subject }), {
+        status: 200, headers: { "Content-Type": "application/json" },
+      }),
+    });
+    try {
+      const outsiderAddress = await outsiderApp.listen();
+      const forbidden = await fetch("http://127.0.0.1:" + outsiderAddress.port +
+        "/api/creators/" + creatorId + "/members/" + memberId + "/membership", {
+        method: "PATCH",
+        headers: { Authorization: "Bearer valid-test-access-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "suspend" }),
+      });
+      assert.equal(forbidden.status, 403);
+      assert.equal((await forbidden.json()).error, "Only the creator can change membership access.");
+    } finally {
+      await outsiderApp.close();
+    }
+  } finally {
+    await app.close();
+  }
+});
