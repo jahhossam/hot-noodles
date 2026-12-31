@@ -41,7 +41,7 @@ const JOB_COLUMNS = "id, upload_session_id, state, attempts, max_attempts, avail
 
 /** Durable Creator Library upload and processing state. It never writes Storage objects itself. */
 export class PostgresCreatorLibraryVideoRepository {
-  constructor({ pool, gatewayRole = "private_media_gateway", workerRole = "private_media_creator_library_worker", maxUploadBytes = 2_000_000_000 }) {
+  constructor({ pool, gatewayRole = "private_media_gateway", workerRole = "private_media_creator_library_worker", maxUploadBytes = 300 * 1024 * 1024 }) {
     if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function") {
       throw new TypeError("A pg-compatible pool with connect() and query() is required.");
     }
