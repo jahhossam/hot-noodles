@@ -63,8 +63,8 @@ REVOKE ALL ON FUNCTION private_media.get_creator_library_playback_target(uuid, u
        private_media_creator_library_processing_storage_worker,
        private_media_creator_library_delivery_worker;
 GRANT USAGE ON SCHEMA public TO private_media_gateway;
-GRANT EXECUTE ON FUNCTION private_media.get_creator_library_playback_target(uuid, uuid, uuid)
+GRANT EXECUTE ON FUNCTION private_media.get_creator_library_playback_target(uuid, uuid, uuid, text)
   TO private_media_gateway;
 
-COMMENT ON FUNCTION private_media.get_creator_library_playback_target(uuid, uuid, uuid) IS
+COMMENT ON FUNCTION private_media.get_creator_library_playback_target(uuid, uuid, uuid, text) IS
   'Gateway-only lookup for one ready private video. Member access requires active, unexpired membership and published moderation approval.';
