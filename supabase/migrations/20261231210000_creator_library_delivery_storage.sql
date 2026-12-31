@@ -53,7 +53,6 @@ AS $function$
     AND p_bucket_id = 'creator-library-private'
     AND p_bucket_id = auth.jwt() ->> 'storage_bucket'
     AND p_name = auth.jwt() ->> 'storage_object_key'
-    AND auth.jwt() ->> 'storage_project_ref' = current_setting('app.settings.project_ref', true)
     AND EXISTS (
       SELECT 1
       FROM private_media.creator_library_assets AS a
