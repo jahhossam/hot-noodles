@@ -59,7 +59,7 @@ test("delivery token rejects another object, invalid identity and long expiry", 
   });
 });
 
-test("delivery issuer requires a dedicated subject and project reference", () => {
+test("delivery issuer requires a valid Supabase project reference", () => {
   assert.throws(() => createCreatorLibraryDeliveryTokenIssuer({
     legacyJwtSecret: secret, storageProjectRef: "bad",
   }));
