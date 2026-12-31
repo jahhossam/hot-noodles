@@ -16,8 +16,8 @@ try {
     "raise SystemExit(1)",
   ].join("\n");
   const child = sandboxSpawn("python3", ["-c", source], { cwd: directory });
-  const exitCode = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
+  let stderr = "";\n  const exitCode = await new Promise((resolve, reject) => {
+    child.stderr.on("data", chunk => { stderr += chunk.toString("utf8"); });\n    const timer = setTimeout(() => {
       child.kill("SIGKILL");
       reject(new Error("Sandbox smoke test timed out."));
     }, 15_000);
@@ -30,7 +30,7 @@ try {
       resolve(code);
     });
   });
-  if (exitCode !== 0) throw new Error("Sandbox did not block network socket creation with EPERM.");
+  if (exitCode !== 0) throw new Error("Sandbox smoke failed (" + exitCode + "): " + stderr);
   process.stdout.write("Bubblewrap namespace and seccomp network-denial smoke test passed.\n");
 } finally {
   await rm(directory, { recursive: true, force: true });
