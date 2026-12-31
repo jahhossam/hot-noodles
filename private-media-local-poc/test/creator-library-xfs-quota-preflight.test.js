@@ -35,7 +35,7 @@ test("XFS quota preflight rejects non-XFS mounts", async () => {
 
 test("XFS quota preflight rejects disabled project quota mount options", async () => {
   await assert.rejects(
-    verifyCreatorLibraryXfsProjectQuota({ ...options, read: async () => mountInfo.replace("prjquota", "noquota") }),
+    verifyCreatorLibraryXfsProjectQuota({ ...options, read: async () => mountInfo.replaceAll("prjquota", "noquota") }),
     /project quotas are not enabled/,
   );
 });
