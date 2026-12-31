@@ -32,3 +32,5 @@ jobs:
         run: npm run check --prefix edge/creator-library-worker
       - name: Test native Worker readiness boundary
         run: npm test --prefix edge/creator-library-worker
+      - name: Validate Wrangler bundle and Hyperdrive configuration
+        run: npm run dry-run --prefix edge/creator-library-worker
