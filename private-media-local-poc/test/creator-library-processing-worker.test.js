@@ -55,7 +55,7 @@ function dependencies(overrides = {}) {
   const worker = createCreatorLibraryProcessingWorker({
     repository, processor, outputRegistry,
     clock: () => new Date(now),
-    heartbeatIntervalMs: 30_000,
+    heartbeatIntervalMs: overrides.heartbeatIntervalMs ?? 30_000,
     createAssetId: () => "77777777-7777-4777-8777-777777777777",
   });
   return { worker, calls };
@@ -109,6 +109,31 @@ test("rejects an invalid long-form manifest without registering or completing me
   assert.ok(!calls.some(call => call[0] === "register"));
   assert.ok(!calls.some(call => call[0] === "complete"));
   assert.ok(calls.some(call => call[0] === "fail"));
+});
+
+
+test("aborts processing and avoids completion when the database lease is lost", async () => {
+  let heartbeatCalls = 0;
+  const { worker, calls } = dependencies({
+    heartbeatIntervalMs: 1_000,
+    repository: {
+      async heartbeatProcessingJob() { heartbeatCalls += 1; return null; },
+    },
+    processor: {
+      async process({ signal }) {
+        return new Promise((resolve, reject) => {
+          signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { code: "lease_lost" })), { once: true });
+        });
+      },
+    },
+  });
+  const result = await worker.runOnce();
+  assert.equal(result.completed, false);
+  assert.equal(result.errorCode, "lease_lost");
+  assert.equal(heartbeatCalls, 1);
+  assert.ok(!calls.some(call => call[0] === "register"));
+  assert.ok(!calls.some(call => call[0] === "complete"));
+  assert.ok(!calls.some(call => call[0] === "fail"));
 });
 
 test("does not create a second processing attempt when no job is available", async () => {
