@@ -14,7 +14,7 @@ const ICON_PATHS = {
   heart: ['M20.8 8.8c0 5.1-8.8 11-8.8 11s-8.8-5.9-8.8-11A4.8 4.8 0 0 1 12 6.5a4.8 4.8 0 0 1 8.8 2.3Z'],
   bookmark: ['M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4V4.5Z'],
   search: ['M10.8 18.2a7.4 7.4 0 1 0 0-14.8 7.4 7.4 0 0 0 0 14.8Z', 'm16.2 16.2 4.3 4.3'],
-  bell: ['M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9', 'M10 21h4'],
+  library: ['M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z', 'M4 5.5v12', 'M8 7h8', 'M8 11h8'],\n  bell: ['M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9', 'M10 21h4'],
   plus: ['M12 5v14', 'M5 12h14'],
   edit: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z'],
   logout: ['M10 17l5-5-5-5', 'M15 12H3', 'M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7'],
@@ -197,7 +197,7 @@ export function SidebarNavigation({ profile, displayName, view, onNavigate, onOp
     </button>
     <nav className="hn-sidebar-nav" aria-label="Main navigation">
       <span className="hn-nav-label">YOUR SPACE</span>
-      {[...VIEWS, { id: 'settings', label: 'Settings', icon: 'settings' }].map(item => <button key={item.id} type="button" className={view === item.id ? 'hn-nav-item active' : 'hn-nav-item'} aria-current={view === item.id ? 'page' : undefined} onClick={() => onNavigate(item.id)}>
+      {[...VIEWS, { id: 'library', label: 'Creator Library', icon: 'library' }, { id: 'settings', label: 'Settings', icon: 'settings' }].map(item => <button key={item.id} type="button" className={view === item.id ? 'hn-nav-item active' : 'hn-nav-item'} aria-current={view === item.id ? 'page' : undefined} onClick={() => onNavigate(item.id)}>
         <Icon name={item.icon} size={19} /><span>{item.label}</span>
       </button>)}
     </nav>
