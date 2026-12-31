@@ -15,10 +15,10 @@ function processorError(code) {
   return Object.assign(new Error("Creator Library video processing failed."), { code });
 }
 
-function runCommand(binary, args, { signal, timeoutMs = 5 * 60 * 1000, maxStdoutBytes = MAX_PROBE_OUTPUT_BYTES } = {}) {
+function runCommand(binary, args, { signal, cwd, spawnProcess = spawn, timeoutMs = 5 * 60 * 1000, maxStdoutBytes = MAX_PROBE_OUTPUT_BYTES } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(processorError("lease_lost"));
-    const child = spawn(binary, args, {
+    const child = spawnProcess(binary, args, {
       stdio: ["ignore", "pipe", "pipe"],
       env: { PATH: process.env.PATH || "/usr/bin:/bin", LANG: "C", LC_ALL: "C" },
       windowsHide: true,
@@ -116,7 +116,7 @@ export function createCreatorLibraryVideoProcessor({
 }) {
   if (typeof downloadSource !== "function" ||
       typeof scanSource !== "function" ||
-      typeof run !== "function" ||
+      typeof run !== "function" ||\n      typeof spawnProcess !== "function" ||
       !Number.isSafeInteger(maxSourceBytes) || maxSourceBytes < 1 || maxSourceBytes > MAX_SOURCE_BYTES ||
       !Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > MAX_OUTPUT_BYTES ||
       !Number.isSafeInteger(maxPosterBytes) || maxPosterBytes < 1 || maxPosterBytes > MAX_POSTER_BYTES ||
@@ -150,7 +150,7 @@ export function createCreatorLibraryVideoProcessor({
         "-v", "error", "-show_entries",
         "format=duration:stream=codec_type,codec_name,width,height,pix_fmt,avg_frame_rate,r_frame_rate,duration",
         "-of", "json", sourcePath,
-      ], { signal, timeoutMs: commandTimeoutMs });
+      ], { signal, cwd: directory, spawnProcess, timeoutMs: commandTimeoutMs });
       let sourceProbe;
       try { sourceProbe = JSON.parse(probeText); } catch { throw processorError("media_probe_invalid"); }
       const sourceProfile = validateProbe(sourceProbe);
@@ -171,7 +171,7 @@ export function createCreatorLibraryVideoProcessor({
         "-c:a", "aac", "-b:a", "96k", "-ac", "2",
         "-map_metadata", "-1", "-map_chapters", "-1",
         "-movflags", "+faststart", "-y", videoPath,
-      ], { signal, timeoutMs: commandTimeoutMs, maxStdoutBytes: 64 * 1024 });
+      ], { signal, cwd: directory, spawnProcess, timeoutMs: commandTimeoutMs, maxStdoutBytes: 64 * 1024 });
       ensureLease?.();
 
       const outputProbeText = await run(ffprobePath, [
