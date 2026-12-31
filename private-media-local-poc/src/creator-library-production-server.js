@@ -7,6 +7,7 @@ import { createCreatorLibraryStorageVerifier } from "./creator-library-storage-v
 import { createCreatorLibraryUploadHandler } from "./creator-library-upload-http.js";
 import { readSupabaseBearerToken } from "./supabase-auth.js";
 import { PostgresCreatorLibraryAccessRepository } from "./postgres-creator-library-access-repository.js";
+import { PostgresCreatorLibraryMembershipRepository } from "./postgres-creator-library-membership-repository.js";
 
 const MAX_UPLOAD_BYTES = 2_000_000_000;
 const DEFAULT_PORT = 4180;
@@ -120,6 +121,7 @@ export function createCreatorLibraryProductionServer({
     timeoutMs: 5000,
   });
   const accessRepository = new PostgresCreatorLibraryAccessRepository({ pool, databaseRole: "private_media_gateway" });
+  const membershipRepository = new PostgresCreatorLibraryMembershipRepository({ pool, databaseRole: "private_media_gateway" });
   const repository = new PostgresCreatorLibraryVideoRepository({
     pool,
     gatewayRole: "private_media_gateway",
@@ -192,6 +194,52 @@ export function createCreatorLibraryProductionServer({
     }
 
     try {
+      const membershipMatch = /^\/api\/creators\/([^/]+)\/membership$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
+      if (membershipMatch && request.method === "GET") {
+        const token = readSupabaseBearerToken(request);
+        if (!token) {
+          sendJson(response, 401, { error: "A valid Supabase access token is required." });
+          return;
+        }
+        let actorId;
+        try { actorId = await verifyAccessToken(token); }
+        catch (error) {
+          const status = Number.isInteger(error?.status) ? error.status : 401;
+          sendJson(response, status, { error: status === 503
+            ? "Authentication verification is temporarily unavailable."
+            : "Supabase access token is invalid or expired." });
+          return;
+        }
+        let creatorId;
+        try { creatorId = decodeURIComponent(membershipMatch[1]); } catch {
+          sendJson(response, 400, { error: "Creator ID is invalid." });
+          return;
+        }
+        const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (!uuid.test(creatorId) || !uuid.test(actorId || "")) {
+          sendJson(response, 400, { error: "Creator or member ID is invalid." });
+          return;
+        }
+        if (creatorId === actorId) {
+          sendJson(response, 200, { creator: true, membership: null, active: true });
+          return;
+        }
+        const membership = await membershipRepository.getMembership({
+          creatorId, memberId: actorId, now: new Date().toISOString(),
+        });
+        sendJson(response, 200, {
+          creator: false,
+          active: membership?.active === true,
+          membership: membership ? {
+            id: membership.id,
+            state: membership.state,
+            startsAt: membership.startsAt,
+            endsAt: membership.endsAt,
+          } : null,
+        });
+        return;
+      }
+
       const auditMatch = /^\/api\/creators\/([^/]+)\/access-audit$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
       if (auditMatch && request.method === "GET") {
         const token = readSupabaseBearerToken(request);
