@@ -83,6 +83,24 @@ function parseConfig(env) {
   };
 }
 
+async function readJsonBody(request, maxBytes = 8192) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > maxBytes) throw Object.assign(new Error("Request body is too large."), { status: 413 });
+    chunks.push(chunk);
+  }
+  if (!size) return {};
+  try {
+    const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid JSON object.");
+    return value;
+  } catch {
+    throw Object.assign(new Error("A valid JSON object is required."), { status: 400 });
+  }
+}
+
 function sendJson(response, status, body) {
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -169,7 +187,7 @@ export function createCreatorLibraryProductionServer({
       }
       response.writeHead(204, {
         "Access-Control-Allow-Origin": config.publicOrigin,
-        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
         "Access-Control-Allow-Headers": "Authorization, Content-Type",
         "Access-Control-Max-Age": "600",
         "Vary": "Origin",
@@ -194,6 +212,68 @@ export function createCreatorLibraryProductionServer({
     }
 
     try {
+      const membershipChangeMatch = /^\\/api\\/creators\\/([^/]+)\\/members\\/([^/]+)\\/membership$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
+      if (membershipChangeMatch && request.method === "PATCH") {
+        const token = readSupabaseBearerToken(request);
+        if (!token) {
+          sendJson(response, 401, { error: "A valid Supabase access token is required." });
+          return;
+        }
+        let actorId;
+        try { actorId = await verifyAccessToken(token); }
+        catch (error) {
+          const status = Number.isInteger(error?.status) ? error.status : 401;
+          sendJson(response, status, { error: status === 503
+            ? "Authentication verification is temporarily unavailable."
+            : "Supabase access token is invalid or expired." });
+          return;
+        }
+        let creatorId, memberId;
+        try {
+          creatorId = decodeURIComponent(membershipChangeMatch[1]);
+          memberId = decodeURIComponent(membershipChangeMatch[2]);
+        } catch {
+          sendJson(response, 400, { error: "Creator or member ID is invalid." });
+          return;
+        }
+        const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (!uuid.test(creatorId) || !uuid.test(memberId)) {
+          sendJson(response, 400, { error: "Creator or member ID is invalid." });
+          return;
+        }
+        if (actorId !== creatorId) {
+          sendJson(response, 403, { error: "Only the creator can change membership access." });
+          return;
+        }
+        const body = await readJsonBody(request);
+        if (!["suspend", "reinstate"].includes(body.action) ||
+            (body.reason !== undefined && typeof body.reason !== "string")) {
+          sendJson(response, 400, { error: "A valid membership action and optional reason are required." });
+          return;
+        }
+        const membership = await membershipRepository.setMembershipState({
+          creatorId, memberId, actorId,
+          state: body.action === "suspend" ? "suspended" : "active",
+          reason: body.action === "suspend" ? (body.reason ?? "Suspended by creator") : null,
+          now: new Date().toISOString(),
+        });
+        if (!membership) {
+          sendJson(response, 404, { error: "Membership not found or no valid state transition is available." });
+          return;
+        }
+        sendJson(response, 200, {
+          membership: {
+            id: membership.id,
+            state: membership.state,
+            startsAt: membership.startsAt,
+            endsAt: membership.endsAt,
+            suspendedAt: membership.suspendedAt,
+          },
+          active: membership.active,
+        });
+        return;
+      }
+
       const membershipMatch = /^\/api\/creators\/([^/]+)\/membership$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
       if (membershipMatch && request.method === "GET") {
         const token = readSupabaseBearerToken(request);
