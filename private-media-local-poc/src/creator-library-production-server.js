@@ -151,7 +151,7 @@ export function createCreatorLibraryProductionServer({
   const playbackRepository = new PostgresCreatorLibraryPlaybackRepository({ pool, databaseRole: "private_media_gateway" });
   const issueDeliveryToken = createCreatorLibraryDeliveryTokenIssuer({
     signingJwk: config.deliverySigningJwk,
-    legacyJwtSecret: config.legacyJwtSecret,
+    legacyJwtSecret: config.deliverySigningJwk ? null : config.legacyJwtSecret,
     storageProjectRef: config.projectRef,
   });
   const repository = new PostgresCreatorLibraryVideoRepository({
