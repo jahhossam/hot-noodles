@@ -2,6 +2,17 @@
 -- Object bytes remain in private Storage; this table stores only server-side
 -- staging/final object keys and validated upload metadata.
 
+-- The existing private-media bucket currently permits image MIME types only.
+-- View Once stores validated MP4 clips there, so add video/mp4 without
+-- removing any existing allowed image types or changing the 50 MB limit.
+UPDATE storage.buckets
+SET allowed_mime_types = CASE
+  WHEN allowed_mime_types IS NULL THEN ARRAY['video/mp4']::text[]
+  WHEN 'video/mp4' = ANY(allowed_mime_types) THEN allowed_mime_types
+  ELSE array_append(allowed_mime_types, 'video/mp4')
+END
+WHERE id = 'private-media';
+
 CREATE TABLE private_media.view_once_upload_sessions (
   id uuid PRIMARY KEY,
   asset_id uuid NOT NULL UNIQUE,

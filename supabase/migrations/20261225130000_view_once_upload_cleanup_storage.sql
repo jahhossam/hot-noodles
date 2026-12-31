@@ -19,6 +19,18 @@ GRANT USAGE ON SCHEMA storage, private_media, auth TO private_media_cleanup_stor
 GRANT EXECUTE ON FUNCTION auth.jwt() TO private_media_cleanup_storage_worker;
 GRANT EXECUTE ON FUNCTION storage.allow_only_operation(text) TO private_media_cleanup_storage_worker;
 GRANT SELECT ON TABLE storage.buckets TO private_media_cleanup_storage_worker;
+
+-- Storage's bucket lookup is also protected by RLS. Expose only the
+-- private-media bucket required for exact-object cleanup requests.
+DROP POLICY IF EXISTS view_once_cleanup_worker_bucket_select ON storage.buckets;
+CREATE POLICY view_once_cleanup_worker_bucket_select
+  ON storage.buckets FOR SELECT TO private_media_cleanup_storage_worker
+  USING (id = 'private-media');
+
+DROP POLICY IF EXISTS view_once_cleanup_worker_bucket_select_guard ON storage.buckets;
+CREATE POLICY view_once_cleanup_worker_bucket_select_guard
+  ON storage.buckets AS RESTRICTIVE FOR SELECT TO private_media_cleanup_storage_worker
+  USING (id = 'private-media');
 GRANT DELETE ON TABLE storage.objects TO private_media_cleanup_storage_worker;
 -- The Storage API may select the target row while executing DELETE. RLS
 -- limits that SELECT to the exact active cleanup lease and delete operation.

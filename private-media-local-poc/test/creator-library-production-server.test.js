@@ -254,7 +254,7 @@ test("catalogue denies viewers without an active creator membership", async () =
 });
 
 
-test("playback endpoint proxies authenticated byte-range video without exposing Storage credentials", async () => {
+test("native playback uses an HttpOnly session cookie for authenticated byte-range video", async () => {
   const viewerId = subject;
   const uploadSessionId = "44444444-4444-4444-8444-444444444444";
   const assetId = "55555555-5555-4555-8555-555555555555";
@@ -265,6 +265,8 @@ test("playback endpoint proxies authenticated byte-range video without exposing 
       return {
         async query(sql, values = []) {
           calls.push({ sql, values });
+          if (sql.includes("create_creator_library_playback_session")) return { rows: [{ created: true }] };
+          if (sql.includes("authorize_creator_library_playback_session")) return { rows: [{ viewer_id: viewerId, session_id: "66666666-6666-4666-8666-666666666666" }] };
           if (sql.includes("get_creator_library_playback_target")) {
             return { rows: [{
               asset_id: assetId, creator_id: creatorId, upload_session_id: uploadSessionId,
@@ -307,9 +309,21 @@ test("playback endpoint proxies authenticated byte-range video without exposing 
   });
   try {
     const address = await app.listen();
-    const response = await fetch("http://127.0.0.1:" + address.port +
-      "/api/creators/" + creatorId + "/library/assets/" + assetId + "/playback", {
-      headers: { Authorization: "Bearer valid-test-access-token", Range: "bytes=0-3" },
+    const sessionResponse = await fetch("http://127.0.0.1:" + address.port +
+      "/api/creators/" + creatorId + "/library/assets/" + assetId + "/playback-session", {
+      method: "POST",
+      headers: { Authorization: "Bearer valid-test-access-token" },
+    });
+    assert.equal(sessionResponse.status, 201);
+    const cookie = sessionResponse.headers.get("set-cookie");
+    assert.match(cookie, /HttpOnly/);
+    assert.match(cookie, /Secure/);
+    assert.match(cookie, /SameSite=Lax/);
+    assert.match(cookie, /Path=/);
+    const sessionPayload = await sessionResponse.json();
+    assert.equal(sessionPayload.playbackUrl, "/api/creators/" + creatorId + "/library/assets/" + assetId + "/playback");
+    const response = await fetch("http://127.0.0.1:" + address.port + sessionPayload.playbackUrl, {
+      headers: { Cookie: cookie.split(";")[0], Range: "bytes=0-3" },
     });
     assert.equal(response.status, 206);
     assert.equal(response.headers.get("content-type"), "video/mp4");
@@ -326,6 +340,8 @@ test("playback endpoint proxies authenticated byte-range video without exposing 
     assert.equal(payload.creator_library_asset_id, assetId);
     assert.equal(payload.storage_object_key, objectKey);
     assert.equal(payload.exp - payload.iat, 30);
+    assert.ok(calls.some(call => call.sql.includes("create_creator_library_playback_session")));
+    assert.ok(calls.some(call => call.sql.includes("authorize_creator_library_playback_session")));
     assert.ok(calls.some(call => call.sql.includes("get_creator_library_playback_target")));
     const auditCall = calls.find(call => call.sql.includes("INSERT INTO private_media.creator_library_access_audit"));
     assert.ok(auditCall, "successful playback must be durably audited before streaming");
@@ -341,7 +357,7 @@ test("playback endpoint proxies authenticated byte-range video without exposing 
   }
 });
 
-test("playback endpoint rejects malformed ranges before querying video storage", async () => {
+test("native playback rejects requests without a valid HttpOnly session cookie", async () => {
   const app = createCreatorLibraryProductionServer({
     env: env(),
     pool: fakePool(),
@@ -353,10 +369,10 @@ test("playback endpoint rejects malformed ranges before querying video storage",
     const address = await app.listen();
     const response = await fetch("http://127.0.0.1:" + address.port +
       "/api/creators/" + creatorId + "/library/assets/55555555-5555-4555-8555-555555555555/playback", {
-      headers: { Authorization: "Bearer valid-test-access-token", Range: "bytes=0-1,4-5" },
+      headers: { Range: "bytes=0-1,4-5" },
     });
-    assert.equal(response.status, 416);
-    assert.equal((await response.json()).error, "A single valid byte range is required.");
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).error, "A valid playback session is required.");
   } finally {
     await app.close();
   }

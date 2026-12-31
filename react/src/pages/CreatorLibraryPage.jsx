@@ -39,20 +39,16 @@ export default function CreatorLibraryPage({ creatorId, viewerId }) {
   useEffect(() => {
     if (!activeAsset) return undefined
     const controller = new AbortController()
-    let objectUrl = ''
     let current = true
+    let sessionCreated = false
     setPlaybackLoading(true)
     setPlaybackError('')
     setPlaybackUrl('')
-    creatorLibraryApi.playbackResponse(creatorId, activeAsset.id, { signal: controller.signal })
-      .then(response => response.blob())
-      .then(blob => {
-        if (!current) return
-        if (!blob.size || (blob.type && !blob.type.startsWith('video/'))) {
-          throw new Error('The protected playback response was not a valid video.')
-        }
-        objectUrl = URL.createObjectURL(blob)
-        setPlaybackUrl(objectUrl)
+    creatorLibraryApi.createPlaybackSession(creatorId, activeAsset.id, { signal: controller.signal })
+      .then(session => {
+        if (!session?.playbackUrl) throw new Error('The gateway did not return a protected playback URL.')
+        sessionCreated = true
+        if (current) setPlaybackUrl(session.playbackUrl)
       })
       .catch(error => {
         if (current && error.name !== 'AbortError') setPlaybackError(error.message || 'The private video could not be loaded.')
@@ -63,7 +59,9 @@ export default function CreatorLibraryPage({ creatorId, viewerId }) {
     return () => {
       current = false
       controller.abort()
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      if (sessionCreated) {
+        creatorLibraryApi.revokePlaybackSession(creatorId, activeAsset.id).catch(() => {})
+      }
     }
   }, [creatorId, activeAsset?.id])
 
@@ -143,7 +141,7 @@ export default function CreatorLibraryPage({ creatorId, viewerId }) {
         {playbackLoading && <p role="status">Loading protected video…</p>}
         {playbackError && <p className="creator-library-playback-error" role="alert">{playbackError}</p>}
         {playbackUrl && <video key={playbackUrl} src={playbackUrl} controls playsInline preload="metadata" />}
-        <p className="creator-library-player-note">Playback is authorized by the private library gateway. Closing this player clears the temporary video URL.</p>
+        <p className="creator-library-player-note">Playback uses a short-lived private session. Closing this player revokes the session.</p>
       </section>
     </div>}
   </section>

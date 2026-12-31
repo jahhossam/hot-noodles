@@ -21,7 +21,7 @@ async function authenticatedFetch(path, options = {}) {
 
   const response = await fetch(gatewayBase + path, {
     method: options.method || 'GET',
-    credentials: 'omit',
+    credentials: options.credentials || 'omit',
     cache: 'no-store',
     signal: options.signal,
     headers: {
@@ -214,19 +214,23 @@ export const creatorLibraryApi = {
     if (before) query.set('before', String(before))
     return request(creatorPath(creatorId) + '/access-audit?' + query.toString(), { signal })
   },
-  // The gateway streams protected video bytes and supports HTTP Range.
-  // Return the authenticated Response so the player can consume the stream
-  // without exposing Storage credentials or signed object URLs to the browser.
-  playbackResponse: async (creatorId, assetId, { range, signal } = {}) => {
-    const response = await authenticatedFetch(
-      creatorPath(creatorId) + '/library/assets/' + encodeURIComponent(assetId) + '/playback',
-      { signal, headers: range ? { Range: range } : {} },
-    )
-    if (!response.ok) {
-      let payload = null
-      try { payload = await response.json() } catch {}
-      throw new Error(payload?.error || 'The private video could not be loaded.')
+  // Mint a short-lived HttpOnly cookie; native <video> requests then use
+  // the same-origin playback URL directly and can issue their own Range requests.
+  createPlaybackSession: async (creatorId, assetId, options = {}) => {
+    if (!sameOriginGateway) {
+      throw new Error('Progressive playback requires the same-origin Creator Library gateway.')
     }
-    return response
+    return request(
+      creatorPath(creatorId) + '/library/assets/' + encodeURIComponent(assetId) + '/playback-session',
+      { method: 'POST', credentials: 'include', signal: options.signal },
+    )
+  },
+  revokePlaybackSession: async (creatorId, assetId, options = {}) => {
+    if (!sameOriginGateway) return
+    const response = await authenticatedFetch(
+      creatorPath(creatorId) + '/library/assets/' + encodeURIComponent(assetId) + '/playback-session',
+      { method: 'DELETE', credentials: 'include', signal: options.signal },
+    )
+    if (!response.ok) throw new Error('The playback session could not be closed.')
   },
 }
