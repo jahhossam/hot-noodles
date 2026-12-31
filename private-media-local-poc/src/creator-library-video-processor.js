@@ -22,6 +22,7 @@ function runCommand(binary, args, { signal, cwd, spawnProcess = spawn, timeoutMs
       stdio: ["ignore", "pipe", "pipe"],
       env: { PATH: process.env.PATH || "/usr/bin:/bin", LANG: "C", LC_ALL: "C" },
       windowsHide: true,
+      cwd,
     });
     let stdout = Buffer.alloc(0);
     let stderr = "";
@@ -116,7 +117,8 @@ export function createCreatorLibraryVideoProcessor({
 }) {
   if (typeof downloadSource !== "function" ||
       typeof scanSource !== "function" ||
-      typeof run !== "function" ||\n      typeof spawnProcess !== "function" ||
+      typeof run !== "function" ||
+      typeof spawnProcess !== "function" ||
       !Number.isSafeInteger(maxSourceBytes) || maxSourceBytes < 1 || maxSourceBytes > MAX_SOURCE_BYTES ||
       !Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > MAX_OUTPUT_BYTES ||
       !Number.isSafeInteger(maxPosterBytes) || maxPosterBytes < 1 || maxPosterBytes > MAX_POSTER_BYTES ||
