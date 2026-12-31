@@ -145,11 +145,11 @@ export function createCreatorLibraryProcessingStorageTokenIssuer({
       operation === "select" && objectKey === sourceKey &&
       ["video/mp4", "video/quicktime", "video/webm"].includes(contentType) &&
       Number.isSafeInteger(expectedSizeBytes) && expectedSizeBytes >= 1 &&
-      expectedSizeBytes <= 2_000_000_000;
+      expectedSizeBytes <= 300 * 1024 * 1024;
     const isFinalVideo = requestedBucketId === "creator-library-private" &&
       objectKey === videoKey && contentType === "video/mp4" &&
       Number.isSafeInteger(expectedSizeBytes) && expectedSizeBytes >= 1 &&
-      expectedSizeBytes <= 2_000_000_000;
+      expectedSizeBytes <= 220 * 1024 * 1024;
     const isFinalPoster = requestedBucketId === "creator-library-private" &&
       objectKey === posterKey && contentType === "image/jpeg" &&
       Number.isSafeInteger(expectedSizeBytes) && expectedSizeBytes >= 1 &&
