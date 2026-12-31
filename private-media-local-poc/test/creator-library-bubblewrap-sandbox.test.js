@@ -6,7 +6,7 @@ test("sandbox removes network, mounts only the job directory and applies process
   let captured;
   const fakeSpawn = (binary, args, options) => {
     captured = { binary, args, options };
-    return {};
+    return { stdio: [null, null, null, { end: filter => { captured.filter = filter; } }] };
   };
   const sandboxSpawn = createBubblewrapSandboxSpawn({ spawnProcess: fakeSpawn });
   sandboxSpawn("ffprobe", ["-v", "error", "/tmp/job-123/source.bin"], {
