@@ -62,7 +62,7 @@ export async function verifyCreatorLibraryXfsProjectQuota({
   }
 
   const projectText = String(project.stdout || "");
-  const assigned = projectText.match(/(?:^|\n)\s*projid:\s*(\d+)\s*(?:\n|$)/i);
+  const assigned = projectText.match(/(?:^|\n)\s*projid\s*:?\s*(\d+)\s*(?:\n|$)/i);
   if (!assigned || Number(assigned[1]) !== projectId) fail("workspace directory is not assigned to the configured XFS project ID.");
 
   const reportText = String(report.stdout || "");
