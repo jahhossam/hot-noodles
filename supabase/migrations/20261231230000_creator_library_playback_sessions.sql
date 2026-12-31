@@ -59,7 +59,8 @@ BEGIN
     JOIN public.media_objects m ON m.id = a.video_media_id
     WHERE a.id = p_asset_id AND a.creator_id = p_creator_id
       AND m.owner_id = a.creator_id AND m.storage_provider = 'supabase'
-      AND m.storage_project_ref = p_project_ref AND m.bucket_name = 'creator-library-private'
+      AND m.storage_account_ref IS NULL AND m.storage_project_ref = p_project_ref
+      AND m.bucket_name = 'creator-library-private' AND m.storage_connection_id IS NULL
       AND m.object_key = a.creator_id::text || '/' || a.upload_session_id::text || '/video.mp4'
       AND m.mime_type = 'video/mp4' AND m.status = 'ready'
       AND (
@@ -144,5 +145,33 @@ GRANT EXECUTE ON FUNCTION private_media.authorize_creator_library_playback_sessi
   TO private_media_gateway;
 GRANT EXECUTE ON FUNCTION private_media.revoke_creator_library_playback_session(bytea,uuid,uuid,uuid,timestamptz)
   TO private_media_gateway;
+
+-- A suspension/cancellation permanently revokes the viewer's sessions.
+-- Reinstatement never resurrects an old browser cookie.
+CREATE OR REPLACE FUNCTION private_media.revoke_creator_library_sessions_on_membership_change()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF NEW.state <> 'active'
+     OR NEW.starts_at > statement_timestamp()
+     OR (NEW.ends_at IS NOT NULL AND NEW.ends_at <= statement_timestamp()) THEN
+    UPDATE private_media.creator_library_playback_sessions
+    SET state = 'revoked', revoked_at = statement_timestamp()
+    WHERE creator_id = NEW.creator_id AND viewer_id = NEW.member_id AND state = 'active';
+  END IF;
+  RETURN NEW;
+END
+$function$;
+REVOKE ALL ON FUNCTION private_media.revoke_creator_library_sessions_on_membership_change()
+  FROM PUBLIC, anon, authenticated, service_role, private_media_gateway;
+DROP TRIGGER IF EXISTS creator_library_membership_revoke_playback_sessions
+  ON private_media.creator_library_memberships;
+CREATE TRIGGER creator_library_membership_revoke_playback_sessions
+  AFTER UPDATE OF state, starts_at, ends_at ON private_media.creator_library_memberships
+  FOR EACH ROW EXECUTE FUNCTION private_media.revoke_creator_library_sessions_on_membership_change();
+
 COMMENT ON TABLE private_media.creator_library_playback_sessions IS
   'Durable viewer-bound native video sessions. Only hashes of HttpOnly cookie secrets are stored; every media request rechecks membership and asset publication.';
