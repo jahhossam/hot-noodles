@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 const MAX_SOURCE_BYTES = 300 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 220 * 1024 * 1024;
@@ -115,11 +115,13 @@ export function createCreatorLibraryVideoProcessor({
   commandTimeoutMs = 5 * 60 * 1000,
   run = runCommand,
   spawnProcess = spawn,
+  workspaceRoot,
 }) {
   if (typeof downloadSource !== "function" ||
       typeof scanSource !== "function" ||
       typeof run !== "function" ||
       typeof spawnProcess !== "function" ||
+      typeof workspaceRoot !== "string" || !isAbsolute(workspaceRoot) ||
       !Number.isSafeInteger(maxSourceBytes) || maxSourceBytes < 1 || maxSourceBytes > MAX_SOURCE_BYTES ||
       !Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > MAX_OUTPUT_BYTES ||
       !Number.isSafeInteger(maxPosterBytes) || maxPosterBytes < 1 || maxPosterBytes > MAX_POSTER_BYTES ||
@@ -129,7 +131,7 @@ export function createCreatorLibraryVideoProcessor({
   }
 
   async function process({ input, signal, ensureLease, jobId, leaseToken }) {
-    const directory = await mkdtemp(join(tmpdir(), "creator-library-worker-"));
+    const directory = await mkdtemp(join(workspaceRoot, "creator-library-worker-"));
     let keepDirectory = false;
     try {
       const sourcePath = join(directory, "source.bin");
