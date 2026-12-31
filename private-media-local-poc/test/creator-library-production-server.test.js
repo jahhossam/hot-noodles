@@ -13,6 +13,7 @@ function env(overrides = {}) {
     CREATOR_LIBRARY_HOST: "127.0.0.1",
     CREATOR_LIBRARY_PORT: "0",
     SUPABASE_URL: "https://project.supabase.co",
+    SUPABASE_PROJECT_REF: "project",
     SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_key",
     SUPABASE_CREATOR_LIBRARY_STORAGE_WORKER_SUBJECT: subject,
     SUPABASE_LEGACY_JWT_SECRET: secret,
@@ -247,6 +248,106 @@ test("catalogue denies viewers without an active creator membership", async () =
     assert.equal((await response.json()).error, "An active Creator Library membership is required.");
     assert.ok(calls.some(call => call.sql.includes("FROM private_media.creator_library_memberships")));
     assert.equal(calls.some(call => call.sql.includes("FROM private_media.creator_library_assets")), false);
+  } finally {
+    await app.close();
+  }
+});
+
+
+test("playback endpoint proxies authenticated byte-range video without exposing Storage credentials", async () => {
+  const viewerId = subject;
+  const uploadSessionId = "44444444-4444-4444-8444-444444444444";
+  const assetId = "55555555-5555-4555-8555-555555555555";
+  const objectKey = creatorId + "/" + uploadSessionId + "/video.mp4";
+  const calls = [];
+  const pool = {
+    async connect() {
+      return {
+        async query(sql, values = []) {
+          calls.push({ sql, values });
+          if (sql.includes("get_creator_library_playback_target")) {
+            return { rows: [{
+              asset_id: assetId, creator_id: creatorId, upload_session_id: uploadSessionId,
+              object_key: objectKey, mime_type: "video/mp4", size_bytes: "4",
+            }] };
+          }
+          return { rows: [], rowCount: 1 };
+        },
+        release() {},
+      };
+    },
+    async query(sql) {
+      if (sql.includes("pg_has_role")) return { rows: [{
+        is_gateway_member: true, rolsuper: false, rolinherit: false, rolbypassrls: false,
+      }] };
+      return { rows: [] };
+    },
+  };
+  let storageRequest;
+  const app = createCreatorLibraryProductionServer({
+    env: env(),
+    pool,
+    fetchImpl: async (url, options = {}) => {
+      if (String(url).includes("/auth/v1/user")) {
+        return new Response(JSON.stringify({ id: viewerId }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
+      storageRequest = { url: String(url), options };
+      return new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 206,
+        headers: {
+          "Content-Type": "video/mp4",
+          "Content-Length": "4",
+          "Content-Range": "bytes 0-3/100",
+          "Accept-Ranges": "bytes",
+        },
+      });
+    },
+  });
+  try {
+    const address = await app.listen();
+    const response = await fetch("http://127.0.0.1:" + address.port +
+      "/api/creators/" + creatorId + "/library/assets/" + assetId + "/playback", {
+      headers: { Authorization: "Bearer valid-test-access-token", Range: "bytes=0-3" },
+    });
+    assert.equal(response.status, 206);
+    assert.equal(response.headers.get("content-type"), "video/mp4");
+    assert.equal(response.headers.get("content-range"), "bytes 0-3/100");
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [1, 2, 3, 4]);
+    assert.equal(storageRequest.options.headers.Range, "bytes=0-3");
+    assert.equal(storageRequest.url, "https://project.supabase.co/storage/v1/object/authenticated/creator-library-private/" + objectKey);
+    const jwt = storageRequest.options.headers.Authorization.slice("Bearer ".length);
+    const payload = JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString("utf8"));
+    assert.equal(payload.role, "private_media_creator_library_delivery_worker");
+    assert.equal(payload.sub, viewerId);
+    assert.equal(payload.viewer_id, viewerId);
+    assert.equal(payload.creator_library_asset_id, assetId);
+    assert.equal(payload.storage_object_key, objectKey);
+    assert.equal(payload.exp - payload.iat, 30);
+    assert.ok(calls.some(call => call.sql.includes("get_creator_library_playback_target")));
+  } finally {
+    await app.close();
+  }
+});
+
+test("playback endpoint rejects malformed ranges before querying video storage", async () => {
+  const app = createCreatorLibraryProductionServer({
+    env: env(),
+    pool: fakePool(),
+    fetchImpl: async url => new Response(JSON.stringify({ id: subject }), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    }),
+  });
+  try {
+    const address = await app.listen();
+    const response = await fetch("http://127.0.0.1:" + address.port +
+      "/api/creators/" + creatorId + "/library/assets/55555555-5555-4555-8555-555555555555/playback", {
+      headers: { Authorization: "Bearer valid-test-access-token", Range: "bytes=0-1,4-5" },
+    });
+    assert.equal(response.status, 416);
+    assert.equal((await response.json()).error, "A single valid byte range is required.");
   } finally {
     await app.close();
   }
