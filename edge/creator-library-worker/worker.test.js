@@ -412,7 +412,7 @@ test("private playback streams authorized MP4 with byte-range headers and an exa
   assert.equal(claims.storage_object_key, creatorId + "/" + playbackUploadId + "/video.mp4");
   assert.equal(claims.storage_bucket, "creator-library-private");
   assert.equal(claims.storage_operation, "select");
-  assert.ok(calls.some(call => call.sql.includes("INSERT INTO private_media.creator_library_access_audit") && call.values[5] === "allow"));
+  assert.ok(calls.some(call => call.sql.includes("INSERT INTO private_media.creator_library_access_audit") && call.values[4] === "allow"));
 });
 
 test("private playback denies an expired session without contacting Storage", async () => {
