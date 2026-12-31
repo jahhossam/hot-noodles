@@ -33,6 +33,7 @@ test("probes, transcodes, verifies and generates a private Creator Library MP4 a
   try {
     const processor = createCreatorLibraryVideoProcessor({
       downloadSource: async ({ destinationPath }) => copyFile(source.sourcePath, destinationPath),
+      scanSource: async () => ({ clean: true }),
     });
     work = await processor.process({
       input: {
@@ -63,6 +64,7 @@ test("rejects an invalid processing profile before producing any final outputs",
   try {
     const processor = createCreatorLibraryVideoProcessor({
       downloadSource: async ({ destinationPath }) => copyFile(source.sourcePath, destinationPath),
+      scanSource: async () => ({ clean: true }),
       maxDurationSeconds: 1,
     });
     await assert.rejects(processor.process({
