@@ -33,9 +33,12 @@ export function createDockerSandboxSpawn({
     if (typeof cwd !== "string" || !isAbsolute(cwd) || !Array.isArray(args)) {
       throw new TypeError("A per-job absolute working directory is required for sandboxed media tools.");
     }
-    const sourcePath = join(cwd, "source.bin");\n    if (!statSync(sourcePath).isFile()) throw new TypeError("Verified source file is missing from the job directory.");\n    const mapPath = value => {
+    const sourcePath = join(cwd, "source.bin");
+    if (!statSync(sourcePath).isFile()) throw new TypeError("Verified source file is missing from the job directory.");
+    const mapPath = value => {
       if (typeof value !== "string" || !isAbsolute(value)) return value;
-      if (value === sourcePath) return "/work/source.bin";\n      const rel = relative(cwd, value);
+      if (value === sourcePath) return "/work/source.bin";
+      const rel = relative(cwd, value);
       if (rel === "" || (!rel.startsWith(".." + sep) && rel !== ".." && !isAbsolute(rel))) {
         return rel === "" ? "/work" : "/work/" + rel.split(sep).join("/");
       }
@@ -58,7 +61,8 @@ export function createDockerSandboxSpawn({
       "--security-opt=no-new-privileges",
       "--user", uid + ":" + gid,
       "--tmpfs", "/tmp:rw,noexec,nosuid,size=32m",
-      "--mount", "type=bind,src=" + cwd + ",dst=/work,rw",\n      "--mount", "type=bind,src=" + sourcePath + ",dst=/work/source.bin,readonly",
+      "--mount", "type=bind,src=" + cwd + ",dst=/work,rw",
+      "--mount", "type=bind,src=" + sourcePath + ",dst=/work/source.bin,readonly",
       "--mount", "type=bind,src=" + clamAvDatabasePath + ",dst=/var/lib/clamav,readonly",
       "--workdir", "/work",
       "--env", "PATH=/usr/bin:/bin",
