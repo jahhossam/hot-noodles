@@ -8,7 +8,6 @@ const ids = {
   assetId: "33333333-3333-4333-8333-333333333333",
   uploadSessionId: "44444444-4444-4444-8444-444444444444",
 };
-const subject = "55555555-5555-4555-8555-555555555555";
 const secret = "test-only-delivery-signing-secret-at-least-32";
 const request = {
   ...ids,
@@ -22,7 +21,6 @@ function decodePayload(token) {
 test("delivery token is short-lived and bound to one viewer, asset and final video key", async () => {
   const issue = createCreatorLibraryDeliveryTokenIssuer({
     legacyJwtSecret: secret,
-    subject,
     storageProjectRef: "abcde-project",
     now: () => 1_800_000_000,
   });
@@ -32,7 +30,7 @@ test("delivery token is short-lived and bound to one viewer, asset and final vid
   assert.ok(signature);
   assert.deepEqual(decodePayload(token), {
     role: "private_media_creator_library_delivery_worker",
-    sub: subject,
+    sub: ids.viewerId,
     iat: 1_800_000_000,
     exp: 1_800_000_030,
     jti: decodePayload(token).jti,
@@ -48,7 +46,7 @@ test("delivery token is short-lived and bound to one viewer, asset and final vid
 
 test("delivery token rejects another object, invalid identity and long expiry", async () => {
   const issue = createCreatorLibraryDeliveryTokenIssuer({
-    legacyJwtSecret: secret, subject, storageProjectRef: "abcde-project",
+    legacyJwtSecret: secret, storageProjectRef: "abcde-project",
   });
   await assert.rejects(issue({ ...request, objectKey: "other/video.mp4" }), {
     code: "creator_library_delivery_token_scope_denied",
@@ -63,9 +61,6 @@ test("delivery token rejects another object, invalid identity and long expiry", 
 
 test("delivery issuer requires a dedicated subject and project reference", () => {
   assert.throws(() => createCreatorLibraryDeliveryTokenIssuer({
-    legacyJwtSecret: secret, subject: "bad", storageProjectRef: "abcde-project",
-  }));
-  assert.throws(() => createCreatorLibraryDeliveryTokenIssuer({
-    legacyJwtSecret: secret, subject, storageProjectRef: "bad",
+    legacyJwtSecret: secret, storageProjectRef: "bad",
   }));
 });
