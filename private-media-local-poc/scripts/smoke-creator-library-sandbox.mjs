@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,8 +15,10 @@ try {
     "raise SystemExit(1)",
   ].join("\n");
   const child = sandboxSpawn("python3", ["-c", source], { cwd: directory });
-  let stderr = "";\n  const exitCode = await new Promise((resolve, reject) => {
-    child.stderr.on("data", chunk => { stderr += chunk.toString("utf8"); });\n    const timer = setTimeout(() => {
+  let stderr = "";
+  const exitCode = await new Promise((resolve, reject) => {
+    child.stderr.on("data", chunk => { stderr += chunk.toString("utf8"); });
+    const timer = setTimeout(() => {
       child.kill("SIGKILL");
       reject(new Error("Sandbox smoke test timed out."));
     }, 15_000);
