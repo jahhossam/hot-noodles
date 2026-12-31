@@ -61,7 +61,7 @@ export function createDockerSandboxSpawn({
       "--security-opt=no-new-privileges",
       "--user", uid + ":" + gid,
       "--tmpfs", "/tmp:rw,noexec,nosuid,size=32m",
-      "--mount", "type=bind,src=" + cwd + ",dst=/work,rw",
+      "--mount", "type=bind,src=" + cwd + ",dst=/work",
       "--mount", "type=bind,src=" + sourcePath + ",dst=/work/source.bin,readonly",
       "--mount", "type=bind,src=" + clamAvDatabasePath + ",dst=/var/lib/clamav,readonly",
       "--workdir", "/work",
