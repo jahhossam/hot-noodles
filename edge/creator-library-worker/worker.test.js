@@ -255,6 +255,6 @@ test("catalogue returns a cursor that can be used for the next page", async () =
   const cursor = (await first.json()).nextCursor;
   const second = await worker.fetch(catalogueUrl(creatorId, "?limit=1&cursor=" + encodeURIComponent(cursor)), hyperdrive);
   assert.equal(second.status, 200);
-  assert.equal(calls[2].values[2], "2026-12-30T10:00:00.000Z");
-  assert.equal(calls[2].values[3], "323e4567-e89b-42d3-a456-426614174000");
+  assert.equal(calls[3].values[2], "2026-12-30T10:00:00.000Z");
+  assert.equal(calls[3].values[3], "323e4567-e89b-42d3-a456-426614174000");
 });
