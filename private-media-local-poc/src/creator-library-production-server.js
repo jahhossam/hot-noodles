@@ -322,7 +322,7 @@ export function createCreatorLibraryProductionServer({
         return;
       }
 
-      const catalogueMatch = /^\\/api\\/creators\\/([^/]+)\\/library\\/catalogue$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
+      const catalogueMatch = /^\/api\/creators\/([^/]+)\/library\/catalogue$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
       if (catalogueMatch && request.method === "GET") {
         const token = readSupabaseBearerToken(request);
         if (!token) {
