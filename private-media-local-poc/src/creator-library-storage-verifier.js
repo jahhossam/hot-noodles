@@ -68,7 +68,7 @@ export function createCreatorLibraryStorageVerifier({
           objectKey !== creatorId + "/" + uploadSessionId + "/source" ||
           !["video/mp4", "video/quicktime", "video/webm"].includes(expectedContentType) ||
           !Number.isSafeInteger(expectedSizeBytes) || expectedSizeBytes < 1 ||
-          expectedSizeBytes > 2_000_000_000 ||
+          expectedSizeBytes > 300 * 1024 * 1024 ||
           (expectedSha256 !== null && !SHA256.test(expectedSha256 || ""))) {
         throw scopedError(400, "creator_library_storage_verification_scope_invalid", "Storage verification request is outside its upload session.");
       }
