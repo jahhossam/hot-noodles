@@ -104,6 +104,7 @@ function validateProbe(probe, { output = false } = {}) {
 
 export function createCreatorLibraryVideoProcessor({
   downloadSource,
+  scanSource,
   ffmpegPath = "ffmpeg",
   ffprobePath = "ffprobe",
   maxSourceBytes = MAX_SOURCE_BYTES,
@@ -114,6 +115,7 @@ export function createCreatorLibraryVideoProcessor({
   run = runCommand,
 }) {
   if (typeof downloadSource !== "function" ||
+      typeof scanSource !== "function" ||
       typeof run !== "function" ||
       !Number.isSafeInteger(maxSourceBytes) || maxSourceBytes < 1 || maxSourceBytes > MAX_SOURCE_BYTES ||
       !Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > MAX_OUTPUT_BYTES ||
@@ -140,6 +142,9 @@ export function createCreatorLibraryVideoProcessor({
       }
       const sourceFacts = await facts(sourcePath, maxSourceBytes);
       if (sourceFacts.sha256 !== input.expectedSha256) throw processorError("processing_source_checksum_mismatch");
+
+      await scanSource({ filePath: sourcePath, signal });
+      ensureLease?.();
 
       const probeText = await run(ffprobePath, [
         "-v", "error", "-show_entries",
