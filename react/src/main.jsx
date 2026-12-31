@@ -10,6 +10,7 @@ import './profiles.css'
 import './surfaces.css'
 import './theme.css'
 import './view-once.css'
+import './creator-library.css'
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
