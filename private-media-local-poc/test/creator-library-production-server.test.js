@@ -210,3 +210,44 @@ test("membership changes require the authenticated creator and write an audited 
     await app.close();
   }
 });
+
+test("catalogue denies viewers without an active creator membership", async () => {
+  const calls = [];
+  const pool = {
+    async connect() {
+      return {
+        async query(sql, values = []) {
+          calls.push({ sql, values });
+          return { rows: [], rowCount: 0 };
+        },
+        release() {},
+      };
+    },
+    async query(sql) {
+      if (sql.includes("pg_has_role")) return { rows: [{
+        is_gateway_member: true, rolsuper: false, rolinherit: false, rolbypassrls: false,
+      }] };
+      return { rows: [] };
+    },
+  };
+  const app = createCreatorLibraryProductionServer({
+    env: env(),
+    pool,
+    fetchImpl: async () => new Response(JSON.stringify({ id: subject }), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    }),
+  });
+  try {
+    const address = await app.listen();
+    const response = await fetch("http://127.0.0.1:" + address.port +
+      "/api/creators/" + creatorId + "/library/catalogue", {
+      headers: { Authorization: "Bearer valid-test-access-token" },
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error, "An active Creator Library membership is required.");
+    assert.ok(calls.some(call => call.sql.includes("FROM private_media.creator_library_memberships")));
+    assert.equal(calls.some(call => call.sql.includes("FROM private_media.creator_library_assets")), false);
+  } finally {
+    await app.close();
+  }
+});
