@@ -212,7 +212,7 @@ export function createCreatorLibraryProductionServer({
     }
 
     try {
-      const membershipChangeMatch = /^\\/api\\/creators\\/([^/]+)\\/members\\/([^/]+)\\/membership$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
+      const membershipChangeMatch = /^\/api\/creators\/([^/]+)\/members\/([^/]+)\/membership$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
       if (membershipChangeMatch && request.method === "PATCH") {
         const token = readSupabaseBearerToken(request);
         if (!token) {
