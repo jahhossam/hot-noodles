@@ -96,6 +96,7 @@ export function createCreatorLibraryProcessingWorker({
 
       work = await processor.process({
         input, signal: controller.signal, ensureLease,
+        jobId: job.id, leaseToken: job.leaseToken,
       });
       ensureLease();
       if (!work || !work.video || !Number.isFinite(work.durationSeconds) ||
