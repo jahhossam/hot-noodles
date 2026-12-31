@@ -1,0 +1,81 @@
+name: Preview approved Hot-noodles database migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Branch containing the approved migration files
+        required: true
+        default: feature/creator-library-progressive-playback
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: uqtrujlkxkvercdcdwml
+    steps:
+      - name: Check out approved source branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+
+      - name: Check required credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${SUPABASE_ACCESS_TOKEN}" || { echo "::error::Missing SUPABASE_ACCESS_TOKEN repository secret."; exit 1; }
+          test -n "${SUPABASE_DB_PASSWORD}" || { echo "::error::Missing SUPABASE_DB_PASSWORD repository secret."; exit 1; }
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 2.84.2
+
+      - name: Prepare only the approved migration set
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/hot-noodles-approved/supabase/migrations
+          cp supabase/config.toml /tmp/hot-noodles-approved/supabase/config.toml
+          files=(
+            20261223211148_private_media_gateway_access.sql
+            20261224000215_view_once_state_machine.sql
+            20261224005218_view_once_upload_sessions.sql
+            20261224120000_view_once_processing_queue.sql
+            20261224143000_view_once_processed_state.sql
+            20261224170000_view_once_tus_upload_rls.sql
+            20261225120000_view_once_upload_cleanup_queue.sql
+            20261225130000_view_once_upload_cleanup_storage.sql
+            20261225140000_view_once_publication_approval_gate.sql
+            20261225150000_view_once_moderator_review_functions.sql
+            20261225160000_view_once_technical_validation.sql
+            20261225170000_view_once_moderation_decision_guard.sql
+            20261225180000_view_once_moderator_provisioning_audit.sql
+            20261225190000_view_once_storage_worker.sql
+            20261225200000_creator_library_durable_access_state.sql
+            20261225210000_creator_library_reports.sql
+            20261226200000_creator_library_video_pipeline.sql
+            20261226205000_creator_library_storage_worker.sql
+            20261226210000_creator_library_tus_storage_rls.sql
+            20261226220000_creator_library_upload_cleanup.sql
+            20261226240000_creator_library_processing_storage.sql
+            20261226250000_creator_library_media_registry_registration.sql
+            20261231200000_creator_library_memberships.sql
+            20261231210000_creator_library_delivery_storage.sql
+            20261231220000_creator_library_playback_target.sql
+            20261231230000_creator_library_playback_sessions.sql
+          )
+          for file in "${files[@]}"; do
+            test -s "supabase/migrations/$file" || { echo "::error::Missing approved migration: $file"; exit 1; }
+            cp "supabase/migrations/$file" /tmp/hot-noodles-approved/supabase/migrations/
+          done
+          echo "Prepared ${#files[@]} approved migrations. Unrelated profile migrations are excluded."
+
+      - name: Preview database changes without applying them
+        run: supabase db push --workdir /tmp/hot-noodles-approved --remote="$PROJECT_REF" --include-all --dry-run
