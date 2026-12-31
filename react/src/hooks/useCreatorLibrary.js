@@ -25,6 +25,19 @@ export function useCreatorLibraryAccessAudit(creatorId, options = {}) {
   })
 }
 
+
+export function useCreatorLibraryUploadStatus(uploadId) {
+  return useQuery({
+    queryKey: ['creator-library', 'uploads', uploadId],
+    queryFn: ({ signal }) => creatorLibraryApi.uploadStatus(uploadId, { signal }),
+    enabled: isCreatorLibraryEnabled && Boolean(uploadId),
+    refetchInterval: query => {
+      const state = query.state.data?.upload?.state
+      return ['created', 'uploading', 'uploaded', 'processing'].includes(state) ? 3000 : false
+    },
+  })
+}
+
 export function useCreatorLibraryUpload(creatorId) {
   const queryClient = useQueryClient()
   return useMutation({
