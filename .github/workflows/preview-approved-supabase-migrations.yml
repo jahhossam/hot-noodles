@@ -18,7 +18,6 @@ jobs:
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-      PROJECT_REF: uqtrujlkxkvercdcdwml
     steps:
       - name: Check out approved source branch
         uses: actions/checkout@v4
@@ -78,4 +77,4 @@ jobs:
           echo "Prepared ${#files[@]} approved migrations. Unrelated profile migrations are excluded."
 
       - name: Preview database changes without applying them
-        run: supabase db push --workdir /tmp/hot-noodles-approved --remote="$PROJECT_REF" --include-all --dry-run
+        run: supabase db push --workdir /tmp/hot-noodles-approved --linked --include-all --dry-run
