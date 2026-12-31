@@ -172,7 +172,7 @@ export function createCreatorLibraryProcessingWorker({
     } finally {
       clearInterval(heartbeatTimer);
       if (heartbeatInFlight) await heartbeatInFlight.catch(() => {});
-      if (typeof work?.cleanup === "function") await work.cleanup().catch(() => {});
+      if (typeof work?.cleanup === "function") await Promise.resolve().then(() => work.cleanup()).catch(() => {});
     }
   }
 
