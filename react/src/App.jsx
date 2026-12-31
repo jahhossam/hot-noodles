@@ -17,7 +17,8 @@ import SettingsPage from './pages/SettingsPage'
 import ViewOnceRail from './components/ViewOnceRail'
 import ViewOnceViewer from './components/ViewOnceViewer'
 import ViewOnceManager from './components/ViewOnceManager'
-import ModerationPage from './pages/ModerationPage'\nimport CreatorLibraryPage from './pages/CreatorLibraryPage'
+import ModerationPage from './pages/ModerationPage'
+import CreatorLibraryPage from './pages/CreatorLibraryPage'
 
 export default function App() {
   const { user, profile, authReady, recoveryMode, clearRecoveryMode, signOut } = useAuth()
@@ -31,7 +32,9 @@ export default function App() {
   const profileOriginPath = profileRouteId ? location.state?.from || '/feed' : null
   const originView = profileOriginPath ? profileOriginPath.split('/').filter(Boolean)[0] : routeView
   const isSettingsRoute = routeView === 'settings'
-  const isModerationRoute = routeView === 'moderation'\n  const isLibraryRoute = routeView === 'library'\n  const libraryCreatorId = isLibraryRoute ? routeParts[1] || user?.id : null
+  const isModerationRoute = routeView === 'moderation'
+  const isLibraryRoute = routeView === 'library'
+  const libraryCreatorId = isLibraryRoute ? routeParts[1] || user?.id : null
   const view = VIEWS.some(item => item.id === originView) ? originView : 'feed'
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
