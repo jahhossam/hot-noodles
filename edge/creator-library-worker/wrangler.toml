@@ -6,3 +6,8 @@ compatibility_flags = ["nodejs_compat"]
 [[hyperdrive]]
 binding = "HYPERDRIVE"
 id = "0bbcf5d2f5b94d82a93337bab08a8a8a"
+
+[vars]
+SUPABASE_URL = "https://uqtrujlkxkvercdcdwml.supabase.co"
+SUPABASE_PROJECT_REF = "uqtrujlkxkvercdcdwml"
+SUPABASE_PUBLISHABLE_KEY = "sb_publishable_zFudsz75d8XMHo1wmX_nGA_pMhwKhFT"
