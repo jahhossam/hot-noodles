@@ -365,7 +365,7 @@ export function createCreatorLibraryProductionServer({
           }
           try {
             const decoded = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-            if (!decoded || typeof decoded.createdAt !== "string' || !uuid.test(decoded.id) ||
+            if (!decoded || typeof decoded.createdAt !== "string" || !uuid.test(decoded.id) ||
                 !Number.isFinite(new Date(decoded.createdAt).getTime())) throw new Error("Invalid cursor");
             beforeCreatedAt = new Date(decoded.createdAt).toISOString();
             beforeId = decoded.id;
