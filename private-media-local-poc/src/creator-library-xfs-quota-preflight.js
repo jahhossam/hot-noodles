@@ -52,7 +52,7 @@ export async function verifyCreatorLibraryXfsProjectQuota({
 
   const [state, project, report] = await Promise.all([
     run("xfs_quota", ["-x", "-c", "state -p", mount.mountPoint]),
-    run("xfs_io", ["-c", "stat", workspaceRoot]),
+    run("xfs_io", ["-c", "lsproj", workspaceRoot]),
     run("xfs_quota", ["-x", "-c", "report -p -n -b", mount.mountPoint]),
   ]).catch(() => fail("XFS quota utilities could not verify project enforcement and assignment."));
 
