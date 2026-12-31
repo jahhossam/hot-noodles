@@ -59,7 +59,7 @@ test("role-switch failure fails closed", async () => {
 });
 test("application routes remain closed until implemented", async () => {
   const worker = createCreatorLibraryWorker();
-  const response = await worker.fetch(request("/api/creators/example/library/catalogue"), {});
+  const response = await worker.fetch(request("/api/creators/example/library/uploads"), {});
   assert.equal(response.status, 501);
   assert.match((await response.json()).error, /not implemented/);
 });
@@ -127,4 +127,134 @@ test("membership lookup fails closed when Hyperdrive is missing", async () => {
   const worker = createCreatorLibraryWorker({ verifyAccessToken: async () => memberId });
   const response = await worker.fetch(authRequest(creatorId), {});
   assert.equal(response.status, 503);
+});
+
+
+const catalogueUrl = (creator, query = "") => new Request(
+  "https://worker.test/api/creators/" + creator + "/library/catalogue" + query,
+  { headers: { Authorization: "Bearer " + "b".repeat(32) } },
+);
+const assetRow = (id = "323e4567-e89b-42d3-a456-426614174000") => ({
+  id, creator_id: creatorId, title: "Test video", description: "Description",
+  duration_seconds: 42, poster_media_id: null, lifecycle: "published",
+  moderation_status: "approved", downloads_enabled: false,
+  created_at: new Date("2026-12-30T10:00:00.000Z"), published_at: new Date("2026-12-30T11:00:00.000Z"),
+});
+
+test("catalogue rejects missing authentication", async () => {
+  const response = await createCreatorLibraryWorker().fetch(
+    new Request("https://worker.test/api/creators/" + creatorId + "/library/catalogue"), hyperdrive,
+  );
+  assert.equal(response.status, 401);
+});
+
+test("catalogue validates limit and cursor before opening database", async () => {
+  let connected = false;
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => creatorId,
+    createClient: () => ({ connect: async () => { connected = true; }, query: async () => ({ rows: [] }), end: async () => {} }),
+  });
+  const badLimit = await worker.fetch(catalogueUrl(creatorId, "?limit=51"), hyperdrive);
+  assert.equal(badLimit.status, 400);
+  const badCursor = await worker.fetch(catalogueUrl(creatorId, "?cursor=not-valid!"), hyperdrive);
+  assert.equal(badCursor.status, 400);
+  assert.equal(connected, false);
+});
+
+test("creator catalogue returns creator assets with bounded pagination", async () => {
+  const calls = [];
+  const rows = [assetRow(), assetRow("423e4567-e89b-42d3-a456-426614174000")];
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => creatorId,
+    createClient: () => ({
+      connect: async () => {},
+      query: async (sql, values) => {
+        calls.push({ sql, values });
+        return sql.startsWith("SELECT") ? { rows } : { rows: [] };
+      },
+      end: async () => {},
+    }),
+  });
+  const response = await worker.fetch(catalogueUrl(creatorId, "?limit=1"), hyperdrive);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.creator, true);
+  assert.equal(body.assets.length, 1);
+  assert.equal(body.assets[0].title, "Test video");
+  assert.equal(body.hasMore, true);
+  assert.ok(body.nextCursor);
+  assert.deepEqual(calls[1].values, [creatorId, true, null, null, 2]);
+  assert.match(calls[1].sql, /lifecycle <> 'removed'/);
+});
+
+test("member catalogue requires active membership and exposes approved published assets only", async () => {
+  const calls = [];
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => memberId,
+    createClient: () => ({
+      connect: async () => {},
+      query: async (sql, values) => {
+        calls.push({ sql, values });
+        if (sql.includes("creator_library_memberships")) return { rows: [{
+          state: "active", starts_at: new Date(Date.now() - 60_000), ends_at: null,
+        }] };
+        if (sql.includes("creator_library_assets")) return { rows: [assetRow()] };
+        return { rows: [] };
+      },
+      end: async () => {},
+    }),
+  });
+  const response = await worker.fetch(catalogueUrl(creatorId), hyperdrive);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.creator, false);
+  assert.equal(body.assets.length, 1);
+  const catalogueCall = calls.find(call => call.sql.includes("creator_library_assets"));
+  assert.deepEqual(catalogueCall.values, [creatorId, false, null, null, 26]);
+  assert.match(catalogueCall.sql, /lifecycle = 'published' AND moderation_status = 'approved'/);
+});
+
+test("member catalogue denies missing or expired membership", async () => {
+  for (const membership of [
+    null,
+    { state: "active", starts_at: new Date(Date.now() - 120_000), ends_at: new Date(Date.now() - 60_000) },
+  ]) {
+    let catalogueQueried = false;
+    const worker = createCreatorLibraryWorker({
+      verifyAccessToken: async () => memberId,
+      createClient: () => ({
+        connect: async () => {},
+        query: async sql => {
+          if (sql.includes("creator_library_memberships")) return { rows: membership ? [membership] : [] };
+          if (sql.includes("creator_library_assets")) catalogueQueried = true;
+          return { rows: [] };
+        },
+        end: async () => {},
+      }),
+    });
+    const response = await worker.fetch(catalogueUrl(creatorId), hyperdrive);
+    assert.equal(response.status, 403);
+    assert.equal(catalogueQueried, false);
+  }
+});
+
+test("catalogue returns a cursor that can be used for the next page", async () => {
+  const calls = [];
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => creatorId,
+    createClient: () => ({
+      connect: async () => {},
+      query: async (sql, values) => {
+        calls.push({ sql, values });
+        return sql.startsWith("SELECT") ? { rows: [assetRow(), assetRow("423e4567-e89b-42d3-a456-426614174000")] } : { rows: [] };
+      },
+      end: async () => {},
+    }),
+  });
+  const first = await worker.fetch(catalogueUrl(creatorId, "?limit=1"), hyperdrive);
+  const cursor = (await first.json()).nextCursor;
+  const second = await worker.fetch(catalogueUrl(creatorId, "?limit=1&cursor=" + encodeURIComponent(cursor)), hyperdrive);
+  assert.equal(second.status, 200);
+  assert.equal(calls[2].values[2], "2026-12-30T10:00:00.000Z");
+  assert.equal(calls[2].values[3], "323e4567-e89b-42d3-a456-426614174000");
 });
