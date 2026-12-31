@@ -114,6 +114,18 @@ BEGIN
   SET state = 'expired', expired_at = p_now
   WHERE s.token_hash = p_token_hash AND s.state = 'active'
     AND (s.idle_expires_at <= p_now OR s.absolute_expires_at <= p_now);
+
+  -- Expiry or deletion of a membership permanently invalidates its old cookie.
+  UPDATE private_media.creator_library_playback_sessions s
+  SET state = 'revoked', revoked_at = p_now
+  WHERE s.token_hash = p_token_hash AND s.state = 'active'
+    AND s.viewer_id <> s.creator_id
+    AND NOT EXISTS (
+      SELECT 1 FROM private_media.creator_library_memberships mm
+      WHERE mm.creator_id = s.creator_id AND mm.member_id = s.viewer_id
+        AND mm.state = 'active' AND mm.starts_at <= p_now
+        AND (mm.ends_at IS NULL OR mm.ends_at > p_now)
+    );
 END
 $function$;
 
@@ -154,14 +166,29 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $function$
+DECLARE
+  target_creator_id uuid;
+  target_member_id uuid;
+  should_revoke boolean;
 BEGIN
-  IF NEW.state <> 'active'
-     OR NEW.starts_at > statement_timestamp()
-     OR (NEW.ends_at IS NOT NULL AND NEW.ends_at <= statement_timestamp()) THEN
+  IF TG_OP = 'DELETE' THEN
+    target_creator_id := OLD.creator_id;
+    target_member_id := OLD.member_id;
+    should_revoke := true;
+  ELSE
+    target_creator_id := NEW.creator_id;
+    target_member_id := NEW.member_id;
+    should_revoke := NEW.state <> 'active'
+      OR NEW.starts_at > statement_timestamp()
+      OR (NEW.ends_at IS NOT NULL AND NEW.ends_at <= statement_timestamp());
+  END IF;
+
+  IF should_revoke THEN
     UPDATE private_media.creator_library_playback_sessions
     SET state = 'revoked', revoked_at = statement_timestamp()
-    WHERE creator_id = NEW.creator_id AND viewer_id = NEW.member_id AND state = 'active';
+    WHERE creator_id = target_creator_id AND viewer_id = target_member_id AND state = 'active';
   END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
 END
 $function$;
@@ -170,7 +197,7 @@ REVOKE ALL ON FUNCTION private_media.revoke_creator_library_sessions_on_membersh
 DROP TRIGGER IF EXISTS creator_library_membership_revoke_playback_sessions
   ON private_media.creator_library_memberships;
 CREATE TRIGGER creator_library_membership_revoke_playback_sessions
-  AFTER UPDATE OF state, starts_at, ends_at ON private_media.creator_library_memberships
+  AFTER UPDATE OR DELETE ON private_media.creator_library_memberships
   FOR EACH ROW EXECUTE FUNCTION private_media.revoke_creator_library_sessions_on_membership_change();
 
 
