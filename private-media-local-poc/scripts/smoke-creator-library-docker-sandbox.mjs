@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDockerSandboxSpawn } from "../src/creator-library-docker-sandbox.js";
@@ -9,9 +9,72 @@ const image = execFileSync("/usr/bin/docker", ["image", "inspect", "--format", "
   encoding: "utf8",
 }).trim();
 const directory = await mkdtemp(join(tmpdir(), "creator-library-docker-smoke-"));
+const sourcePath = join(directory, "source.bin");
+const outputPath = join(directory, "normalized.mp4");
+
+function runSandbox(sandboxSpawn, binary, args) {
+  return new Promise((resolve, reject) => {
+    const child = sandboxSpawn(binary, args, {
+      cwd: directory,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error("Docker media-tool smoke test timed out."));
+    }, 30_000);
+    child.stdout.on("data", chunk => {
+      if (stdout.length + chunk.length > 64 * 1024) {
+        child.kill("SIGKILL");
+        clearTimeout(timer);
+        reject(new Error("Docker media-tool smoke test exceeded its output limit."));
+      } else stdout += chunk.toString("utf8");
+    });
+    child.stderr.on("data", chunk => {
+      if (stderr.length < 16 * 1024) stderr += chunk.toString("utf8").slice(0, 16 * 1024 - stderr.length);
+    });
+    child.once("error", error => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once("close", code => {
+      clearTimeout(timer);
+      if (code === 0) resolve(stdout);
+      else reject(new Error(binary + " failed inside Docker (" + code + "): " + stderr));
+    });
+  });
+}
+
 try {
-  await writeFile(join(directory, "source.bin"), "synthetic sandbox fixture");
+  // Generate a tiny, synthetic MP4 outside the sandbox; all parsing/transcoding below
+  // must happen inside the same restricted Docker execution path used by the worker.
+  execFileSync("/usr/bin/ffmpeg", [
+    "-nostdin", "-hide_banner", "-loglevel", "error",
+    "-f", "lavfi", "-i", "color=c=black:s=320x240:d=1",
+    "-frames:v", "30", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+    "-movflags", "+faststart", "-f", "mp4", "-y", sourcePath,
+  ]);
   const sandboxSpawn = createDockerSandboxSpawn({ image });
+  const probedDuration = await runSandbox(sandboxSpawn, "ffprobe", [
+    "-v", "error", "-show_entries", "format=duration",
+    "-of", "default=noprint_wrappers=1:nokey=1", sourcePath,
+  ]);
+  if (!(Number(probedDuration.trim()) > 0)) {
+    throw new Error("FFprobe did not read the synthetic MP4 inside the sandbox.");
+  }
+
+  await runSandbox(sandboxSpawn, "ffmpeg", [
+    "-nostdin", "-hide_banner", "-loglevel", "error",
+    "-i", sourcePath, "-map", "0:v:0", "-an",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+    "-y", outputPath,
+  ]);
+  const output = await stat(outputPath);
+  if (!output.isFile() || output.size < 1) {
+    throw new Error("FFmpeg did not produce an output file in the writable per-job directory.");
+  }
+
   const python = [
     "import errno, os, socket",
     "if os.getuid() == 0:",
@@ -40,25 +103,8 @@ try {
     "else:",
     "    raise SystemExit('sandbox root filesystem unexpectedly allowed writes')",
   ].join("\n");
-  const child = sandboxSpawn("python3", ["-c", python], { cwd: directory });
-  let stderr = "";
-  const exitCode = await new Promise((resolve, reject) => {
-    child.stderr.on("data", chunk => { stderr += chunk.toString("utf8"); });
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error("Docker sandbox smoke test timed out."));
-    }, 15_000);
-    child.once("error", error => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.once("close", code => {
-      clearTimeout(timer);
-      resolve(code);
-    });
-  });
-  if (exitCode !== 0) throw new Error("Docker sandbox isolation smoke test failed (" + exitCode + "): " + stderr);
-  process.stdout.write("Docker media sandbox network, identity and read-only filesystem smoke tests passed.\n");
+  await runSandbox(sandboxSpawn, "python3", ["-c", python]);
+  process.stdout.write("Docker sandbox FFprobe/FFmpeg, network, non-root and read-only filesystem checks passed.\n");
 } finally {
   await rm(directory, { recursive: true, force: true });
 }
