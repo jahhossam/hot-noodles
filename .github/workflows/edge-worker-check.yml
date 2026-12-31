@@ -1,0 +1,28 @@
+name: Same-origin edge worker checks
+
+on:
+  pull_request:
+    paths:
+      - 'edge/**'
+      - '.github/workflows/edge-worker-check.yml'
+  push:
+    branches: [main, feature/creator-library-progressive-playback]
+    paths:
+      - 'edge/**'
+      - '.github/workflows/edge-worker-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  edge-worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker syntax
+        run: node --check edge/hot-noodles-same-origin-worker.js
+      - name: Test same-origin proxy behavior
+        run: node --test edge/test/hot-noodles-same-origin-worker.test.js
