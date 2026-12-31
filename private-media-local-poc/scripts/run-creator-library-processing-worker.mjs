@@ -90,9 +90,10 @@ try {
     projectRef: config.projectRef,
     issueToken: issueStorageToken,
   });
-  const sandboxSpawn = createBubblewrapSandboxSpawn({
-    bubblewrapPath: process.env.CREATOR_LIBRARY_BWRAP_PATH || "/usr/bin/bwrap",
-    prlimitPath: process.env.CREATOR_LIBRARY_PRLIMIT_PATH || "/usr/bin/prlimit",
+  const sandboxSpawn = createDockerSandboxSpawn({
+    image: required(process.env, "CREATOR_LIBRARY_SANDBOX_IMAGE"),
+    dockerPath: process.env.CREATOR_LIBRARY_DOCKER_PATH || "/usr/bin/docker",
+    clamAvDatabasePath: process.env.CREATOR_LIBRARY_CLAMAV_DATABASE_PATH || "/var/lib/clamav",
   });
   const malwareScanner = createClamAvMalwareScanner({
     spawnProcess: sandboxSpawn,
