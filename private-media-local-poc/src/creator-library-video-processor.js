@@ -173,7 +173,7 @@ export function createCreatorLibraryVideoProcessor({
         "-b:v", "1800k", "-maxrate", "2200k", "-bufsize", "3600k",
         "-c:a", "aac", "-b:a", "96k", "-ac", "2",
         "-map_metadata", "-1", "-map_chapters", "-1",
-        "-movflags", "+faststart", "-y", videoPath,
+        "-movflags", "+faststart", "-fs", String(maxOutputBytes), "-y", videoPath,
       ], { signal, cwd: directory, spawnProcess, timeoutMs: commandTimeoutMs, maxStdoutBytes: 64 * 1024 });
       ensureLease?.();
 
@@ -192,7 +192,7 @@ export function createCreatorLibraryVideoProcessor({
         "-ss", String(Math.min(1, outputProfile.durationSeconds / 2)),
         "-i", videoPath, "-frames:v", "1",
         "-vf", "scale=720:720:force_original_aspect_ratio=decrease:force_divisible_by=2",
-        "-q:v", "3", "-map_metadata", "-1", "-y", posterPath,
+        "-q:v", "3", "-map_metadata", "-1", "-fs", String(maxPosterBytes), "-y", posterPath,
       ], { signal, cwd: directory, spawnProcess, timeoutMs: commandTimeoutMs, maxStdoutBytes: 64 * 1024 });
       ensureLease?.();
 
