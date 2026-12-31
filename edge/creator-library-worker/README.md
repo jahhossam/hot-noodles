@@ -73,3 +73,34 @@ npm test
 npm run check
 npm run dry-run
 ```
+
+
+## Production delivery signing-key setup
+
+The Worker uses a dedicated ES256 P-256 signing key for short-lived Storage
+delivery JWTs. Do not use the project's legacy JWT secret, a service-role key,
+or the private key of a key already used to sign ordinary user sessions.
+
+1. In a trusted Codespace terminal, run:
+   `node edge/creator-library-worker/generate-delivery-signing-key.mjs`.
+   This prints one private JWK and its public counterpart. Keep the terminal
+   output private; do not commit it, paste it into chat, or place it in a
+   frontend variable.
+2. In Supabase Dashboard → Project Settings → JWT Keys, create/import a new
+   **standby** ES256 (P-256) signing key using the complete private JWK output.
+   Keep it in standby; do not rotate the project's active signing key. The
+   `kid` in the JWK must remain unchanged.
+3. In Cloudflare → Workers & Pages → `hot-noodles-creator-library` →
+   Settings → Variables and Secrets, add a secret named
+   `SUPABASE_CREATOR_LIBRARY_DELIVERY_SIGNING_JWK` with the exact same
+   complete private JWK JSON. Do not add it to `wrangler.toml` or GitHub.
+4. Confirm the standby key's public JWK appears in
+   `https://uqtrujlkxkvercdcdwml.supabase.co/auth/v1/.well-known/jwks.json`
+   with the same `kid` and `alg: ES256`. Do not expose the private JWK.
+5. Only after those checks should a deployment be considered. A standby key
+   is trusted for verification without rotating the key used for normal user
+   sessions.
+
+The public Supabase URL, project reference and publishable key are configured
+as non-secret Worker variables in `wrangler.toml`. Hyperdrive is already
+bound by its existing ID. No database password is changed by this procedure.
