@@ -1,8 +1,8 @@
 # Creator Library media-processing pipeline
 
-**Status:** proposed production design; documentation only.  
-**Scope:** Creator Library video ingestion, inspection, transcoding, thumbnail generation, quarantine and publication hand-off.  
-**Not implemented:** no worker, FFmpeg process, malware scanner, Supabase bucket, queue, schema, gateway or production moderation console is created by this document.
+**Status:** design reference updated to reflect the local PoC implementation; not a production deployment.  
+**Implemented in the local PoC:** authenticated upload/finalization, durable processing jobs, lease-bound source download with SHA-256 verification, ClamAV fail-closed malware screening, bounded FFprobe/FFmpeg processing, verified MP4/poster output, private Storage registration adapter, worker orchestration and a dedicated runner.  
+**Still not production-ready:** media parsing and malware scanning are not yet OS/container sandboxed; the canonical media-registration RPC still needs live end-to-end verification; payment/provisioning, creator editing UI, full rights/moderation operations, deployment and hosted migrations remain outstanding.
 
 ## 1. Goals and non-goals
 
@@ -125,6 +125,8 @@ Validate:
 The initial output target should be MP4 with H.264/AVC video and AAC-LC audio, normalized to a documented mobile-compatible profile, with the MP4 index placed for progressive startup (fast-start). Exact resolution, bitrate, frame-rate, audio and byte-size ceilings must be selected from device/network PoC measurements, not guessed here. Reject or normalize unsupported input according to an explicit policy; never silently publish a partially decoded file.
 
 ### Stage C — malware and parser-risk screening
+
+**PoC status:** the processing path now runs ClamAV against the downloaded, checksum-verified source before invoking FFprobe or FFmpeg. An infected result, scanner error, missing binary or timeout fails closed. This is a malware-screening gate only; it does not establish that the file is safe, lawful or free of parser exploits. The ClamAV process itself is not yet OS/container isolated.
 
 Treat media parsers and uploaded bytes as hostile:
 - run in an ephemeral, non-root, sandboxed worker with no inbound network and no general outbound network;
