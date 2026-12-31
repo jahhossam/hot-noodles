@@ -258,3 +258,69 @@ test("catalogue returns a cursor that can be used for the next page", async () =
   assert.equal(calls[3].values[2], "2026-12-30T10:00:00.000Z");
   assert.equal(calls[3].values[3], "323e4567-e89b-42d3-a456-426614174000");
 });
+
+
+test("playback session creation requires verified authentication", async () => {
+  let connected = false;
+  const worker = createCreatorLibraryWorker({ createClient: () => ({ connect: async () => { connected = true; }, query: async () => ({ rows: [] }), end: async () => {} }) });
+  const response = await worker.fetch(new Request("https://worker.test/api/creators/" + creatorId + "/library/assets/" + assetId + "/playback-session", { method: "POST" }), hyperdrive);
+  assert.equal(response.status, 401);
+  assert.equal(connected, false);
+});
+
+const assetId = "523e4567-e89b-42d3-a456-426614174000";
+test("playback session creation stores only a token hash and sets an HttpOnly scoped cookie", async () => {
+  const calls = [];
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => memberId,
+    createClient: () => ({
+      connect: async () => {},
+      query: async (sql, values) => {
+        calls.push({ sql, values });
+        return sql.includes("create_creator_library_playback_session") ? { rows: [{ created: true }] } : { rows: [] };
+      },
+      end: async () => {},
+    }),
+  });
+  const response = await worker.fetch(new Request("https://worker.test/api/creators/" + creatorId + "/library/assets/" + assetId + "/playback-session", {
+    method: "POST", headers: { Authorization: "Bearer " + "c".repeat(32) },
+  }), { ...hyperdrive, SUPABASE_PROJECT_REF: "uqtrujlkxkvercdcdwml" });
+  assert.equal(response.status, 201);
+  const cookie = response.headers.get("set-cookie");
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /Secure/);
+  assert.match(cookie, /SameSite=Lax/);
+  assert.match(cookie, /Path=\/api\/creators\/.+\/playback/);
+  const createCall = calls.find(call => call.sql.includes("create_creator_library_playback_session"));
+  assert.ok(Buffer.isBuffer(createCall.values[4]));
+  assert.equal(createCall.values[4].length, 32);
+  assert.equal(createCall.values[1], memberId);
+  assert.equal(createCall.values[2], creatorId);
+  assert.equal(createCall.values[3], assetId);
+});
+
+test("playback session revocation is bound to the verified viewer", async () => {
+  const calls = [];
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => memberId,
+    createClient: () => ({
+      connect: async () => {},
+      query: async (sql, values) => { calls.push({ sql, values }); return { rows: [] }; },
+      end: async () => {},
+    }),
+  });
+  const response = await worker.fetch(new Request("https://worker.test/api/creators/" + creatorId + "/library/assets/" + assetId + "/playback-session", {
+    method: "DELETE",
+    headers: {
+      Authorization: "Bearer " + "d".repeat(32),
+      Cookie: "cl_playback=" + "e".repeat(43),
+    },
+  }), hyperdrive);
+  assert.equal(response.status, 204);
+  const revokeCall = calls.find(call => call.sql.includes("revoke_creator_library_playback_session"));
+  assert.ok(revokeCall);
+  assert.equal(revokeCall.values[1], memberId);
+  assert.equal(revokeCall.values[2], creatorId);
+  assert.equal(revokeCall.values[3], assetId);
+  assert.match(response.headers.get("set-cookie"), /Max-Age=0/);
+});
