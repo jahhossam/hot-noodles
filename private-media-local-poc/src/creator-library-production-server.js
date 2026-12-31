@@ -334,7 +334,7 @@ export function createCreatorLibraryProductionServer({
         return;
       }
 
-      const playbackMatch = /^\\/api\\/creators\\/([^/]+)\\/library\\/assets\\/([^/]+)\\/playback$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
+      const playbackMatch = /^\/api\/creators\/([^/]+)\/library\/assets\/([^/]+)\/playback$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
       if (playbackMatch && request.method === "GET") {
         const token = readSupabaseBearerToken(request);
         if (!token) {
