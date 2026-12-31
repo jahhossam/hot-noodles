@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createCreatorLibraryProcessingOutputRegistry } from "../src/creator-library-processing-output-registry.js";
 
 const creatorId = "11111111-1111-4111-8111-111111111111";
@@ -8,9 +11,9 @@ const processingJobId = "33333333-3333-4333-8333-333333333333";
 const leaseToken = "44444444-4444-4444-8444-444444444444";
 const mediaId = "55555555-5555-4555-8555-555555555555";
 const sha256 = "a".repeat(64);
-const base = {
+function makeFixture() {\n  const directory = mkdtempSync(join(tmpdir(), "creator-library-output-"));\n  const filePath = join(directory, "verified-video.mp4");\n  writeFileSync(filePath, Buffer.alloc(4096, 7));\n  return { filePath, cleanup: () => rmSync(directory, { recursive: true, force: true }) };\n}\nasync function consumeBody(body) { if (body) for await (const _chunk of body) {} }\n\nconst base = {
   kind: "video", creatorId, uploadSessionId, processingJobId, leaseToken,
-  filePath: "/tmp/verified-video.mp4", sizeBytes: 4096, sha256,
+  sizeBytes: 4096, sha256,
 };
 
 test("uploads and registers one exact final MP4 using the processing lease token", async () => {
@@ -50,14 +53,14 @@ test("uploads and registers one exact final MP4 using the processing lease token
 });
 
 test("does not overwrite an existing deterministic object and verifies it before idempotent registration", async () => {
-  const operations = [];
+  const fixture = makeFixture();\n  const operations = [];
   const registry = createCreatorLibraryProcessingOutputRegistry({
     supabaseUrl: "https://project.supabase.co",
     publishableKey: "publishable-test-key",
     projectRef: "project-ref-12345",
     issueToken: async input => { operations.push(input.operation); return "token-" + input.operation; },
     fetchImpl: async (url, options) => {
-      if (options.method === "POST") return new Response("already exists", { status: 409 });
+      if (options.method === "POST" && url.includes("/storage/v1/object/")) { await consumeBody(options.body); return new Response("already exists", { status: 409 }); }\n      if (url.includes("/rest/v1/rpc/")) return Response.json(mediaId, { status: 200 });
       if (options.method === "HEAD") return new Response(null, {
         status: 200, headers: { "Content-Length": "4096", "Content-Type": "video/mp4" },
       });
@@ -78,25 +81,25 @@ test("rejects oversized, malformed and unsupported output before issuing a Stora
     issueToken: async () => { issued += 1; return "token"; },
     fetchImpl: async () => { throw new Error("must not call Storage"); },
   });
-  await assert.rejects(registry.registerOutput({ ...base, sizeBytes: 221 * 1024 * 1024 }), /verified limit/);
-  await assert.rejects(registry.registerOutput({ ...base, sha256: "bad" }), /metadata is invalid/);
+  const fixture = makeFixture();\n  await assert.rejects(registry.registerOutput({ ...base, filePath: fixture.filePath, sizeBytes: 221 * 1024 * 1024 }), /verified limit/);
+  await assert.rejects(registry.registerOutput({ ...base, filePath: fixture.filePath, sha256: "bad" }), /metadata is invalid/);
   await assert.rejects(registry.registerOutput({ ...base, kind: "source" }), /kind is not supported/);
   assert.equal(issued, 0);
 });
 
 test("rejects a mismatched existing deterministic object without registering it", async () => {
-  const urls = [];
+  const fixture = makeFixture();\n  const urls = [];
   const registry = createCreatorLibraryProcessingOutputRegistry({
     supabaseUrl: "https://project.supabase.co", publishableKey: "key",
     projectRef: "project-ref-12345",
     issueToken: async input => "token-" + input.operation,
     fetchImpl: async (url, options) => {
       urls.push(url);
-      if (options.method === "POST") return new Response("exists", { status: 409 });
+      if (options.method === "POST" && url.includes("/storage/v1/object/")) { await consumeBody(options.body); return new Response("exists", { status: 409 }); }\n      if (url.includes("/rest/v1/rpc/")) return Response.json(mediaId, { status: 200 });
       return new Response(null, { status: 200, headers: { "Content-Length": "3", "Content-Type": "video/mp4" } });
     },
   });
-  await assert.rejects(registry.registerOutput(base), { code: "creator_library_output_conflict" });
+  await assert.rejects(registry.registerOutput({ ...base, filePath: fixture.filePath }), { code: "creator_library_output_conflict" });\n  fixture.cleanup();
   assert.equal(urls.length, 2);
   assert.ok(!urls.some(url => url.includes("/rpc/")));
 });
