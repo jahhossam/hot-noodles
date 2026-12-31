@@ -211,9 +211,10 @@ try {
       p_checksum_sha256: sha256(finalBytes),
     }),
   });
+  const registeredText = await registered.text();
   assert.equal(registered.status, 200,
-    "Processing lease could not register its canonical media row: " + registered.status + " " + (await registered.text()).slice(0, 300));
-  const registeredId = await registered.json();
+    "Processing lease could not register its canonical media row: " + registered.status + " " + registeredText.slice(0, 300));
+  const registeredId = JSON.parse(registeredText);
   assert.equal(registeredId, mediaObjectId, "Canonical media registration returned an unexpected ID.");
 
   const mediaQuery = new URL(base + "/rest/v1/media_objects");
