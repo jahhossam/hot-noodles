@@ -365,7 +365,7 @@ export function createCreatorLibraryProductionServer({
       if (await handleUpload(request, response)) return;
       sendJson(response, 404, { error: "Route not found." });
     } catch {
-      if (!response.headersSent) sendJson(response, 500, { error: "Creator Library gateway request failed." });
+      if (!response.headersSent) sendJson(response, Number.isInteger(error?.status) ? error.status : 500, { error: error?.status === 400 ? "A valid JSON object is required." : error?.status === 413 ? "Request body is too large." : "Creator Library gateway request failed." });
       else response.destroy();
     }
   });
