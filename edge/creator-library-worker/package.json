@@ -7,7 +7,8 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check worker.js"
+    "check": "node --check worker.js",
+    "dry-run": "wrangler deploy --dry-run"
   },
   "dependencies": {
     "pg": "8.16.3"
