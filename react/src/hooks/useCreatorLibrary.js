@@ -1,0 +1,48 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { creatorLibraryApi, isCreatorLibraryEnabled } from '../lib/creatorLibraryApi'
+
+export function useCreatorLibraryCatalogue(creatorId, options = {}) {
+  return useQuery({
+    queryKey: ['creator-library', creatorId, 'catalogue', options.cursor || null],
+    queryFn: ({ signal }) => creatorLibraryApi.catalogue(creatorId, { ...options, signal }),
+    enabled: isCreatorLibraryEnabled && Boolean(creatorId) && options.enabled !== false,
+  })
+}
+
+export function useCreatorLibraryMembership(creatorId, options = {}) {
+  return useQuery({
+    queryKey: ['creator-library', creatorId, 'membership'],
+    queryFn: ({ signal }) => creatorLibraryApi.membership(creatorId, { signal }),
+    enabled: isCreatorLibraryEnabled && Boolean(creatorId) && options.enabled !== false,
+  })
+}
+
+export function useCreatorLibraryAccessAudit(creatorId, options = {}) {
+  return useQuery({
+    queryKey: ['creator-library', creatorId, 'access-audit', options.before || null],
+    queryFn: ({ signal }) => creatorLibraryApi.accessAudit(creatorId, { ...options, signal }),
+    enabled: isCreatorLibraryEnabled && Boolean(creatorId) && options.enabled !== false,
+  })
+}
+
+export function useCreatorLibraryUpload(creatorId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: metadata => creatorLibraryApi.createUpload(creatorId, metadata),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['creator-library', creatorId, 'uploads'] })
+    },
+  })
+}
+
+export function useCreatorLibraryMembershipAction(creatorId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ memberId, action, reason }) =>
+      creatorLibraryApi.setMembership(creatorId, memberId, action, reason),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['creator-library', creatorId, 'membership'] })
+      queryClient.invalidateQueries({ queryKey: ['creator-library', creatorId, 'catalogue'] })
+    },
+  })
+}
