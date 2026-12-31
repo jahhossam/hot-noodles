@@ -8,6 +8,7 @@ import { createCreatorLibraryUploadHandler } from "./creator-library-upload-http
 import { readSupabaseBearerToken } from "./supabase-auth.js";
 import { PostgresCreatorLibraryAccessRepository } from "./postgres-creator-library-access-repository.js";
 import { PostgresCreatorLibraryMembershipRepository } from "./postgres-creator-library-membership-repository.js";
+import { PostgresCreatorLibraryCatalogueRepository } from "./postgres-creator-library-catalogue-repository.js";
 
 const MAX_UPLOAD_BYTES = 2_000_000_000;
 const DEFAULT_PORT = 4180;
@@ -140,6 +141,7 @@ export function createCreatorLibraryProductionServer({
   });
   const accessRepository = new PostgresCreatorLibraryAccessRepository({ pool, databaseRole: "private_media_gateway" });
   const membershipRepository = new PostgresCreatorLibraryMembershipRepository({ pool, databaseRole: "private_media_gateway" });
+  const catalogueRepository = new PostgresCreatorLibraryCatalogueRepository({ pool, databaseRole: "private_media_gateway" });
   const repository = new PostgresCreatorLibraryVideoRepository({
     pool,
     gatewayRole: "private_media_gateway",
@@ -316,6 +318,80 @@ export function createCreatorLibraryProductionServer({
             startsAt: membership.startsAt,
             endsAt: membership.endsAt,
           } : null,
+        });
+        return;
+      }
+
+      const catalogueMatch = /^\\/api\\/creators\\/([^/]+)\\/library\\/catalogue$/.exec(new URL(request.url, "http://creator-library.invalid").pathname);
+      if (catalogueMatch && request.method === "GET") {
+        const token = readSupabaseBearerToken(request);
+        if (!token) {
+          sendJson(response, 401, { error: "A valid Supabase access token is required." });
+          return;
+        }
+        let actorId;
+        try { actorId = await verifyAccessToken(token); }
+        catch (error) {
+          const status = Number.isInteger(error?.status) ? error.status : 401;
+          sendJson(response, status, { error: status === 503
+            ? "Authentication verification is temporarily unavailable."
+            : "Supabase access token is invalid or expired." });
+          return;
+        }
+        let creatorId;
+        try { creatorId = decodeURIComponent(catalogueMatch[1]); }
+        catch {
+          sendJson(response, 400, { error: "Creator ID is invalid." });
+          return;
+        }
+        const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (!uuid.test(creatorId) || !uuid.test(actorId || "")) {
+          sendJson(response, 400, { error: "Creator or viewer ID is invalid." });
+          return;
+        }
+        const url = new URL(request.url, "http://creator-library.invalid");
+        const limitValue = url.searchParams.get("limit");
+        const limit = limitValue === null ? 25 : Number(limitValue);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+          sendJson(response, 400, { error: "Catalogue limit must be between 1 and 50." });
+          return;
+        }
+        let beforeCreatedAt = null, beforeId = null;
+        const cursor = url.searchParams.get("cursor");
+        if (cursor !== null) {
+          if (cursor.length > 512) {
+            sendJson(response, 400, { error: "Catalogue cursor is invalid." });
+            return;
+          }
+          try {
+            const decoded = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+            if (!decoded || typeof decoded.createdAt !== "string' || !uuid.test(decoded.id) ||
+                !Number.isFinite(new Date(decoded.createdAt).getTime())) throw new Error("Invalid cursor");
+            beforeCreatedAt = new Date(decoded.createdAt).toISOString();
+            beforeId = decoded.id;
+          } catch {
+            sendJson(response, 400, { error: "Catalogue cursor is invalid." });
+            return;
+          }
+        }
+        const creatorView = creatorId === actorId;
+        if (!creatorView) {
+          const membership = await membershipRepository.getMembership({
+            creatorId, memberId: actorId, now: new Date().toISOString(),
+          });
+          if (!membership?.active) {
+            sendJson(response, 403, { error: "An active Creator Library membership is required." });
+            return;
+          }
+        }
+        const page = await catalogueRepository.listCatalogue({
+          creatorId, viewerId: actorId, creatorView, limit, beforeCreatedAt, beforeId,
+        });
+        const nextCursor = page.nextCursor
+          ? Buffer.from(JSON.stringify(page.nextCursor)).toString("base64url")
+          : null;
+        sendJson(response, 200, {
+          creator: creatorView, assets: page.assets, hasMore: page.hasMore, nextCursor,
         });
         return;
       }
