@@ -9,7 +9,9 @@ BEGIN
   END IF;
 END
 $role$;
-GRANT private_media_gateway TO postgres;
+-- Give the migration/bootstrap login the explicit role membership it needs
+-- for local fixture setup. Runtime gateway logins still SET ROLE per transaction.
+GRANT private_media_gateway TO CURRENT_USER;
 
 CREATE SCHEMA IF NOT EXISTS private_media;
 REVOKE ALL ON SCHEMA private_media FROM PUBLIC;

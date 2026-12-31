@@ -1,17 +1,28 @@
-name: View Once local Supabase TUS integration
+name: Private media local Supabase TUS integration
 
 on:
   pull_request:
-    branches: [integration/view-once-full-stack-v2]
+    branches: [integration/view-once-full-stack-v2, feature/view-once-production-gateway]
     paths:
       - "supabase/migrations/**"
       - "private-media-local-poc/scripts/smoke-local-supabase-tus.mjs"
+      - "private-media-local-poc/scripts/smoke-local-creator-library-tus.mjs"
+      - "private-media-local-poc/scripts/smoke-local-creator-library-cleanup.mjs"
+      - "private-media-local-poc/scripts/smoke-local-creator-library-processing-storage.mjs"
+      - "private-media-local-poc/src/creator-library-storage-verifier.js"
+      - "private-media-local-poc/src/creator-library-storage-token-issuer.js"
+      - "private-media-local-poc/src/creator-library-tus-upload-provider.js"
+      - "private-media-local-poc/sql/creator_library_tus_ci_fixture.sql"
       - ".github/workflows/view-once-local-supabase-tus.yml"
   push:
-    branches: [feature/view-once-tus-uploads, integration/view-once-full-stack-v2]
+    branches: [feature/view-once-tus-uploads, integration/view-once-full-stack-v2, feature/view-once-production-gateway]
     paths:
       - "supabase/migrations/**"
       - "private-media-local-poc/scripts/smoke-local-supabase-tus.mjs"
+      - "private-media-local-poc/scripts/smoke-local-creator-library-tus.mjs"
+      - "private-media-local-poc/scripts/smoke-local-creator-library-cleanup.mjs"
+      - "private-media-local-poc/scripts/smoke-local-creator-library-processing-storage.mjs"
+      - "private-media-local-poc/sql/creator_library_tus_ci_fixture.sql"
       - ".github/workflows/view-once-local-supabase-tus.yml"
 
 permissions:
@@ -78,10 +89,28 @@ jobs:
             20261224170000_view_once_tus_upload_rls.sql \
             20261225120000_view_once_upload_cleanup_queue.sql \
             20261225130000_view_once_upload_cleanup_storage.sql \
-            20261225140000_view_once_publication_approval_gate.sql
+            20261225140000_view_once_publication_approval_gate.sql \
+            20261225200000_creator_library_durable_access_state.sql \
+            20261225210000_creator_library_reports.sql \
+            20261226200000_creator_library_video_pipeline.sql \
+            20261226205000_creator_library_storage_worker.sql \
+            20261226210000_creator_library_tus_storage_rls.sql \
+            20261226220000_creator_library_upload_cleanup.sql \
+            20261226240000_creator_library_processing_storage.sql \
+            20261226250000_creator_library_media_registry_registration.sql \
+            20261226250000_creator_library_media_registry_registration.sql
           do
             cp "supabase/migrations/$migration" "$workdir/supabase/migrations/"
           done
+
+          cp private-media-local-poc/sql/creator_library_tus_ci_fixture.sql "$workdir/supabase/migrations/20261226195000_creator_library_tus_ci_fixture.sql"
+
+          cat > "$workdir/supabase/migrations/20261226230000_cleanup_smoke_role_grants.sql" <<'SQL'
+          -- Disposable integration-test login only; never part of hosted migrations.
+          GRANT private_media_gateway TO postgres;
+          GRANT private_media_creator_library_cleanup_worker TO postgres;
+          GRANT private_media_creator_library_worker TO postgres;
+          SQL
 
           echo "LOCAL_SUPABASE_WORKDIR=$workdir" >> "$GITHUB_ENV"
 
@@ -89,7 +118,7 @@ jobs:
         run: supabase start
         working-directory: ${{ runner.temp }}/hot-noodles-tus-supabase
 
-      - name: Apply only the View Once migration chain locally
+      - name: Apply View Once and Creator Library migrations locally
         run: supabase db reset
         working-directory: ${{ runner.temp }}/hot-noodles-tus-supabase
 
@@ -114,6 +143,16 @@ jobs:
 
       - name: Verify real TUS create, chunk, resume, completion and owner isolation
         run: node scripts/smoke-local-supabase-tus.mjs
+        working-directory: private-media-local-poc
+
+      - name: Verify Creator Library TUS owner isolation, resume and expiry
+        run: node scripts/smoke-local-creator-library-tus.mjs
+        working-directory: private-media-local-poc
+      - name: Verify exact-job Creator Library Storage cleanup and lease denial
+        run: node scripts/smoke-local-creator-library-cleanup.mjs
+        working-directory: private-media-local-poc
+      - name: Verify exact-lease Creator Library processing Storage and final-media isolation
+        run: node scripts/smoke-local-creator-library-processing-storage.mjs
         working-directory: private-media-local-poc
 
       - name: Stop the disposable local Supabase stack

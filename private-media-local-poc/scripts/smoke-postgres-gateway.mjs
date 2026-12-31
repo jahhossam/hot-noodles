@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import net from "node:net";
 import { createHash, randomUUID } from "node:crypto";
-import { storageSeed } from "../src/fixtures.js";
+import { FIXED_NOW, storageSeed } from "../src/fixtures.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
 import { PostgresViewOnceRepository } from "../src/postgres-view-once-repository.js";
@@ -121,7 +121,16 @@ try {
     "INSERT INTO private_media.view_once_moderators (user_id, active) VALUES ($1, true)",
     [moderatorId],
   );
-  await pool.query("INSERT INTO private_media.creator_memberships (member_id, creator_id, status, started_at, expires_at) VALUES ($1, $2, 'active', now() - interval '3 days', now() + interval '30 days') ON CONFLICT (member_id, creator_id) DO UPDATE SET status='active', started_at=EXCLUDED.started_at, expires_at=EXCLUDED.expires_at", [memberId, creatorId]);
+  const membershipStart = new Date(FIXED_NOW.getTime() - 3 * 24 * 60 * 60 * 1000);
+  const membershipExpiry = new Date(FIXED_NOW.getTime() + 30 * 24 * 60 * 60 * 1000);
+  await pool.query(
+    `INSERT INTO private_media.creator_memberships
+       (member_id, creator_id, status, started_at, expires_at)
+     VALUES ($1, $2, 'active', $3, $4)
+     ON CONFLICT (member_id, creator_id) DO UPDATE
+       SET status='active', started_at=EXCLUDED.started_at, expires_at=EXCLUDED.expires_at`,
+    [memberId, creatorId, membershipStart, membershipExpiry],
+  );
   await pool.query(`
     DO $login_role$
     BEGIN

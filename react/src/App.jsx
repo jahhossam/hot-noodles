@@ -18,6 +18,7 @@ import ViewOnceRail from './components/ViewOnceRail'
 import ViewOnceViewer from './components/ViewOnceViewer'
 import ViewOnceManager from './components/ViewOnceManager'
 import ModerationPage from './pages/ModerationPage'
+import CreatorLibraryPage from './pages/CreatorLibraryPage'
 
 export default function App() {
   const { user, profile, authReady, recoveryMode, clearRecoveryMode, signOut } = useAuth()
@@ -32,6 +33,8 @@ export default function App() {
   const originView = profileOriginPath ? profileOriginPath.split('/').filter(Boolean)[0] : routeView
   const isSettingsRoute = routeView === 'settings'
   const isModerationRoute = routeView === 'moderation'
+  const isLibraryRoute = routeView === 'library'
+  const libraryCreatorId = isLibraryRoute ? routeParts[1] || user?.id : null
   const view = VIEWS.some(item => item.id === originView) ? originView : 'feed'
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -60,7 +63,7 @@ export default function App() {
     hasNextPage,
     isFetchingNextPage,
     isFetchNextPageError,
-  } = useCommunityData(isSettingsRoute || isModerationRoute ? null : user, view, debouncedSearch)
+  } = useCommunityData(isSettingsRoute || isModerationRoute || isLibraryRoute ? null : user, view, debouncedSearch)
 
   const handleLoadMore = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage()
@@ -121,7 +124,7 @@ export default function App() {
   }, [profileRouteId, location.state, view, navigate])
 
   useEffect(() => {
-    if (!VIEWS.some(item => item.id === routeView) && routeView !== 'settings' && routeView !== 'moderation' && !(routeView === 'profile' && profileRouteId)) {
+    if (!VIEWS.some(item => item.id === routeView) && routeView !== 'settings' && routeView !== 'moderation' && routeView !== 'library' && !(routeView === 'profile' && profileRouteId)) {
       navigate('/feed', { replace: true })
     }
   }, [routeView, profileRouteId, navigate])
@@ -203,7 +206,7 @@ export default function App() {
 
   return <div className="hn-app-shell">
     <AppHeader profile={profile} displayName={displayName} userId={user.id} onSignOut={handleSignOut} onNavigateHome={() => handleNavigate('feed')} onCreatePost={() => setComposerOpen(true)} onEditProfile={() => setProfileSettingsOpen(true)} onOpenProfile={handleOpenProfile} onOpenSettings={() => handleNavigate('settings')} />
-    {!isSettingsRoute && !isModerationRoute && !profileRouteId && <ViewOnceRail
+    {!isSettingsRoute && !isModerationRoute && !isLibraryRoute && !profileRouteId && <ViewOnceRail
       userId={user.id}
       profile={profile}
       refreshKey={viewOnceRefreshKey}
@@ -212,7 +215,7 @@ export default function App() {
       onError={handleViewOnceError}
     />}
     <div className="hn-app-frame">
-      <SidebarNavigation profile={profile} displayName={displayName} view={isSettingsRoute ? 'settings' : view} onNavigate={handleNavigate} onOpenProfile={() => handleOpenProfile(user.id)} />
+      <SidebarNavigation profile={profile} displayName={displayName} view={isSettingsRoute ? 'settings' : isLibraryRoute ? 'library' : view} onNavigate={handleNavigate} onOpenProfile={() => handleOpenProfile(user.id)} />
       <main className={`hn-main-content hn-swipe-page hn-swipe-${swipeDirection}`} onTouchStart={handlePageTouchStart} onTouchEnd={handlePageTouchEnd} onTouchCancel={() => { touchStart.current = null }}>
         {profileRouteId
           ? <MemberProfileModal memberId={profileRouteId} viewerId={user.id} onOpenProfile={handleOpenProfile} onClose={() => navigate(location.state?.from || `/${view}`, { replace: true })} />
@@ -220,7 +223,9 @@ export default function App() {
             ? <SettingsPage profile={profile} displayName={displayName} onEditProfile={() => setProfileSettingsOpen(true)} onSignOut={handleSignOut} />
             : isModerationRoute
               ? <ModerationPage />
-              : <>
+              : isLibraryRoute
+                ? <CreatorLibraryPage creatorId={libraryCreatorId} viewerId={user.id} />
+                : <>
                 {freshnessNotice && <div className="hn-freshness-notice"><span>New activity may be available.</span><button type="button" onClick={handleRefreshCommunity}>Refresh feed</button></div>}
                 <CommunitySectionHeader view={view} loading={loading} onRefresh={handleRefreshCommunity} />
                 <ErrorBanner message={error} onDismiss={() => setError('')} />
@@ -230,7 +235,7 @@ export default function App() {
                 {loading && <p className="loading-note">Loading {VIEWS.find(item => item.id === view)?.label.toLowerCase()}…</p>}
               </>}
       </main>
-      <MobileNavigation view={isSettingsRoute ? 'settings' : view} onNavigate={handleNavigate} onCreatePost={() => setComposerOpen(true)} />
+      <MobileNavigation view={isSettingsRoute ? 'settings' : isLibraryRoute ? 'library' : view} onNavigate={handleNavigate} onCreatePost={() => setComposerOpen(true)} />
     </div>
     {composerOpen && <PostComposerModal userId={user.id} onClose={() => setComposerOpen(false)} />}
     {profileSettingsOpen && <ProfileSettingsModal onClose={() => setProfileSettingsOpen(false)} />}

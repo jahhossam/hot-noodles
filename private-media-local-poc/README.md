@@ -390,9 +390,13 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 
 
 
-## Media-processing pipeline design
+## Creator Library media processing
 
-The production processing design is documented in [`docs/creator-library-media-processing-pipeline.md`](docs/creator-library-media-processing-pipeline.md). It specifies quarantine, probing, sandboxed scanning, transcoding, output verification, thumbnail generation, moderator review, publication hand-off, retries, observability, retention and production acceptance gates. It is documentation only; no processing worker or production infrastructure is implemented.
+The local PoC now includes a lease-aware processing worker, checksum-verified quarantine download, fail-closed ClamAV screening before FFprobe/FFmpeg, bounded video transcoding, poster generation, output verification and private-media registration. ClamAV, FFprobe and FFmpeg run in a dedicated Docker container for each command. Each container has `--network=none`, a read-only root filesystem, no Linux capabilities, `no-new-privileges`, a dedicated non-root UID/GID, a 32 MiB no-exec temporary filesystem, a read-only mount of the ClamAV signature database, and the verified source mounted read-only. Only that job's output directory is writable. Docker cgroups cap memory at 2 GiB, CPU at 2 cores and process count at 32; CPU time and individual file size are also capped with ulimits. The worker requires an immutable local Docker image ID (`sha256:...`) rather than a mutable image tag.
+
+Build the test image from `scripts/Dockerfile.creator-library-sandbox`. The production runner requires a dedicated Linux worker host, a functioning Docker daemon, a non-root OS account, a populated and regularly updated host ClamAV database (default `/var/lib/clamav`), and `CREATOR_LIBRARY_SANDBOX_IMAGE` set to the immutable image ID. Optional path overrides are `CREATOR_LIBRARY_DOCKER_PATH` and `CREATOR_LIBRARY_CLAMAV_DATABASE_PATH`; `CREATOR_LIBRARY_CLAMSCAN_PATH` may select a binary installed inside the image. The worker host retains network access for scoped Storage/control-plane calls; media-tool containers have no network.
+
+**Remaining production gates:** pin the Dockerfile base image by digest, review the container runtime's seccomp/AppArmor policy, enforce aggregate disk quotas for the host job directory, patch/rebuild the tool image regularly, and complete an independent security review. The canonical media-registration RPC also still needs live end-to-end verification. Do not enable production uploads until those gates are completed. See [`docs/creator-library-media-processing-pipeline.md`](docs/creator-library-media-processing-pipeline.md) for the design and remaining acceptance gates.
 
 ## Creator Library pre-publication moderation gate
 

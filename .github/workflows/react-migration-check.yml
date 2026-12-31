@@ -2,12 +2,12 @@ name: React migration build check
 
 on:
   push:
-    branches: [react-migration]
+    branches: [react-migration, feature/view-once-production-gateway]
     paths:
       - 'react/**'
       - '.github/workflows/react-migration-check.yml'
   pull_request:
-    branches: [main]
+    branches: [main, feature/view-once-tus-uploads]
     paths:
       - 'react/**'
       - '.github/workflows/react-migration-check.yml'
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm run build
         env:
           VITE_BASE_PATH: /hot-noodles/react/

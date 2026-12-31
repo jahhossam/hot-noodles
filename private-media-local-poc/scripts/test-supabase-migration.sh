@@ -10,6 +10,23 @@ CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE ROLE authenticator NOLOGIN;
 CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
+CREATE TABLE public.profiles (id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE);
+CREATE TABLE public.media_objects (
+  id uuid PRIMARY KEY,
+  owner_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  storage_provider text NOT NULL DEFAULT 'supabase',
+  storage_account_ref text,
+  storage_project_ref text,
+  storage_connection_id uuid,
+  bucket_name text NOT NULL DEFAULT 'private-media',
+  object_key text NOT NULL,
+  mime_type text NOT NULL,
+  size_bytes bigint NOT NULL CHECK (size_bytes > 0),
+  checksum_sha256 text,
+  status text NOT NULL DEFAULT 'ready' CHECK (status IN ('uploading','ready','moving','missing','deleted')),
+  UNIQUE (storage_provider, storage_project_ref, bucket_name, object_key)
+);
+ALTER TABLE public.media_objects ENABLE ROW LEVEL SECURITY;
 CREATE FUNCTION auth.uid() RETURNS uuid
   LANGUAGE sql STABLE
   AS $auth_uid$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $auth_uid$;
@@ -22,7 +39,7 @@ CREATE FUNCTION auth.jwt() RETURNS jsonb
 CREATE SCHEMA storage;
 CREATE FUNCTION storage.allow_only_operation(text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $allow$ SELECT true $allow$;
 CREATE FUNCTION storage.allow_any_operation(text[]) RETURNS boolean LANGUAGE sql IMMUTABLE AS $allow$ SELECT true $allow$;
-CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL DEFAULT false);
+CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL DEFAULT false, file_size_limit bigint, allowed_mime_types text[]);
 CREATE TABLE storage.objects (
   bucket_id text NOT NULL,
   name text NOT NULL,
@@ -59,7 +76,15 @@ for migration_file in \
   supabase/migrations/20261225150000_view_once_moderator_review_functions.sql \
   supabase/migrations/20261225160000_view_once_technical_validation.sql \
   supabase/migrations/20261225170000_view_once_moderation_decision_guard.sql \
-  supabase/migrations/20261225180000_view_once_moderator_provisioning_audit.sql
+  supabase/migrations/20261225180000_view_once_moderator_provisioning_audit.sql \
+  supabase/migrations/20261225200000_creator_library_durable_access_state.sql \
+  supabase/migrations/20261225210000_creator_library_reports.sql \
+  supabase/migrations/20261226200000_creator_library_video_pipeline.sql \
+  supabase/migrations/20261226205000_creator_library_storage_worker.sql \
+  supabase/migrations/20261226210000_creator_library_tus_storage_rls.sql \
+  supabase/migrations/20261226220000_creator_library_upload_cleanup.sql \
+  supabase/migrations/20261226240000_creator_library_processing_storage.sql \
+  supabase/migrations/20261226250000_creator_library_media_registry_registration.sql
 do
   echo "Applying $migration_file"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration_file"
@@ -98,9 +123,17 @@ BEGIN
         'private_media.view_once_upload_cleanup_jobs'::regclass,
         'private_media.view_once_moderators'::regclass,
         'private_media.view_once_moderator_audit'::regclass,
-        'private_media.view_once_validation_jobs'::regclass
-      ) AND relrowsecurity AND relforcerowsecurity) <> 12 THEN
-    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all twelve private-media tables';
+        'private_media.view_once_validation_jobs'::regclass,
+        'private_media.creator_library_download_grants'::regclass,
+        'private_media.creator_library_access_audit'::regclass,
+        'private_media.creator_library_reports'::regclass,
+        'private_media.creator_library_report_review_history'::regclass,
+        'private_media.creator_library_upload_sessions'::regclass,
+        'private_media.creator_library_processing_jobs'::regclass,
+        'private_media.creator_library_assets'::regclass,
+        'private_media.creator_library_upload_cleanup_jobs'::regclass
+      ) AND relrowsecurity AND relforcerowsecurity) <> 20 THEN
+    RAISE EXCEPTION 'RLS and FORCE RLS must be enabled on all twenty private-media tables';
   END IF;
 
   IF has_schema_privilege('anon', 'private_media', 'USAGE')
@@ -127,6 +160,50 @@ BEGIN
     RAISE EXCEPTION 'an API role unexpectedly has private-media table SELECT';
   END IF;
 
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_download_grants', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_download_grants', 'INSERT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_download_grants', 'UPDATE')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_download_grants', 'DELETE')
+     OR has_table_privilege('anon', 'private_media.creator_library_download_grants', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.creator_library_download_grants', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.creator_library_download_grants', 'SELECT') THEN
+    RAISE EXCEPTION 'download grant privileges are broader than trusted gateway SELECT/INSERT/UPDATE';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_access_audit', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_access_audit', 'INSERT')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_access_audit', 'UPDATE')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_access_audit', 'DELETE')
+     OR NOT has_sequence_privilege('private_media_gateway',
+       'private_media.creator_library_access_audit_sequence_seq', 'USAGE')
+     OR has_table_privilege('anon', 'private_media.creator_library_access_audit', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.creator_library_access_audit', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.creator_library_access_audit', 'SELECT') THEN
+    RAISE EXCEPTION 'access audit must be append-only and private to the trusted gateway';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_reports', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_reports', 'INSERT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_reports', 'UPDATE')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_reports', 'DELETE')
+     OR has_table_privilege('anon', 'private_media.creator_library_reports', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.creator_library_reports', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.creator_library_reports', 'SELECT') THEN
+    RAISE EXCEPTION 'report privileges must be private to the trusted gateway';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_report_review_history', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_report_review_history', 'INSERT')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_report_review_history', 'UPDATE')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_report_review_history', 'DELETE')
+     OR NOT has_sequence_privilege('private_media_gateway',
+       'private_media.creator_library_report_review_history_sequence_seq', 'USAGE')
+     OR has_table_privilege('anon', 'private_media.creator_library_report_review_history', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.creator_library_report_review_history', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.creator_library_report_review_history', 'SELECT') THEN
+    RAISE EXCEPTION 'report review history must be append-only and private to the trusted gateway';
+  END IF;
+
   IF NOT has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'SELECT')
      OR NOT has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'INSERT')
      OR NOT has_table_privilege('private_media_gateway', 'private_media.playback_sessions', 'UPDATE')
@@ -135,8 +212,127 @@ BEGIN
     RAISE EXCEPTION 'gateway table privileges do not match SELECT/INSERT/UPDATE only';
   END IF;
 
-  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 30 THEN
-    RAISE EXCEPTION 'expected thirty scoped private-media RLS policies';
+
+  IF (SELECT rolcanlogin OR rolinherit OR rolbypassrls
+      FROM pg_roles WHERE rolname='private_media_creator_library_worker') IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'Creator Library worker role flags are not NOLOGIN NOINHERIT NOBYPASSRLS';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_upload_sessions', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_upload_sessions', 'INSERT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_upload_sessions', 'UPDATE')
+     OR has_table_privilege('anon', 'private_media.creator_library_upload_sessions', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.creator_library_upload_sessions', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.creator_library_upload_sessions', 'SELECT') THEN
+    RAISE EXCEPTION 'Creator Library upload sessions are not gateway-only';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_upload_sessions', 'SELECT')
+     OR NOT has_column_privilege('private_media_creator_library_worker', 'private_media.creator_library_upload_sessions', 'state', 'UPDATE')
+     OR has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_upload_sessions', 'DELETE')
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='creator_library_upload_session_transition_guard' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION 'Creator Library worker session access or transition guard is missing';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_processing_jobs', 'INSERT')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_processing_jobs', 'SELECT')
+     OR has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_processing_jobs', 'SELECT') IS NOT TRUE
+     OR has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_processing_jobs', 'INSERT')
+     OR has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_processing_jobs', 'DELETE') THEN
+    RAISE EXCEPTION 'Creator Library processing queue privileges are not isolated';
+  END IF;
+
+  IF NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_assets', 'SELECT')
+     OR NOT has_table_privilege('private_media_gateway', 'private_media.creator_library_assets', 'UPDATE')
+     OR has_table_privilege('private_media_gateway', 'private_media.creator_library_assets', 'INSERT')
+     OR NOT has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_assets', 'INSERT')
+     OR has_table_privilege('private_media_creator_library_worker', 'private_media.creator_library_assets', 'UPDATE')
+     OR has_table_privilege('anon', 'private_media.creator_library_assets', 'SELECT')
+     OR has_table_privilege('authenticated', 'private_media.creator_library_assets', 'SELECT')
+     OR has_table_privilege('service_role', 'private_media.creator_library_assets', 'SELECT') THEN
+    RAISE EXCEPTION 'Creator Library catalogue privileges are broader than intended';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='creator_library_asset_media_guard' AND NOT tgisinternal)
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='creator_library_asset_lifecycle_guard' AND NOT tgisinternal)
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='creator_library_upload_session_transition_guard' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION 'Creator Library media ownership or lifecycle guard is missing';
+  END IF;
+
+  IF (SELECT rolcanlogin OR rolinherit OR rolbypassrls
+      FROM pg_roles WHERE rolname='private_media_creator_library_storage_worker') IS DISTINCT FROM false
+     OR NOT pg_has_role('authenticator', 'private_media_creator_library_storage_worker', 'MEMBER')
+     OR NOT has_table_privilege('private_media_creator_library_storage_worker', 'storage.objects', 'SELECT')
+     OR has_table_privilege('private_media_creator_library_storage_worker', 'storage.objects', 'INSERT')
+     OR has_table_privilege('private_media_creator_library_storage_worker', 'storage.objects', 'UPDATE')
+     OR has_table_privilege('private_media_creator_library_storage_worker', 'storage.objects', 'DELETE')
+     OR has_table_privilege('private_media_creator_library_storage_worker', 'private_media.creator_library_upload_sessions', 'SELECT')
+     OR NOT has_function_privilege('private_media_creator_library_storage_worker',
+       'private_media.creator_library_storage_worker_allows(text,text)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_storage_worker',
+       'private_media.view_once_upload_session_allows(text,text,jsonb)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_storage_worker',
+       'private_media.view_once_cleanup_storage_delete_allows(text,text)', 'EXECUTE')
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname='storage' AND tablename='objects'
+         AND policyname='creator_library_storage_worker_select_exact'
+         AND roles @> ARRAY['private_media_creator_library_storage_worker']::name[]
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname='storage' AND tablename='objects'
+         AND policyname='creator_library_storage_worker_select_guard'
+         AND permissive='RESTRICTIVE'
+         AND roles @> ARRAY['private_media_creator_library_storage_worker']::name[]
+     ) THEN
+    RAISE EXCEPTION 'Creator Library Storage worker must have exact-object SELECT-only capability';
+  END IF;
+
+  IF (SELECT rolcanlogin OR rolinherit OR rolbypassrls
+      FROM pg_roles WHERE rolname='private_media_creator_library_cleanup_worker') IS DISTINCT FROM false
+     OR NOT pg_has_role('authenticator', 'private_media_creator_library_cleanup_worker', 'MEMBER')
+     OR NOT has_table_privilege('private_media_creator_library_cleanup_worker', 'storage.objects', 'DELETE')
+     OR NOT has_table_privilege('private_media_creator_library_cleanup_worker', 'storage.objects', 'SELECT')
+     OR NOT has_table_privilege('private_media_creator_library_cleanup_worker', 'storage.buckets', 'SELECT')
+     OR NOT has_function_privilege('private_media_creator_library_cleanup_worker', 'auth.jwt()', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_cleanup_worker', 'storage.allow_only_operation(text)', 'EXECUTE')
+     OR has_table_privilege('private_media_creator_library_cleanup_worker', 'storage.objects', 'INSERT')
+     OR has_table_privilege('private_media_creator_library_cleanup_worker', 'storage.objects', 'UPDATE')
+     OR has_table_privilege('private_media_creator_library_cleanup_worker', 'private_media.creator_library_upload_sessions', 'SELECT')
+     OR NOT has_table_privilege('private_media_creator_library_cleanup_worker',
+       'private_media.creator_library_upload_cleanup_jobs', 'SELECT')
+     OR NOT has_function_privilege('private_media_creator_library_cleanup_worker',
+       'private_media.creator_library_cleanup_storage_delete_allows(text,text)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_cleanup_worker',
+       'private_media.view_once_upload_session_allows(text,text,jsonb)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_cleanup_worker',
+       'private_media.view_once_cleanup_storage_delete_allows(text,text)', 'EXECUTE')
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname='storage' AND tablename='buckets'
+         AND policyname='creator_library_cleanup_worker_bucket_select_guard'
+         AND permissive='RESTRICTIVE'
+         AND roles @> ARRAY['private_media_creator_library_cleanup_worker']::name[]
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname='storage' AND tablename='objects'
+         AND policyname='creator_library_cleanup_worker_select_guard'
+         AND permissive='RESTRICTIVE'
+         AND roles @> ARRAY['private_media_creator_library_cleanup_worker']::name[]
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname='storage' AND tablename='objects'
+         AND policyname='creator_library_cleanup_worker_delete_exact'
+         AND roles @> ARRAY['private_media_creator_library_cleanup_worker']::name[]
+     ) THEN
+    RAISE EXCEPTION 'Creator Library cleanup worker must have exact-object DELETE-only capability';
+  END IF;
+
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname='private_media') <> 55 THEN
+    RAISE EXCEPTION 'expected fifty-five scoped private-media RLS policies';
   END IF;
 
   IF NOT EXISTS (
@@ -814,6 +1010,127 @@ $immutable_clip$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
 RESET ROLE;
+SQL
+
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+DO $processing_storage$
+BEGIN
+  IF (SELECT rolcanlogin OR rolinherit OR rolbypassrls
+      FROM pg_roles
+      WHERE rolname = 'private_media_creator_library_processing_storage_worker') IS DISTINCT FROM false
+     OR NOT pg_has_role('authenticator', 'private_media_creator_library_processing_storage_worker', 'MEMBER')
+     OR NOT has_table_privilege('private_media_creator_library_processing_storage_worker', 'storage.objects', 'SELECT')
+     OR NOT has_table_privilege('private_media_creator_library_processing_storage_worker', 'storage.objects', 'INSERT')
+     OR has_table_privilege('private_media_creator_library_processing_storage_worker', 'storage.objects', 'UPDATE')
+     OR has_table_privilege('private_media_creator_library_processing_storage_worker', 'storage.objects', 'DELETE')
+     OR NOT has_table_privilege('private_media_creator_library_processing_storage_worker', 'storage.buckets', 'SELECT')
+     OR has_table_privilege('private_media_creator_library_processing_storage_worker', 'private_media.creator_library_upload_sessions', 'SELECT')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker', 'auth.jwt()', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker', 'storage.allow_any_operation(text[])', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker', 'storage.allow_only_operation(text)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
+       'private_media.creator_library_processing_storage_allows(text,text,jsonb)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
+       'private_media.view_once_upload_session_allows(text,text,jsonb)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
+       'private_media.view_once_cleanup_storage_delete_allows(text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Creator Library processing Storage worker grants are broader or narrower than intended';
+  END IF;
+
+  IF NOT EXISTS (
+       SELECT 1 FROM storage.buckets
+       WHERE id = 'creator-library-private' AND public = false
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname = 'creator_library_processing_worker_select_exact'
+         AND roles @> ARRAY['private_media_creator_library_processing_storage_worker']::name[]
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname = 'creator_library_processing_worker_insert_exact'
+         AND roles @> ARRAY['private_media_creator_library_processing_storage_worker']::name[]
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname = 'creator_library_final_media_select_guard'
+         AND permissive = 'RESTRICTIVE'
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname = 'creator_library_final_media_insert_guard'
+         AND permissive = 'RESTRICTIVE'
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname = 'creator_library_final_media_update_guard'
+         AND permissive = 'RESTRICTIVE'
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname = 'creator_library_final_media_delete_guard'
+         AND permissive = 'RESTRICTIVE'
+     ) THEN
+    RAISE EXCEPTION 'Creator Library final-media bucket or exact-lease Storage policies are missing';
+  END IF;
+END
+$processing_storage$;
+SQL
+
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+DO $media_registry$
+BEGIN
+  IF NOT has_schema_privilege('private_media_creator_library_processing_storage_worker', 'public', 'USAGE')
+     OR NOT has_table_privilege('private_media_creator_library_processing_storage_worker', 'public.media_objects', 'SELECT')
+     OR NOT has_table_privilege('private_media_creator_library_processing_storage_worker', 'public.media_objects', 'INSERT')
+     OR has_table_privilege('private_media_creator_library_processing_storage_worker', 'public.media_objects', 'UPDATE')
+     OR has_table_privilege('private_media_creator_library_processing_storage_worker', 'public.media_objects', 'DELETE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
+       'private_media.creator_library_processing_media_registry_allows(uuid,text,text,text,text,text,text,bigint,text,text,uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
+       'private_media.creator_library_processing_media_registry_guard(uuid,text,text,text,text,text,text,bigint,text,text,uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('private_media_creator_library_processing_storage_worker',
+       'public.register_creator_library_media_object(uuid,uuid,text,text,text,bigint,text)', 'EXECUTE')
+     OR has_table_privilege('anon', 'public.media_objects', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.media_objects', 'INSERT') THEN
+    RAISE EXCEPTION 'Creator Library media registry grants are broader or narrower than intended';
+  END IF;
+
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.media_objects'::regclass)
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'media_objects'
+         AND policyname = 'creator_library_processing_media_select_exact'
+         AND roles @> ARRAY['private_media_creator_library_processing_storage_worker']::name[]
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'media_objects'
+         AND policyname = 'creator_library_processing_media_insert_exact'
+         AND roles @> ARRAY['private_media_creator_library_processing_storage_worker']::name[]
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'media_objects'
+         AND policyname = 'creator_library_processing_media_select_guard'
+         AND permissive = 'RESTRICTIVE'
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'media_objects'
+         AND policyname = 'creator_library_processing_media_insert_guard'
+         AND permissive = 'RESTRICTIVE'
+     ) THEN
+    RAISE EXCEPTION 'Creator Library media registry RLS policies are missing';
+  END IF;
+END
+$media_registry$;
 SQL
 
 echo "PASS: clean PostgreSQL migration install, RLS, role grants, approval gate and default ACLs"
