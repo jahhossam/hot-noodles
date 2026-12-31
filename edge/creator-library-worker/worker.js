@@ -19,7 +19,7 @@ function validHyperdrive(env) {
 const b64url = bytes => {
   let binary = "";
   for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 };
 const utf8b64url = value => b64url(new TextEncoder().encode(value));
 async function signDeliveryJwt(env, { viewerId, creatorId, assetId, uploadSessionId, objectKey }) {
