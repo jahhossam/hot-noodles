@@ -66,12 +66,9 @@ jobs:
           bwrap --version
           prlimit --version
           clamscan --version
-      - name: Verify unprivileged network-isolated sandbox support
-        run: |
-          mkdir -p /var/lib/clamav
-          bwrap --die-with-parent --new-session --unshare-all \
-            --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
-            --proc /proc --dev /dev -- /usr/bin/true
+      - name: Verify sandbox blocks network socket creation
+        run: node scripts/smoke-creator-library-sandbox.mjs
+        working-directory: private-media-local-poc
       - name: Validate versioned Supabase migration on a clean PostgreSQL database
         run: bash private-media-local-poc/scripts/test-supabase-migration.sh
       - name: Install pinned PostgreSQL test driver
