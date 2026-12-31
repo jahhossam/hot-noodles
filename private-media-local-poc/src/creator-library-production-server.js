@@ -13,7 +13,7 @@ import { PostgresCreatorLibraryCatalogueRepository } from "./postgres-creator-li
 import { PostgresCreatorLibraryPlaybackRepository } from "./postgres-creator-library-playback-repository.js";
 import { createCreatorLibraryDeliveryTokenIssuer } from "./creator-library-delivery-token-issuer.js";
 
-const MAX_UPLOAD_BYTES = 2_000_000_000;
+const MAX_UPLOAD_BYTES = 300 * 1024 * 1024;
 const DEFAULT_PORT = 4180;
 
 function configError(message) {
