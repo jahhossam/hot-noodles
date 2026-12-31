@@ -1,4 +1,6 @@
 import { Pool } from "pg";
+import { lstat } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { createCreatorLibraryProcessingStorageTokenIssuer } from "../src/creator-library-storage-token-issuer.js";
 import { createCreatorLibraryProcessingSourceDownloader } from "../src/creator-library-processing-source-downloader.js";
 import { createCreatorLibraryVideoProcessor } from "../src/creator-library-video-processor.js";
@@ -43,11 +45,13 @@ function configuration(env) {
   }
   const pollMs = env.CREATOR_LIBRARY_PROCESSING_POLL_MS === undefined ? 1500 : Number(env.CREATOR_LIBRARY_PROCESSING_POLL_MS);
   if (!Number.isInteger(pollMs) || pollMs < 250 || pollMs > 60_000) throw new Error("Processing poll interval must be between 250 and 60000 ms.");
+  const workspaceRoot = required(env, "CREATOR_LIBRARY_PROCESSING_WORKSPACE");
+  if (!isAbsolute(workspaceRoot)) throw new Error("CREATOR_LIBRARY_PROCESSING_WORKSPACE must be an absolute path on the dedicated quota-controlled volume.");
   return {
     databaseUrl: databaseUrl.toString(),
     supabaseUrl: supabaseUrl.origin,
     publishableKey: required(env, "SUPABASE_PUBLISHABLE_KEY"),
-    projectRef, signingJwk, legacyJwtSecret, workerSubject, pollMs,
+    projectRef, signingJwk, legacyJwtSecret, workerSubject, pollMs, workspaceRoot,
   };
 }
 
@@ -78,6 +82,10 @@ process.once("SIGINT", () => { stopping = true; });
 process.once("SIGTERM", () => { stopping = true; });
 
 try {
+  const workspace = await lstat(config.workspaceRoot).catch(() => null);
+  if (!workspace || !workspace.isDirectory() || workspace.isSymbolicLink()) {
+    throw new Error("Creator Library processing workspace must already exist as a real directory on the dedicated quota-controlled volume.");
+  }
   await verifyDatabaseRole(pool);
   const issueStorageToken = createCreatorLibraryProcessingStorageTokenIssuer({
     signingJwk: config.signingJwk,
@@ -104,6 +112,7 @@ try {
     downloadSource,
     scanSource: ({ filePath, signal }) => malwareScanner.scan({ filePath, signal }),
     spawnProcess: sandboxSpawn,
+    workspaceRoot: config.workspaceRoot,
   });
   const outputRegistry = createCreatorLibraryProcessingOutputRegistry({
     supabaseUrl: config.supabaseUrl,
