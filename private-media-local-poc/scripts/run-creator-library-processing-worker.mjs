@@ -3,7 +3,7 @@ import { createCreatorLibraryProcessingStorageTokenIssuer } from "../src/creator
 import { createCreatorLibraryProcessingSourceDownloader } from "../src/creator-library-processing-source-downloader.js";
 import { createCreatorLibraryVideoProcessor } from "../src/creator-library-video-processor.js";
 import { createClamAvMalwareScanner } from "../src/creator-library-malware-scanner.js";
-import { createBubblewrapSandboxSpawn } from "../src/creator-library-bubblewrap-sandbox.js";
+import { createDockerSandboxSpawn } from "../src/creator-library-docker-sandbox.js";
 import { createCreatorLibraryProcessingOutputRegistry } from "../src/creator-library-processing-output-registry.js";
 import { createCreatorLibraryProcessingWorker } from "../src/creator-library-processing-worker.js";
 import { PostgresCreatorLibraryVideoRepository } from "../src/postgres-creator-library-video-repository.js";
