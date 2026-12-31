@@ -19,7 +19,8 @@ test("sandbox removes network, mounts only the job directory and applies process
     "--cpu=300:300", "--as=2147483648:2147483648",
     "--nproc=32:32", "--fsize=251658240:251658240", "--",
   ]);
-  assert.ok(captured.args.includes("--unshare-user"));\n  assert.ok(captured.args.includes("--seccomp"));\n  assert.ok(captured.filter instanceof Buffer);\n  assert.ok(captured.filter.includes(Buffer.from([0x01, 0x00, 0x05, 0x00])));
+  assert.ok(captured.args.includes("--unshare-user"));
+  assert.ok(captured.args.includes("--seccomp"));\n  assert.ok(captured.filter instanceof Buffer);\n  assert.ok(captured.filter.includes(Buffer.from([0x01, 0x00, 0x05, 0x00])));
   assert.ok(captured.args.includes("--die-with-parent"));
   assert.ok(captured.args.includes("--bind"));
   assert.ok(captured.args.includes("/tmp/job-123"));
