@@ -75,7 +75,30 @@ jobs:
             test -s "supabase/migrations/$file" || { echo "::error::Missing approved migration: $file"; exit 1; }
             cp "supabase/migrations/$file" /tmp/hot-noodles-approved/supabase/migrations/
           done
-          echo "Prepared ${#files[@]} approved migrations. Unrelated profile migrations are excluded."
+          # These 15 versions are already recorded as applied on the remote database.
+          # Empty placeholders satisfy CLI history matching in this isolated dry-run folder;
+          # they are not new migrations and are never sent to the database.
+          applied_versions=(
+            20261222165718
+            20261222165745
+            20261222165915
+            20261222165936
+            20261222170019
+            20261222170051
+            20261222170106
+            20261222170133
+            20261222170210
+            20261222170243
+            20261222170326
+            20261222174234
+            20261222174554
+            20261222224448
+            20261222225510
+          )
+          for version in "${applied_versions[@]}"; do
+            touch "/tmp/hot-noodles-approved/supabase/migrations/${version}_already_applied_remote.sql"
+          done
+          echo "Prepared ${#files[@]} approved new migrations plus ${#applied_versions[@]} remote-history placeholders. Unrelated profile migrations are excluded."
 
       - name: Link temporary workdir to the Hot-noodles project
         run: supabase link --workdir /tmp/hot-noodles-approved --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
