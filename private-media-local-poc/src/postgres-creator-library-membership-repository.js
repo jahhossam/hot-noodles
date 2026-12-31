@@ -65,4 +65,71 @@ export class PostgresCreatorLibraryMembershipRepository {
       client.release();
     }
   }
+
+  /**
+   * Creator-only membership state change. The owner check is repeated in SQL,
+   * and the audit event is committed atomically with the membership update.
+   */
+  async setMembershipState({ creatorId, memberId, actorId, state, reason = null, now = new Date().toISOString() }) {
+    if (!creatorId || !memberId || actorId !== creatorId ||
+        !["suspended", "active"].includes(state) ||
+        !Number.isFinite(new Date(now).getTime()) ||
+        (reason !== null && (typeof reason !== "string" || reason.trim().length < 1 || reason.trim().length > 240))) {
+      throw new TypeError("A creator-authorized membership state change is required.");
+    }
+    if (creatorId === memberId) throw new TypeError("Creators cannot change their own membership.");
+    const client = await this.pool.connect();
+    let began = false;
+    try {
+      await client.query("BEGIN");
+      began = true;
+      if (this.databaseRole) await client.query(`SET LOCAL ROLE "${this.databaseRole}"`);
+      const result = await client.query(
+        `UPDATE private_media.creator_library_memberships
+         SET state = $4,
+             suspended_at = CASE WHEN $4 = 'suspended' THEN $5::timestamptz ELSE NULL END,
+             suspended_by = CASE WHEN $4 = 'suspended' THEN $1::uuid ELSE NULL END,
+             suspension_reason = CASE WHEN $4 = 'suspended' THEN $6::text ELSE NULL END
+         WHERE creator_id = $1 AND member_id = $2
+           AND state = $3
+         RETURNING id, creator_id, member_id, state, starts_at, ends_at,
+                   suspended_at, created_at, updated_at`,
+        [creatorId, memberId, state === "suspended" ? "active" : "suspended", state, now, reason?.trim() || null],
+      );
+      const row = result.rows[0];
+      if (!row) {
+        await client.query("COMMIT");
+        return null;
+      }
+      await client.query(
+        `INSERT INTO private_media.creator_library_access_audit
+          (occurred_at, creator_id, actor_id, action, decision, reason_code, http_status, method)
+         VALUES ($1, $2, $2, $3, 'allow', $4, 200, 'PATCH')`,
+        [now, creatorId, state === "suspended" ? "membership.suspend" : "membership.reinstate",
+          state === "suspended" ? "creator_membership_suspended" : "creator_membership_reinstated"],
+      );
+      await client.query("COMMIT");
+      return {
+        id: row.id,
+        creatorId: row.creator_id,
+        memberId: row.member_id,
+        state: row.state,
+        startsAt: iso(row.starts_at),
+        endsAt: iso(row.ends_at),
+        suspendedAt: iso(row.suspended_at),
+        createdAt: iso(row.created_at),
+        updatedAt: iso(row.updated_at),
+        active: row.state === "active" && new Date(iso(row.starts_at)).getTime() <= new Date(now).getTime() &&
+          (row.ends_at == null || new Date(iso(row.ends_at)).getTime() > new Date(now).getTime()),
+      };
+    } catch (error) {
+      if (began) {
+        try { await client.query("ROLLBACK"); } catch {}
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
 }
