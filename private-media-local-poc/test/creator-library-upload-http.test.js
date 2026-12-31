@@ -84,7 +84,7 @@ function dependencies(overrides = {}) {
         },
         expiresAt: input.expiresAt,
         authMode: "supabase-user",
-        maxUploadBytes: 2_000_000_000,
+        maxUploadBytes: 300 * 1024 * 1024,
       };
     },
   };
