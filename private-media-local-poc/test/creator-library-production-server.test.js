@@ -75,6 +75,12 @@ test("production service mounts only the independent Creator Library API with he
     assert.equal(unauthorized.status, 401);
     await unauthorized.text();
 
+    const auditUnauthorized = await fetch(base + "/api/creators/" + creatorId + "/access-audit", {
+      headers: { Origin: "https://app.example.com" },
+    });
+    assert.equal(auditUnauthorized.status, 401);
+    assert.equal((await auditUnauthorized.json()).error, "A valid Supabase access token is required.");
+
     const unknown = await fetch(base + "/not-a-production-route");
     assert.equal(unknown.status, 404);
     await unknown.text();
