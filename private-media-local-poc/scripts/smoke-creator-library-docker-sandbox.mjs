@@ -13,14 +13,32 @@ try {
   await writeFile(join(directory, "source.bin"), "synthetic sandbox fixture");
   const sandboxSpawn = createDockerSandboxSpawn({ image });
   const python = [
-    "import errno, socket",
+    "import errno, os, socket",
+    "if os.getuid() == 0:",
+    "    raise SystemExit('sandbox unexpectedly runs as root')",
     "connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)",
     "connection.settimeout(2)",
     "try:",
     "    connection.connect(('1.1.1.1', 53))",
     "except OSError as error:",
-    "    raise SystemExit(0 if error.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH) else 2)",
-    "raise SystemExit(1)",
+    "    if error.errno not in (errno.ENETUNREACH, errno.EHOSTUNREACH):",
+    "        raise SystemExit('unexpected network error: ' + repr(error))",
+    "else:",
+    "    raise SystemExit('sandbox unexpectedly reached the external network')",
+    "try:",
+    "    open('/work/source.bin', 'wb').write(b'changed')",
+    "except OSError as error:",
+    "    if error.errno != errno.EROFS:",
+    "        raise SystemExit('source mount was not read-only: ' + repr(error))",
+    "else:",
+    "    raise SystemExit('sandbox modified the verified source file')",
+    "try:",
+    "    open('/etc/hot-noodles-sandbox-smoke', 'wb').write(b'changed')",
+    "except OSError as error:",
+    "    if error.errno != errno.EROFS:",
+    "        raise SystemExit('root filesystem was not read-only: ' + repr(error))",
+    "else:",
+    "    raise SystemExit('sandbox root filesystem unexpectedly allowed writes')",
   ].join("\n");
   const child = sandboxSpawn("python3", ["-c", python], { cwd: directory });
   let stderr = "";
@@ -39,8 +57,8 @@ try {
       resolve(code);
     });
   });
-  if (exitCode !== 0) throw new Error("Docker sandbox did not deny outbound network access (" + exitCode + "): " + stderr);
-  process.stdout.write("Docker media sandbox network-denial smoke test passed.\n");
+  if (exitCode !== 0) throw new Error("Docker sandbox isolation smoke test failed (" + exitCode + "): " + stderr);
+  process.stdout.write("Docker media sandbox network, identity and read-only filesystem smoke tests passed.\n");
 } finally {
   await rm(directory, { recursive: true, force: true });
 }
