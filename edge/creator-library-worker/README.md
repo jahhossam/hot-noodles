@@ -20,6 +20,10 @@ Implemented:
 - Authenticated `GET /api/creators/:creatorId/library/catalogue`, with active
   membership enforcement, creator/member visibility rules, approved-publication
   filtering, and keyset pagination.
+- Authenticated playback-session creation and revocation at
+  `/api/creators/:creatorId/library/assets/:assetId/playback-session`; session
+  secrets are random, only SHA-256 hashes are persisted, and cookies are scoped,
+  Secure, HttpOnly and SameSite=Lax.
 - Wrangler dry-run validation and automated tests for readiness and Auth.
 
 Not implemented yet:
