@@ -363,6 +363,14 @@ export function createCreatorLibraryProductionServer({
           sendJson(response, 400, { error: "Creator, asset or viewer ID is invalid." });
           return;
         }
+        const auditPlayback = async ({ decision, reasonCode, httpStatus }) => {
+          await accessRepository.appendAccessAudit({
+            occurredAt: new Date().toISOString(),
+            creatorId, assetId, actorId: viewerId,
+            action: "video_playback", decision, reasonCode, httpStatus,
+            method: "GET", rangeRequested: Boolean(request.headers.range),
+          });
+        };
         const range = request.headers.range;
         if (range !== undefined && (typeof range !== "string" || !/^bytes=(?:[0-9]+-[0-9]*|-[0-9]+)$/.test(range))) {
           sendJson(response, 416, { error: "A single valid byte range is required." });
@@ -372,6 +380,12 @@ export function createCreatorLibraryProductionServer({
           creatorId, assetId, viewerId, projectRef: config.projectRef,
         });
         if (!target) {
+          try {
+            await auditPlayback({ decision: "deny", reasonCode: "video_unavailable_or_access_denied", httpStatus: 404 });
+          } catch {
+            sendJson(response, 503, { error: "Playback authorization audit is temporarily unavailable." });
+            return;
+          }
           sendJson(response, 404, { error: "Video is unavailable or access is not authorized." });
           return;
         }
@@ -402,9 +416,28 @@ export function createCreatorLibraryProductionServer({
           const status = upstream.status === 401 || upstream.status === 403 ? 403
             : upstream.status === 404 ? 404 : 502;
           try { await upstream.body?.cancel(); } catch {}
+          if (status === 403 || status === 404) {
+            try {
+              await auditPlayback({
+                decision: "deny",
+                reasonCode: status === 403 ? "storage_reauthorization_denied" : "storage_object_unavailable",
+                httpStatus: status,
+              });
+            } catch {
+              sendJson(response, 503, { error: "Playback authorization audit is temporarily unavailable." });
+              return;
+            }
+          }
           sendJson(response, status, { error: status === 403
             ? "Video access is no longer authorized."
             : status === 404 ? "Video is unavailable." : "Private video delivery failed." });
+          return;
+        }
+        try {
+          await auditPlayback({ decision: "allow", reasonCode: "video_stream_authorized", httpStatus: upstream.status });
+        } catch {
+          try { await upstream.body.cancel(); } catch {}
+          sendJson(response, 503, { error: "Playback authorization audit is temporarily unavailable." });
           return;
         }
         const headers = {
