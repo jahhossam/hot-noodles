@@ -55,12 +55,23 @@ jobs:
         working-directory: private-media-local-poc
       - name: Ensure FFmpeg and PostgreSQL client are available
         run: |
-          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v psql >/dev/null 2>&1; then
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v psql >/dev/null 2>&1 || \
+             ! command -v bwrap >/dev/null 2>&1 || ! command -v prlimit >/dev/null 2>&1 || \
+             ! command -v clamscan >/dev/null 2>&1; then
             sudo apt-get update
-            sudo apt-get install --yes ffmpeg postgresql-client
+            sudo apt-get install --yes ffmpeg postgresql-client bubblewrap util-linux clamav
           fi
           ffmpeg -version | head -n 1
           psql --version
+          bwrap --version
+          prlimit --version
+          clamscan --version
+      - name: Verify unprivileged network-isolated sandbox support
+        run: |
+          mkdir -p /var/lib/clamav
+          bwrap --die-with-parent --new-session --unshare-all \
+            --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
+            --proc /proc --dev /dev -- /usr/bin/true
       - name: Validate versioned Supabase migration on a clean PostgreSQL database
         run: bash private-media-local-poc/scripts/test-supabase-migration.sh
       - name: Install pinned PostgreSQL test driver
