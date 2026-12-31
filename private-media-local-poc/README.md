@@ -390,9 +390,11 @@ Removal is idempotent. It blocks subsequent delivery and revokes active View Onc
 
 
 
-## Media-processing pipeline design
+## Creator Library media processing
 
-The production processing design is documented in [`docs/creator-library-media-processing-pipeline.md`](docs/creator-library-media-processing-pipeline.md). It specifies quarantine, probing, sandboxed scanning, transcoding, output verification, thumbnail generation, moderator review, publication hand-off, retries, observability, retention and production acceptance gates. It is documentation only; no processing worker or production infrastructure is implemented.
+The local PoC now includes a lease-aware processing worker, checksum-verified quarantine download, fail-closed ClamAV screening before FFprobe/FFmpeg, bounded video transcoding, poster generation, output verification and private-media registration. Start the dedicated runner with `npm run creator-library:processing-worker` only in a controlled test environment with its required credentials and a working ClamAV installation/signature database. Set `CREATOR_LIBRARY_CLAMSCAN_PATH` if `clamscan` is not on PATH.
+
+**Production safety gate:** neither ClamAV nor FFprobe/FFmpeg is yet protected by OS/container sandboxing. Do not run this worker against untrusted production uploads until an isolated, non-root, resource-limited, network-restricted execution environment is enforced. The canonical media-registration RPC also still needs live end-to-end verification. See [`docs/creator-library-media-processing-pipeline.md`](docs/creator-library-media-processing-pipeline.md) for the design and remaining acceptance gates.
 
 ## Creator Library pre-publication moderation gate
 
