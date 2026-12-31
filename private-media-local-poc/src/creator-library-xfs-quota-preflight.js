@@ -62,16 +62,16 @@ export async function verifyCreatorLibraryXfsProjectQuota({
   }
 
   const projectText = String(project.stdout || "");
-  const assigned = projectText.match(/(?:^|\\n)\\s*projid:\\s*(\\d+)\\s*(?:\\n|$)/i);
+  const assigned = projectText.match(/(?:^|\n)\s*projid:\s*(\d+)\s*(?:\n|$)/i);
   if (!assigned || Number(assigned[1]) !== projectId) fail("workspace directory is not assigned to the configured XFS project ID.");
 
   const reportText = String(report.stdout || "");
   const row = reportText.split("\n").map(line => line.trim()).find(line => {
-    const match = line.match(/^#?(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)(?:\\s|$)/);
+    const match = line.match(/^#?(\d+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\s|$)/);
     return match && Number(match[1]) === projectId;
   });
   if (!row) fail("configured project ID is absent from the XFS block-quota report.");
-  const values = row.match(/^#?(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)(?:\\s|$)/);
+  const values = row.match(/^#?(\d+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\s|$)/);
   if (!values || Number(values[3]) !== 0 || Number(values[4]) !== hardLimitBlocks) {
     fail("project hard block limit does not exactly match the configured limit (soft limit must be zero).");
   }
