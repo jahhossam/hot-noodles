@@ -324,3 +324,124 @@ test("playback session revocation is bound to the verified viewer", async () => 
   assert.equal(revokeCall.values[3], assetId);
   assert.match(response.headers.get("set-cookie"), /Max-Age=0/);
 });
+
+
+import { generateKeyPairSync } from "node:crypto";
+const playbackAssetId = "623e4567-e89b-42d3-a456-426614174000";
+const playbackUploadId = "723e4567-e89b-42d3-a456-426614174000";
+const playbackCookie = "f".repeat(43);
+function playbackEnv() {
+  const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const jwk = pair.privateKey.export({ format: "jwk" });
+  jwk.kid = "creator-library-test-key";
+  return {
+    ...hyperdrive,
+    SUPABASE_URL: "https://uqtrujlkxkvercdcdwml.supabase.co",
+    SUPABASE_PUBLISHABLE_KEY: "test-publishable-key",
+    SUPABASE_PROJECT_REF: "uqtrujlkxkvercdcdwml",
+    SUPABASE_CREATOR_LIBRARY_DELIVERY_SIGNING_JWK: JSON.stringify(jwk),
+  };
+}
+function playbackDbClient(calls) {
+  return {
+    connect: async () => {},
+    query: async (sql, values) => {
+      calls.push({ sql: sql.trim(), values });
+      if (sql.includes("authorize_creator_library_playback_session")) {
+        return { rows: [{ viewer_id: memberId, session_id: "823e4567-e89b-42d3-a456-426614174000" }] };
+      }
+      if (sql.includes("get_creator_library_playback_target")) {
+        return { rows: [{
+          asset_id: playbackAssetId, creator_id: creatorId,
+          upload_session_id: playbackUploadId,
+          object_key: creatorId + "/" + playbackUploadId + "/video.mp4",
+          mime_type: "video/mp4", size_bytes: "8192",
+        }] };
+      }
+      return { rows: [] };
+    },
+    end: async () => {},
+  };
+}
+
+test("private playback requires a valid scoped session cookie", async () => {
+  let connected = false;
+  const worker = createCreatorLibraryWorker({ createClient: () => ({
+    connect: async () => { connected = true; }, query: async () => ({ rows: [] }), end: async () => {},
+  }) });
+  const response = await worker.fetch(request("/api/creators/" + creatorId + "/library/assets/" + playbackAssetId + "/playback"), hyperdrive);
+  assert.equal(response.status, 401);
+  assert.equal(connected, false);
+});
+
+test("private playback streams authorized MP4 with byte-range headers and an exact-object ES256 token", async () => {
+  const calls = [];
+  let requestedUrl, requestedOptions;
+  const worker = createCreatorLibraryWorker({
+    createClient: () => playbackDbClient(calls),
+    fetchImpl: async (url, options) => {
+      requestedUrl = url;
+      requestedOptions = options;
+      return new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 206,
+        headers: { "Content-Type": "video/mp4", "Content-Length": "4", "Content-Range": "bytes 0-3/8192", "Accept-Ranges": "bytes" },
+      });
+    },
+  });
+  const response = await worker.fetch(new Request(
+    "https://worker.test/api/creators/" + creatorId + "/library/assets/" + playbackAssetId + "/playback",
+    { headers: { Cookie: "cl_playback=" + playbackCookie, Range: "bytes=0-3" } },
+  ), playbackEnv());
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get("content-type"), "video/mp4");
+  assert.equal(response.headers.get("content-range"), "bytes 0-3/8192");
+  assert.equal(response.headers.get("accept-ranges"), "bytes");
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [1, 2, 3, 4]);
+  assert.equal(requestedOptions.method, "GET");
+  assert.equal(requestedOptions.headers.Range, "bytes=0-3");
+  assert.match(requestedUrl, /\/storage\/v1\/object\/authenticated\/creator-library-private\//);
+  const jwt = requestedOptions.headers.Authorization.slice("Bearer ".length).split(".");
+  assert.equal(jwt.length, 3);
+  const jwtHeader = JSON.parse(Buffer.from(jwt[0], "base64url").toString());
+  const claims = JSON.parse(Buffer.from(jwt[1], "base64url").toString());
+  assert.equal(jwtHeader.alg, "ES256");
+  assert.equal(claims.role, "private_media_creator_library_delivery_worker");
+  assert.equal(claims.viewer_id, memberId);
+  assert.equal(claims.creator_id, creatorId);
+  assert.equal(claims.creator_library_asset_id, playbackAssetId);
+  assert.equal(claims.storage_object_key, creatorId + "/" + playbackUploadId + "/video.mp4");
+  assert.equal(claims.storage_bucket, "creator-library-private");
+  assert.equal(claims.storage_operation, "select");
+  assert.ok(calls.some(call => call.sql.includes("INSERT INTO private_media.creator_library_access_audit") && call.values[5] === "allow"));
+});
+
+test("private playback denies an expired session without contacting Storage", async () => {
+  let storageCalled = false;
+  const worker = createCreatorLibraryWorker({
+    createClient: () => ({
+      connect: async () => {},
+      query: async sql => sql.includes("authorize_creator_library_playback_session") ? { rows: [] } : { rows: [] },
+      end: async () => {},
+    }),
+    fetchImpl: async () => { storageCalled = true; return new Response(null, { status: 200 }); },
+  });
+  const response = await worker.fetch(new Request(
+    "https://worker.test/api/creators/" + creatorId + "/library/assets/" + playbackAssetId + "/playback",
+    { headers: { Cookie: "cl_playback=" + playbackCookie } },
+  ), playbackEnv());
+  assert.equal(response.status, 403);
+  assert.equal(storageCalled, false);
+});
+
+test("private playback rejects multi-range requests", async () => {
+  let connected = false;
+  const worker = createCreatorLibraryWorker({ createClient: () => ({
+    connect: async () => { connected = true; }, query: async () => ({ rows: [] }), end: async () => {},
+  }) });
+  const response = await worker.fetch(new Request(
+    "https://worker.test/api/creators/" + creatorId + "/library/assets/" + playbackAssetId + "/playback",
+    { headers: { Cookie: "cl_playback=" + playbackCookie, Range: "bytes=0-1,4-5" } },
+  ), hyperdrive);
+  assert.equal(response.status, 416);
+  assert.equal(connected, false);
+});
