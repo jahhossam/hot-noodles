@@ -83,7 +83,7 @@ test("upload creation persists a creator-scoped session and returns direct TUS c
       query: async (sql, values) => {
         calls.push({ sql: sql.trim(), values });
         if (sql.includes("INSERT INTO private_media.creator_library_upload_sessions")) return { rows: [{
-          id: uploadId, state: "created", expected_content_type: "video/mp4", expected_size_bytes: "1024",
+          id: values[0], state: "created", expected_content_type: "video/mp4", expected_size_bytes: "1024",
           expires_at: new Date(Date.now() + 1800000), created_at: new Date(), updated_at: new Date(),
         }] };
         return { rows: [] };
