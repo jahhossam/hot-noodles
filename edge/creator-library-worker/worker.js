@@ -447,6 +447,136 @@ export function createCreatorLibraryWorker({ createClient, verifyAccessToken: su
         }
       }
 
+
+      const createUploadMatch = /^\\/api\\/creators\\/([^/]+)\\/library\\/uploads$/.exec(url.pathname);
+      const uploadStatusMatch = /^\\/api\\/creator-library\\/uploads\\/([^/]+)$/.exec(url.pathname);
+      if ((createUploadMatch && request.method === "POST") ||
+          (uploadStatusMatch && request.method === "GET")) {
+        const token = readSupabaseBearerToken(request);
+        if (!token) return json(401, { error: "A valid Supabase access token is required." });
+        let actorId;
+        try {
+          const verifier = suppliedVerifier ?? createSupabaseAuthVerifier({
+            supabaseUrl: env?.SUPABASE_URL,
+            publishableKey: env?.SUPABASE_PUBLISHABLE_KEY,
+          });
+          actorId = await verifier(token);
+        } catch (error) {
+          const status = Number.isInteger(error?.status) ? error.status : 503;
+          return json(status === 401 ? 401 : 503, {
+            error: status === 401 ? "Supabase access token is invalid or expired." :
+              "Authentication verification is temporarily unavailable.",
+          });
+        }
+        if (!UUID.test(actorId || "")) return json(401, { error: "Authenticated user identity is invalid." });
+        if (!validHyperdrive(env)) return json(503, { error: "Creator Library database is temporarily unavailable." });
+
+        let uploadId = null;
+        let uploadPayload = null;
+        let creatorId = actorId;
+        if (createUploadMatch) {
+          try { creatorId = decodeURIComponent(createUploadMatch[1]); }
+          catch { return json(400, { error: "Creator ID is invalid." }); }
+          if (!UUID.test(creatorId)) return json(400, { error: "Creator ID is invalid." });
+          if (creatorId !== actorId) return json(403, { error: "Only the creator can upload to their own library." });
+          if (!/^application\\/json(?:\\s*;|$)/i.test(request.headers.get("content-type") || "")) {
+            return json(415, { error: "Content-Type must be application/json." });
+          }
+          const declaredLength = Number(request.headers.get("content-length") || 0);
+          if (declaredLength > 8192) return json(413, { error: "Request body is too large." });
+          let body;
+          try {
+            const raw = await request.text();
+            if (new TextEncoder().encode(raw).byteLength > 8192) return json(413, { error: "Request body is too large." });
+            body = JSON.parse(raw);
+            if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("invalid body");
+          } catch { return json(400, { error: "A valid JSON object is required." }); }
+          const allowedTypes = new Set(["video/mp4", "video/quicktime", "video/webm"]);
+          const sha256Pattern = /^[a-f0-9]{64}$/i;
+          if (Object.keys(body).some(key => !["contentType", "sizeBytes", "sha256"].includes(key)) ||
+              !allowedTypes.has(body.contentType) ||
+              !Number.isSafeInteger(body.sizeBytes) || body.sizeBytes < 1 || body.sizeBytes > 300 * 1024 * 1024 ||
+              (body.sha256 !== undefined && (typeof body.sha256 !== "string" || !sha256Pattern.test(body.sha256)))) {
+            return json(400, { error: "Upload metadata is invalid. Supply an allowed video type, positive byte size and optional SHA-256." });
+          }
+          if (typeof env.SUPABASE_URL !== "string" || !/^https:\\/\\//.test(env.SUPABASE_URL)) {
+            return json(503, { error: "Creator Library Storage is not configured." });
+          }
+          uploadPayload = body;
+          uploadId = randomUUID();
+        } else {
+          try { uploadId = decodeURIComponent(uploadStatusMatch[1]); }
+          catch { return json(400, { error: "Upload ID is invalid." }); }
+          if (!UUID.test(uploadId)) return json(400, { error: "Upload ID is invalid." });
+        }
+
+        const client = makeClient(env.HYPERDRIVE.connectionString);
+        try {
+          await client.connect();
+          await client.query("BEGIN");
+          await client.query("SET LOCAL ROLE private_media_gateway");
+          if (createUploadMatch) {
+            const body = uploadPayload;
+            const createdAt = new Date();
+            const expiresAt = new Date(createdAt.getTime() + 30 * 60 * 1000);
+            const objectKey = creatorId + "/" + uploadId + "/source";
+            const inserted = await client.query(
+              `INSERT INTO private_media.creator_library_upload_sessions
+                (id, creator_id, created_by, staging_object_key, expected_content_type,
+                 expected_size_bytes, expected_sha256, expires_at, created_at, updated_at)
+               VALUES ($1,$2,$2,$3,$4,$5,$6,$7,$8,$8)
+               RETURNING id, state, expected_content_type, expected_size_bytes,
+                         expires_at, created_at, updated_at, uploaded_at, processed_at, failure_code`,
+              [uploadId, creatorId, objectKey, body.contentType, body.sizeBytes,
+                body.sha256?.toLowerCase() ?? null, expiresAt.toISOString(), createdAt.toISOString()],
+            );
+            await client.query("COMMIT");
+            const row = inserted.rows[0];
+            const endpoint = new URL("/storage/v1/upload/resumable", env.SUPABASE_URL).toString();
+            return json(201, {
+              upload: {
+                uploadId: row.id, state: row.state, expectedContentType: row.expected_content_type,
+                expectedSizeBytes: Number(row.expected_size_bytes), expiresAt: new Date(row.expires_at).toISOString(),
+                createdAt: new Date(row.created_at).toISOString(), updatedAt: new Date(row.updated_at).toISOString(),
+                uploadedAt: null, processedAt: null, failureCode: null,
+              },
+              tus: {
+                endpoint, authMode: "supabase-user",
+                metadata: {
+                  bucketName: "creator-library-staging", objectName: objectKey,
+                  contentType: body.contentType, cacheControl: "3600",
+                },
+                headers: { "Tus-Resumable": "1.0.0", "x-upsert": "false" },
+                maxUploadBytes: 300 * 1024 * 1024, expiresAt: expiresAt.toISOString(),
+              },
+            });
+          }
+          const result = await client.query(
+            `SELECT id, state, expected_content_type, expected_size_bytes, expires_at,
+                    created_at, updated_at, uploaded_at, processed_at, failure_code
+             FROM private_media.creator_library_upload_sessions
+             WHERE id = $1 AND creator_id = $2 AND expires_at > now()`,
+            [uploadId, actorId],
+          );
+          await client.query("COMMIT");
+          const row = result.rows[0];
+          if (!row) return json(404, { error: "Upload session not found." });
+          return json(200, { upload: {
+            uploadId: row.id, state: row.state, expectedContentType: row.expected_content_type,
+            expectedSizeBytes: Number(row.expected_size_bytes), expiresAt: new Date(row.expires_at).toISOString(),
+            createdAt: new Date(row.created_at).toISOString(), updatedAt: new Date(row.updated_at).toISOString(),
+            uploadedAt: row.uploaded_at ? new Date(row.uploaded_at).toISOString() : null,
+            processedAt: row.processed_at ? new Date(row.processed_at).toISOString() : null,
+            failureCode: row.failure_code,
+          }});
+        } catch {
+          try { await client.query("ROLLBACK"); } catch {}
+          return json(503, { error: "Creator Library upload service is temporarily unavailable." });
+        } finally {
+          try { await client.end(); } catch {}
+        }
+      }
+
       return json(501, { error: "Creator Library Worker route is not implemented yet." });
     },
   };
