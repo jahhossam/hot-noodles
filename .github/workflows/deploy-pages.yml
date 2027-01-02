@@ -44,7 +44,6 @@ jobs:
         run: npm run build
         env:
           VITE_BASE_PATH: /hot-noodles/
-          VITE_CREATOR_LIBRARY_GATEWAY_URL: /same-origin
           VITE_SUPABASE_URL: https://uqtrujlkxkvercdcdwml.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_zFudsz75d8XMHo1wmX_nGA_pMhwKhFT
 

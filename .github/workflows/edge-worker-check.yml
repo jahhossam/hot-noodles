@@ -6,7 +6,7 @@ on:
       - 'edge/**'
       - '.github/workflows/edge-worker-check.yml'
   push:
-    branches: [main, feature/creator-library-progressive-playback]
+    branches: [main, feature/creator-library-progressive-playback, feature/cloudflare-creator-library-worker]
     paths:
       - 'edge/**'
       - '.github/workflows/edge-worker-check.yml'
@@ -22,7 +22,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check Worker syntax
+      - name: Check existing same-origin Worker syntax
         run: node --check edge/hot-noodles-same-origin-worker.js
-      - name: Test same-origin proxy behavior
+      - name: Test existing same-origin proxy behavior
         run: node --test edge/test/hot-noodles-same-origin-worker.test.js
+      - name: Install native Worker dependencies
+        run: npm install --prefix edge/creator-library-worker
+      - name: Check native Worker syntax
+        run: npm run check --prefix edge/creator-library-worker
+      - name: Test native Worker readiness boundary
+        run: npm test --prefix edge/creator-library-worker
+      - name: Validate Wrangler bundle and Hyperdrive configuration
+        run: npm run dry-run --prefix edge/creator-library-worker
