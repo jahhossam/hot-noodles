@@ -451,7 +451,7 @@ export function createCreatorLibraryWorker({ createClient, verifyAccessToken: su
       const createUploadMatch = /^\/api\/creators\/([^/]+)\/library\/uploads$/.exec(url.pathname);
       const uploadStatusMatch = /^\/api\/creator-library\/uploads\/([^/]+)$/.exec(url.pathname);
       if ((createUploadMatch && request.method === "POST") ||
-          (uploadStatusMatch && request.method === "GET")) {
+          (uploadStatusMatch && ["GET", "DELETE"].includes(request.method))) {
         const token = readSupabaseBearerToken(request);
         if (!token) return json(401, { error: "A valid Supabase access token is required." });
         let actorId;
@@ -550,6 +550,24 @@ export function createCreatorLibraryWorker({ createClient, verifyAccessToken: su
                 maxUploadBytes: 300 * 1024 * 1024, expiresAt: expiresAt.toISOString(),
               },
             });
+          }
+          if (request.method === "DELETE") {
+            const changed = await client.query(
+              "UPDATE private_media.creator_library_upload_sessions SET state = CASE WHEN expires_at <= now() THEN 'expired' ELSE 'cancelled' END, updated_at = now() WHERE id = $1 AND creator_id = $2 AND state IN ('created', 'uploading', 'uploaded') RETURNING id, creator_id, staging_bucket, staging_object_key, state",
+              [uploadId, actorId],
+            );
+            let session = changed.rows[0];
+            if (!session) {
+              const existing = await client.query("SELECT id, creator_id, staging_bucket, staging_object_key, state FROM private_media.creator_library_upload_sessions WHERE id = $1 AND creator_id = $2", [uploadId, actorId]);
+              session = existing.rows[0];
+            }
+            if (!session) { await client.query("ROLLBACK"); return json(404, { error: "Upload session not found." }); }
+            if (!["cancelled", "expired"].includes(session.state)) { await client.query("ROLLBACK"); return json(409, { error: "Only an unprocessed upload can be cancelled." }); }
+            await client.query("INSERT INTO private_media.creator_library_upload_cleanup_jobs (upload_session_id, creator_id, staging_bucket, staging_object_key, state, attempts, available_at) VALUES ($1,$2,$3,$4,'queued',0,now()) ON CONFLICT (upload_session_id) DO NOTHING", [session.id, session.creator_id, session.staging_bucket, session.staging_object_key]);
+            const cleanup = await client.query("SELECT id, state FROM private_media.creator_library_upload_cleanup_jobs WHERE upload_session_id = $1", [session.id]);
+            await client.query("COMMIT");
+            const job = cleanup.rows[0];
+            return json(job?.state === "completed" ? 200 : 202, { upload: { uploadId, state: session.state }, cleanup: job ? { jobId: job.id, state: job.state } : null });
           }
           const result = await client.query(
             `SELECT id, state, expected_content_type, expected_size_bytes, expires_at,
