@@ -163,6 +163,61 @@ test("upload status is private to the verified creator", async () => {
   assert.deepEqual(select.values, [uploadId, creatorId]);
 });
 
+test("upload cancellation revokes the session and queues exact-object cleanup", async () => {
+  const calls = [];
+  const uploadId = "a23e4567-e89b-42d3-a456-426614174000";
+  const cleanupId = "b23e4567-e89b-42d3-a456-426614174000";
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => creatorId,
+    createClient: () => ({
+      connect: async () => {},
+      query: async (sql, values) => {
+        calls.push({ sql: sql.trim(), values });
+        if (sql.startsWith("UPDATE private_media.creator_library_upload_sessions")) return { rows: [{
+          id: uploadId, creator_id: creatorId, staging_bucket: "creator-library-staging",
+          staging_object_key: creatorId + "/" + uploadId + "/source", state: "cancelled",
+        }] };
+        if (sql.startsWith("SELECT id, state FROM private_media.creator_library_upload_cleanup_jobs")) return { rows: [{ id: cleanupId, state: "queued" }] };
+        return { rows: [] };
+      },
+      end: async () => {},
+    }),
+  });
+  const response = await worker.fetch(new Request(
+    "https://worker.test/api/creator-library/uploads/" + uploadId,
+    { method: "DELETE", headers: { Authorization: "Bearer " + "z".repeat(32) } },
+  ), hyperdrive);
+  assert.equal(response.status, 202);
+  const body = await response.json();
+  assert.deepEqual(body, { upload: { uploadId, state: "cancelled" }, cleanup: { jobId: cleanupId, state: "queued" } });
+  const update = calls.find(call => call.sql.startsWith("UPDATE private_media.creator_library_upload_sessions"));
+  assert.deepEqual(update.values, [uploadId, creatorId]);
+  const enqueue = calls.find(call => call.sql.startsWith("INSERT INTO private_media.creator_library_upload_cleanup_jobs"));
+  assert.deepEqual(enqueue.values, [uploadId, creatorId, "creator-library-staging", creatorId + "/" + uploadId + "/source"]);
+  assert.ok(calls.some(call => call.sql === "SET LOCAL ROLE private_media_gateway"));
+});
+
+test("upload cancellation refuses to cancel a processed session", async () => {
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => creatorId,
+    createClient: () => ({
+      connect: async () => {},
+      query: async sql => {
+        if (sql.startsWith("SELECT id, creator_id")) return { rows: [{
+          id: "a23e4567-e89b-42d3-a456-426614174000", creator_id: creatorId,
+          staging_bucket: "creator-library-staging", staging_object_key: creatorId + "/a23e4567-e89b-42d3-a456-426614174000/source", state: "processed",
+        }] };
+        return { rows: [] };
+      },
+      end: async () => {},
+    }),
+  });
+  const response = await worker.fetch(new Request(
+    "https://worker.test/api/creator-library/uploads/a23e4567-e89b-42d3-a456-426614174000",
+    { method: "DELETE", headers: { Authorization: "Bearer " + "q".repeat(32) } },
+  ), hyperdrive);
+  assert.equal(response.status, 409);
+});
 test("application routes remain closed until implemented", async () => {
   const worker = createCreatorLibraryWorker();
   const response = await worker.fetch(request("/api/creators/example/library/uploads"), {});
