@@ -101,13 +101,13 @@ test("upload creation persists a creator-scoped session and returns direct TUS c
   assert.equal(body.upload.uploadId, uploadId);
   assert.equal(body.tus.authMode, "supabase-user");
   assert.equal(body.tus.metadata.bucketName, "creator-library-staging");
-  assert.equal(body.tus.metadata.objectName, creatorId + "/" + uploadId + "/source");
+  assert.equal(body.tus.metadata.objectName, creatorId + "/" + body.upload.uploadId + "/source");
   assert.equal(body.tus.endpoint, "https://uqtrujlkxkvercdcdwml.supabase.co/storage/v1/upload/resumable");
   const insert = calls.find(call => call.sql.includes("INSERT INTO private_media.creator_library_upload_sessions"));
   assert.ok(insert);
-  assert.equal(insert.values[0], uploadId);
+  assert.equal(insert.values[0], body.upload.uploadId);
   assert.equal(insert.values[1], creatorId);
-  assert.equal(insert.values[2], creatorId + "/" + uploadId + "/source");
+  assert.equal(insert.values[2], creatorId + "/" + body.upload.uploadId + "/source");
   assert.equal(insert.values[4], 1024);
   assert.ok(calls.some(call => call.sql === "SET LOCAL ROLE private_media_gateway"));
 });
