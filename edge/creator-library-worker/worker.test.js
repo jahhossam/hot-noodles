@@ -57,6 +57,112 @@ test("role-switch failure fails closed", async () => {
   }) });
   assert.equal((await worker.fetch(request("/readyz"), hyperdrive)).status, 503);
 });
+
+test("upload creation requires a verified creator identity before database access", async () => {
+  let connected = false;
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => memberId,
+    createClient: () => ({ connect: async () => { connected = true; }, query: async () => ({ rows: [] }), end: async () => {} }),
+  });
+  const response = await worker.fetch(new Request(
+    "https://worker.test/api/creators/" + creatorId + "/library/uploads",
+    { method: "POST", headers: { Authorization: "Bearer " + "u".repeat(32), "Content-Type": "application/json" },
+      body: JSON.stringify({ contentType: "video/mp4", sizeBytes: 1024 }) },
+  ), { ...hyperdrive, SUPABASE_URL: "https://uqtrujlkxkvercdcdwml.supabase.co" });
+  assert.equal(response.status, 403);
+  assert.equal(connected, false);
+});
+
+test("upload creation persists a creator-scoped session and returns direct TUS configuration", async () => {
+  const calls = [];
+  const uploadId = "923e4567-e89b-42d3-a456-426614174000";
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => creatorId,
+    createClient: () => ({
+      connect: async () => {},
+      query: async (sql, values) => {
+        calls.push({ sql: sql.trim(), values });
+        if (sql.includes("INSERT INTO private_media.creator_library_upload_sessions")) return { rows: [{
+          id: uploadId, state: "created", expected_content_type: "video/mp4", expected_size_bytes: "1024",
+          expires_at: new Date(Date.now() + 1800000), created_at: new Date(), updated_at: new Date(),
+        }] };
+        return { rows: [] };
+      },
+      end: async () => {},
+    }),
+  });
+  const response = await worker.fetch(new Request(
+    "https://worker.test/api/creators/" + creatorId + "/library/uploads",
+    { method: "POST", headers: { Authorization: "Bearer " + "v".repeat(32), "Content-Type": "application/json" },
+      body: JSON.stringify({ contentType: "video/mp4", sizeBytes: 1024 }) },
+  ), { ...hyperdrive, SUPABASE_URL: "https://uqtrujlkxkvercdcdwml.supabase.co" });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.upload.uploadId, uploadId);
+  assert.equal(body.tus.authMode, "supabase-user");
+  assert.equal(body.tus.metadata.bucketName, "creator-library-staging");
+  assert.equal(body.tus.metadata.objectName, creatorId + "/" + uploadId + "/source");
+  assert.equal(body.tus.endpoint, "https://uqtrujlkxkvercdcdwml.supabase.co/storage/v1/upload/resumable");
+  const insert = calls.find(call => call.sql.includes("INSERT INTO private_media.creator_library_upload_sessions"));
+  assert.ok(insert);
+  assert.equal(insert.values[0], uploadId);
+  assert.equal(insert.values[1], creatorId);
+  assert.equal(insert.values[2], creatorId + "/" + uploadId + "/source");
+  assert.equal(insert.values[4], 1024);
+  assert.ok(calls.some(call => call.sql === "SET LOCAL ROLE private_media_gateway"));
+});
+
+test("upload creation rejects oversized or unsupported metadata before database access", async () => {
+  let connected = false;
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => creatorId,
+    createClient: () => ({ connect: async () => { connected = true; }, query: async () => ({ rows: [] }), end: async () => {} }),
+  });
+  for (const payload of [
+    { contentType: "image/png", sizeBytes: 1024 },
+    { contentType: "video/mp4", sizeBytes: 300 * 1024 * 1024 + 1 },
+    { contentType: "video/mp4", sizeBytes: 0 },
+    { contentType: "video/mp4", sizeBytes: 1024, extra: true },
+  ]) {
+    const response = await worker.fetch(new Request(
+      "https://worker.test/api/creators/" + creatorId + "/library/uploads",
+      { method: "POST", headers: { Authorization: "Bearer " + "w".repeat(32), "Content-Type": "application/json" },
+        body: JSON.stringify(payload) },
+    ), { ...hyperdrive, SUPABASE_URL: "https://uqtrujlkxkvercdcdwml.supabase.co" });
+    assert.equal(response.status, 400);
+  }
+  assert.equal(connected, false);
+});
+
+test("upload status is private to the verified creator", async () => {
+  const uploadId = "a23e4567-e89b-42d3-a456-426614174000";
+  const calls = [];
+  const worker = createCreatorLibraryWorker({
+    verifyAccessToken: async () => creatorId,
+    createClient: () => ({
+      connect: async () => {},
+      query: async (sql, values) => {
+        calls.push({ sql: sql.trim(), values });
+        if (sql.startsWith("SELECT id, state")) return { rows: [{
+          id: uploadId, state: "uploading", expected_content_type: "video/mp4", expected_size_bytes: "1024",
+          expires_at: new Date(Date.now() + 60000), created_at: new Date(), updated_at: new Date(),
+          uploaded_at: null, processed_at: null, failure_code: null,
+        }] };
+        return { rows: [] };
+      },
+      end: async () => {},
+    }),
+  });
+  const response = await worker.fetch(new Request(
+    "https://worker.test/api/creator-library/uploads/" + uploadId,
+    { headers: { Authorization: "Bearer " + "x".repeat(32) } },
+  ), hyperdrive);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).upload.state, "uploading");
+  const select = calls.find(call => call.sql.startsWith("SELECT id, state"));
+  assert.deepEqual(select.values, [uploadId, creatorId]);
+});
+
 test("application routes remain closed until implemented", async () => {
   const worker = createCreatorLibraryWorker();
   const response = await worker.fetch(request("/api/creators/example/library/uploads"), {});
