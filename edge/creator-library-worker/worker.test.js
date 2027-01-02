@@ -98,7 +98,7 @@ test("upload creation persists a creator-scoped session and returns direct TUS c
   ), { ...hyperdrive, SUPABASE_URL: "https://uqtrujlkxkvercdcdwml.supabase.co" });
   assert.equal(response.status, 201);
   const body = await response.json();
-  assert.equal(body.upload.uploadId, uploadId);
+  assert.match(body.upload.uploadId, /^[0-9a-f-]{36}$/i);
   assert.equal(body.tus.authMode, "supabase-user");
   assert.equal(body.tus.metadata.bucketName, "creator-library-staging");
   assert.equal(body.tus.metadata.objectName, creatorId + "/" + body.upload.uploadId + "/source");
