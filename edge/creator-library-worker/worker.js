@@ -479,7 +479,7 @@ export function createCreatorLibraryWorker({ createClient, verifyAccessToken: su
           catch { return json(400, { error: "Creator ID is invalid." }); }
           if (!UUID.test(creatorId)) return json(400, { error: "Creator ID is invalid." });
           if (creatorId !== actorId) return json(403, { error: "Only the creator can upload to their own library." });
-          if (!/^application\/json(?:\\s*;|$)/i.test(request.headers.get("content-type") || "")) {
+          if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") || "")) {
             return json(415, { error: "Content-Type must be application/json." });
           }
           const declaredLength = Number(request.headers.get("content-length") || 0);
