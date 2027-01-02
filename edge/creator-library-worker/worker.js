@@ -448,8 +448,8 @@ export function createCreatorLibraryWorker({ createClient, verifyAccessToken: su
       }
 
 
-      const createUploadMatch = /^\\/api\\/creators\\/([^/]+)\\/library\\/uploads$/.exec(url.pathname);
-      const uploadStatusMatch = /^\\/api\\/creator-library\\/uploads\\/([^/]+)$/.exec(url.pathname);
+      const createUploadMatch = /^\/api\/creators\/([^/]+)\/library\/uploads$/.exec(url.pathname);
+      const uploadStatusMatch = /^\/api\/creator-library\/uploads\/([^/]+)$/.exec(url.pathname);
       if ((createUploadMatch && request.method === "POST") ||
           (uploadStatusMatch && request.method === "GET")) {
         const token = readSupabaseBearerToken(request);
@@ -479,7 +479,7 @@ export function createCreatorLibraryWorker({ createClient, verifyAccessToken: su
           catch { return json(400, { error: "Creator ID is invalid." }); }
           if (!UUID.test(creatorId)) return json(400, { error: "Creator ID is invalid." });
           if (creatorId !== actorId) return json(403, { error: "Only the creator can upload to their own library." });
-          if (!/^application\\/json(?:\\s*;|$)/i.test(request.headers.get("content-type") || "")) {
+          if (!/^application\/json(?:\\s*;|$)/i.test(request.headers.get("content-type") || "")) {
             return json(415, { error: "Content-Type must be application/json." });
           }
           const declaredLength = Number(request.headers.get("content-length") || 0);
@@ -499,7 +499,7 @@ export function createCreatorLibraryWorker({ createClient, verifyAccessToken: su
               (body.sha256 !== undefined && (typeof body.sha256 !== "string" || !sha256Pattern.test(body.sha256)))) {
             return json(400, { error: "Upload metadata is invalid. Supply an allowed video type, positive byte size and optional SHA-256." });
           }
-          if (typeof env.SUPABASE_URL !== "string" || !/^https:\\/\\//.test(env.SUPABASE_URL)) {
+          if (typeof env.SUPABASE_URL !== "string" || !/^https:\/\//.test(env.SUPABASE_URL)) {
             return json(503, { error: "Creator Library Storage is not configured." });
           }
           uploadPayload = body;
